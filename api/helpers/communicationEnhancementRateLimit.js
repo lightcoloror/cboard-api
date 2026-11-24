@@ -16,6 +16,8 @@ const OPERATION_COSTS = Object.freeze({
   recognizeCommunicationDialectAudio: 4,
   recognizeCommunicationImageText: 4,
   suggestCommunicationPictogramMetadata: 4,
+  reviewCommunicationPictograms: 4,
+  draftCommunicationPictogramComposition: 4,
   generateCommunicationPictogram: 8,
   removeCommunicationImageBackground: 4,
   convertCommunicationAacFile: 4

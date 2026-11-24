@@ -10,6 +10,10 @@ const COMMUNICATION_AI_OPERATIONS = Object.freeze([
   'ocr',
   'pictogram-generation',
   'pictogram-metadata',
+  'pictogram-review',
+  'pictogram-composition-review',
+  'pictogram-composition-planning',
+  'pictogram-composition-edit',
   'resegment',
   'sentence-candidates'
 ]);
@@ -321,7 +325,7 @@ async function settleAndRecordCommunicationAiUsage({
   }
   return recordUsageImpl({
     userId: req && req.user && req.user.id,
-    provider: provider.provider,
+    provider: event.provider || provider.provider,
     model: event.model || provider.model,
     operation: event.operation,
     usage: event.usage

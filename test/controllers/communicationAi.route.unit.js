@@ -165,6 +165,23 @@ describe('Communication AI routes', function() {
       .expect(400);
   });
 
+  it('bounds public review image input and forbids client-uploaded bytes at the Swagger boundary', async function() {
+    const sample = { id: '/symbols/tuyujia/toilet-now.png', sha256: 'a'.repeat(64) };
+    await request(app).post('/gpt/communication/pictogram-review')
+      .send({ intent: '上厕所', candidates: [{ ...sample, imageBase64: 'QUJD' }] }).expect(400);
+    await request(app).post('/gpt/communication/pictogram-review')
+      .send({ intent: '上厕所', candidates: Array(5).fill(sample) }).expect(400);
+    await request(app).post('/gpt/communication/pictogram-review')
+      .send({ intent: '上厕所', candidates: [{ ...sample, sha256: 'invalid' }] }).expect(400);
+  });
+
+  it('rejects draft scope overrides and confirmation bytes at the Swagger boundary', async function() {
+    await request(app).post('/gpt/communication/pictogram-composition-draft')
+      .send({ label: '打伞', scopeId: 'client-scope' }).expect(400);
+    await request(app).post('/gpt/communication/pictogram-composition-confirm')
+      .send({ draftId: 'a'.repeat(36), imageBase64: 'QUJD' }).expect(400);
+  });
+
   it('requires a bounded pictogram generation label at the Swagger boundary', async function() {
     await request(app)
       .post('/gpt/communication/pictogram-generation')

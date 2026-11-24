@@ -24,6 +24,8 @@ const AI_TOKEN_OPERATION_KINDS = Object.freeze({
   recognizeCommunicationImageText: 'image',
   resegmentCommunicationText: 'text',
   suggestCommunicationPictogramMetadata: 'image',
+  reviewCommunicationPictograms: 'image',
+  draftCommunicationPictogramComposition: 'image',
   generateCommunicationPictogram: 'image'
 });
 

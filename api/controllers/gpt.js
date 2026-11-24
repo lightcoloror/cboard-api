@@ -1,4 +1,9 @@
 const { createCommunicationAi } = require('../helpers/communicationAi');
+const {
+  createCompositionRecipePlanner, createCompositionVisionVerifier, getFamilyCompositionRuntime,
+  hasActualCompositionUsage, recipePlannerEnabled, resolveFamilyPictogramScope
+} = require('../helpers/familyPictogramComposition');
+const { normalizePublicPictogramReviews, resolvePictogramReviewRequest } = require('../helpers/pictogramReview');
 const { validateResegmentSource } = require('../helpers/resegmentationContract');
 const {
   createCommunicationAiProvider,
@@ -6,7 +11,7 @@ const {
   resolveSentenceRequestOptions
 } = require('../helpers/communicationAiProvider');
 const {
-  createCommunicationPictogramGenerationProvider
+  createCommunicationPictogramGenerationProvider, createIndependentPictogramEditor
 } = require('../helpers/communicationPictogramGenerationProvider');
 const {
   createCommunicationBackgroundRemovalProvider
@@ -44,6 +49,8 @@ const BACKGROUND_REMOVAL_ENV_KEYS = [
 ];
 const PICTOGRAM_GENERATION_ENV_KEYS = [
   ...AI_ENV_KEYS,
+  'AI_IMAGE_API_KEY',
+  'AI_IMAGE_BASE_URL',
   'AI_IMAGE_MODEL',
   'AI_IMAGE_REQUEST_TIMEOUT_MS',
   'AZURE_OPENAI_IMAGE_DEPLOYMENT'
@@ -124,17 +131,21 @@ function getCommunicationAi(req, resegmentRequestOptions, sentenceRequestOptions
     ? createCommunicationAi({
         client: provider.client,
         model: provider.model,
+        baseUrl: provider.baseUrl,
         resegmentRequestOptions,
         sentenceRequestOptions,
+        onCompositionProviderStart: () => {
+          if (req.careUsage) req.careUsage.markProviderStarted();
+        },
         onUsage: event => recordCommunicationAiUsage(req, provider, event)
       })
     : null;
 }
 
 function getCommunicationPictogramGenerationProvider() {
-  const signature = PICTOGRAM_GENERATION_ENV_KEYS.map(
-    key => process.env[key] || ''
-  ).join('\n');
+  const signature = JSON.stringify(
+    PICTOGRAM_GENERATION_ENV_KEYS.map(key => process.env[key])
+  );
   if (signature !== cachedPictogramGenerationProviderSignature) {
     cachedPictogramGenerationProvider = createCommunicationPictogramGenerationProvider();
     cachedPictogramGenerationProviderSignature = signature;
@@ -178,12 +189,16 @@ module.exports = {
   getCommunicationAiHealth,
   getCommunicationAiUsage,
   generateCommunicationPictogram,
+  draftCommunicationPictogramComposition,
+  confirmCommunicationPictogramComposition,
+  getConfirmedCommunicationPictogramComposition,
   generateCommunicationSentences,
   normalizeCommunicationDialectText,
   removeCommunicationImageBackground,
   recognizeCommunicationDialectAudio,
   recognizeCommunicationImageText,
   resegmentCommunicationText,
+  reviewCommunicationPictograms,
   synthesizeCommunicationSpeech,
   suggestCommunicationPictogramMetadata
 };
@@ -285,11 +300,87 @@ async function generateCommunicationSentences(req, res) {
         message: 'Communication AI is not configured'
       });
     }
-    if (req.careUsage) req.careUsage.markProviderStarted();
+    const reviewedSelection = ['compose-question', 'clarification', 'pictogram-rank'].includes(req.body?.candidateMode);
+    if (req.careUsage && !reviewedSelection) {
+      req.careUsage.markProviderStarted();
+    }
+    const input = process.env.CARE_NEXT_ENABLED === 'true' && !reviewedSelection
+      ? { ...req.body, context: { scene: req.body?.context?.scene } }
+      : req.body;
     return res
       .status(200)
-      .json(await communicationAi.generateSentenceCandidates(process.env.CARE_NEXT_ENABLED === 'true'
-        ? { ...req.body, context: { scene: req.body && req.body.context && req.body.context.scene } } : req.body));
+      .json(await communicationAi.generateSentenceCandidates(input));
+  } catch (error) {
+    return sendCommunicationAiError(res, error);
+  }
+}
+
+async function draftCommunicationPictogramComposition(req, res) {
+  const replay = req.careUsage?.refinementReplay;
+  const refinementSignal = req.careUsage?.refinementSignal;
+  try {
+    if (refinementSignal && (refinementSignal.aborted || res.destroyed)) {
+      if (replay) return;
+      throw Object.assign(new Error('COMPOSITION_REFINEMENT_DEADLINE'), {
+        status: 504, code: 'COMPOSITION_REFINEMENT_DEADLINE'
+      });
+    }
+    setCommunicationPrivateResponseHeaders(res);
+    const runtime = getFamilyCompositionRuntime();
+    const scope = await resolveFamilyPictogramScope(req);
+    if (!req.careUsage) throw Object.assign(new Error('FUNDING_UNAVAILABLE'), { status: 503 });
+    if (replay) {
+      if (refinementSignal.aborted || res.destroyed) return;
+      if (replay.status < 400 && process.env.COMMUNICATION_PICTOGRAM_TIER2_ENABLED !== 'true') {
+        throw Object.assign(new Error('COMPOSITION_TIER2_DISABLED'), { status: 503, code: 'COMPOSITION_TIER2_DISABLED' });
+      }
+      const body = replay.status >= 400 ? replay.body : runtime.recoverRefinement(replay.body, req.body, scope);
+      return res.status(replay.status).json(body);
+    }
+    if (req.careUsage.confirmedCompositionReplay) {
+      const cached = runtime.recoverConfirmedTier1(req.body, scope);
+      if (!cached) return res.status(409).json({ code: 'AI_REQUEST_ALREADY_COMPLETED' });
+      res.set('X-Care-Idempotency-Replayed', 'true');
+      return res.status(200).json(cached);
+    }
+    const provider = getCommunicationAiProvider();
+    const refining = req.body?.refine === true;
+    const requireUsage = refining || recipePlannerEnabled(process.env);
+    const onUsage = event => recordCommunicationAiUsage(req, provider,
+      requireUsage && !hasActualCompositionUsage(event.usage) ? { ...event, usage: null } : event);
+    const markStarted = () => req.careUsage.markProviderStarted();
+    const verify = createCompositionVisionVerifier(provider, onUsage, markStarted, { requireUsage, signal: refinementSignal });
+    const planner = refining ? null : createCompositionRecipePlanner(provider, onUsage, markStarted);
+    const refinement = refining ? { env: process.env, onUsage, markStarted,
+      signal: refinementSignal, checkBudget: req.careUsage.checkRefinementBudget,
+      editor: process.env.COMMUNICATION_PICTOGRAM_TIER2_ENABLED === 'true' && req.body.allowCloudEdit === true
+        ? createIndependentPictogramEditor() : null } : undefined;
+    return res.status(200).json(await runtime.draft(req.body, scope, verify, planner, refinement));
+  } catch (error) {
+    if (replay && (refinementSignal.aborted || res.destroyed)) return;
+    return sendCommunicationAiError(res, error);
+  } finally {
+    req.careUsage?.endRefinementReplay?.();
+  }
+}
+
+async function confirmCommunicationPictogramComposition(req, res) {
+  setCommunicationPrivateResponseHeaders(res);
+  try {
+    const runtime = getFamilyCompositionRuntime();
+    const scope = await resolveFamilyPictogramScope(req);
+    return res.status(200).json(await runtime.confirm(req.body, scope));
+  } catch (error) {
+    return sendCommunicationAiError(res, error);
+  }
+}
+
+async function getConfirmedCommunicationPictogramComposition(req, res) {
+  setCommunicationPrivateResponseHeaders(res);
+  try {
+    const scope = await resolveFamilyPictogramScope(req);
+    const runtime = getFamilyCompositionRuntime();
+    return res.status(200).json(runtime.readConfirmedRefinement(req.query, scope));
   } catch (error) {
     return sendCommunicationAiError(res, error);
   }
@@ -408,6 +499,46 @@ async function recognizeCommunicationImageText(req, res) {
     const result = await communicationAi.recognizeImageText(image);
     setCommunicationPrivateResponseHeaders(res);
     return res.status(200).json(result);
+  } catch (error) {
+    return sendCommunicationAiError(res, error);
+  }
+}
+
+async function reviewCommunicationPictograms(req, res) {
+  setCommunicationPrivateResponseHeaders(res);
+  if (process.env.COMMUNICATION_PICTOGRAM_REVIEW_ENABLED !== 'true') {
+    return sendCommunicationAiError(res, { status: 503, code: 'PICTOGRAM_REVIEW_DISABLED', message: 'Communication pictogram review is disabled' });
+  }
+  const communicationAi = getCommunicationAi(req);
+  if (!communicationAi) {
+    return sendCommunicationAiError(res, { status: 503, message: 'Communication AI is not configured' });
+  }
+  try {
+    const input = await resolvePictogramReviewRequest(req.body);
+    const visionCandidates = input.candidates.filter(candidate => !candidate.reusableReview);
+    if (visionCandidates.length === 0) {
+      const reusableOnly = normalizePublicPictogramReviews({
+        reviews: input.candidates.map(candidate => candidate.reusableReview)
+      });
+      if (!reusableOnly) {
+        return sendCommunicationAiError(res, { status: 500, message: 'Failed to prepare pictogram review' });
+      }
+      req.careUsage?.markReviewedPictogramReuse?.();
+      return res.status(200).json(reusableOnly);
+    }
+    if (req.careUsage) req.careUsage.markProviderStarted();
+    const liveResult = await communicationAi.reviewPictograms({
+      ...input,
+      candidates: visionCandidates
+    });
+    const liveById = new Map((liveResult?.reviews || []).map(row => [row.id, row]));
+    const merged = normalizePublicPictogramReviews({
+      reviews: input.candidates.map(candidate => candidate.reusableReview || liveById.get(candidate.id))
+    });
+    if (!merged) {
+      return sendCommunicationAiError(res, { status: 502, message: 'AI returned an invalid pictogram review' });
+    }
+    return res.status(200).json(merged);
   } catch (error) {
     return sendCommunicationAiError(res, error);
   }

@@ -2027,6 +2027,29 @@ paths:
           description: Error
           schema:
             $ref: "#/definitions/ErrorResponse"
+  /pictograms/curated/{slug}/image:
+    x-swagger-router-controller: pictogram
+    get:
+      operationId: getCuratedImage
+      description: Serves one locally audited curated pictogram PNG or GIF without outbound network calls.
+      produces:
+        - image/png
+        - image/gif
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          type: string
+          pattern: '^[a-z0-9_-]{1,64}$'
+      responses:
+        "200":
+          description: Audited curated pictogram image
+          schema:
+            type: file
+        default:
+          description: Error
+          schema:
+            $ref: "#/definitions/ErrorResponse"
   /pictograms/arasaac/{id}/image:
     x-swagger-router-controller: pictogram
     get:
@@ -3053,6 +3076,135 @@ paths:
           description: Error
           schema:
             $ref: "#/definitions/ErrorResponse"
+  /gpt/communication/pictogram-review:
+    x-swagger-router-controller: gpt
+    post:
+      operationId: reviewCommunicationPictograms
+      description: Reviews the visible meaning of verified public pictogram candidates against a brief AAC intent. Candidate identifiers are server-resolved public asset paths, never remote URLs or uploaded bytes.
+      security:
+        - Bearer: []
+      x-security-scopes:
+        - user
+        - admin
+      consumes:
+        - application/json
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            $ref: "#/definitions/CommunicationPictogramReviewRequest"
+      responses:
+        "200":
+          description: Bounded visual observations and verdicts tied to the candidate bytes
+          schema:
+            $ref: "#/definitions/CommunicationPictogramReviewResponse"
+        default:
+          description: Error
+          schema:
+            $ref: "#/definitions/ErrorResponse"
+  /gpt/communication/pictogram-composition-draft:
+    x-swagger-router-controller: gpt
+    post:
+      operationId: draftCommunicationPictogramComposition
+      description: Builds a label-free family pictogram draft from local public parts and checks it through configured blind vision before allowing confirmation.
+      security:
+        - Bearer: []
+      x-security-scopes:
+        - user
+        - admin
+      consumes:
+        - application/json
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - label
+            properties:
+              label:
+                type: string
+                minLength: 1
+                maxLength: 24
+              refine:
+                type: boolean
+                description: Explicitly requests independently funded reference editing for a public term.
+              allowCloudEdit:
+                type: boolean
+                description: Caregiver consent to send two server-owned public reference pictograms to the editor.
+      responses:
+        "200":
+          description: Scoped pictogram draft or pending manual review
+          schema:
+            $ref: "#/definitions/FamilyPictogramCompositionResponse"
+        default:
+          description: Error
+          schema:
+            $ref: "#/definitions/ErrorResponse"
+  /gpt/communication/pictogram-composition-confirmed:
+    x-swagger-router-controller: gpt
+    get:
+      operationId: getConfirmedCommunicationPictogramComposition
+      description: Retrieves the authorized family's confirmed Tier 2 pictogram for a public label.
+      security:
+        - Bearer: []
+      x-security-scopes:
+        - user
+        - admin
+      parameters:
+        - name: label
+          in: query
+          required: true
+          type: string
+          minLength: 1
+          maxLength: 24
+      responses:
+        "200":
+          description: Confirmed family-only pictogram cache hit
+          schema:
+            $ref: "#/definitions/FamilyPictogramCompositionResponse"
+        default:
+          description: Error
+          schema:
+            $ref: "#/definitions/ErrorResponse"
+  /gpt/communication/pictogram-composition-confirm:
+    x-swagger-router-controller: gpt
+    post:
+      operationId: confirmCommunicationPictogramComposition
+      description: Confirms a server-owned draft for the authorized family and profile. Confirmation uses no caller-supplied image bytes.
+      security:
+        - Bearer: []
+      x-security-scopes:
+        - user
+        - admin
+      consumes:
+        - application/json
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - draftId
+            properties:
+              draftId:
+                type: string
+                minLength: 36
+                maxLength: 36
+      responses:
+        "200":
+          description: Confirmed family-only pictogram
+          schema:
+            $ref: "#/definitions/FamilyPictogramCompositionResponse"
+        default:
+          description: Error
+          schema:
+            $ref: "#/definitions/ErrorResponse"
   /gpt/communication/pictogram-generation:
     x-swagger-router-controller: gpt
     post:
@@ -3993,6 +4145,7 @@ definitions:
           - mulberry
           - cboard
           - cboard-default
+          - tuyujia-curated
       originalId:
         type: string
         maxLength: 200
@@ -5252,6 +5405,18 @@ definitions:
     required:
       - pictogramLabels
     properties:
+      candidateMode:
+        type: string
+        description: Use compose-question, clarification, or pictogram-rank for a reviewed selection.
+      meaningOptions:
+        type: array
+        minItems: 1
+        maxItems: 6
+        uniqueItems: true
+        items:
+          type: string
+          minLength: 1
+          maxLength: 48
       pictogramLabels:
         type: array
         minItems: 1
@@ -5289,6 +5454,12 @@ definitions:
   CommunicationAiContext:
     type: object
     properties:
+      clarificationHint:
+        type: string
+        enum: [transfer-to-patient, use, ownership]
+      pictureContext:
+        type: string
+        enum: [degree, clock-time, request-help, return, conversation, open-window, call-person]
       recentSentences:
         type: array
         maxItems: 6
@@ -5328,6 +5499,15 @@ definitions:
       - provider
       - isOfflineFallback
     properties:
+      composedMeaningIndexes:
+        type: array
+        minItems: 2
+        maxItems: 3
+        uniqueItems: true
+        items:
+          type: integer
+          minimum: 1
+          maximum: 6
       candidates:
         type: array
         minItems: 1
@@ -5549,6 +5729,116 @@ definitions:
         type: string
         minLength: 1
         maxLength: 24
+  CommunicationPictogramReviewRequest:
+    type: object
+    additionalProperties: false
+    required:
+      - intent
+      - candidates
+    properties:
+      intent:
+        type: string
+        minLength: 1
+        maxLength: 120
+      criticalFeatures:
+        type: array
+        maxItems: 6
+        items:
+          type: string
+          minLength: 1
+          maxLength: 64
+      candidates:
+        type: array
+        minItems: 1
+        maxItems: 4
+        items:
+          type: object
+          additionalProperties: false
+          required:
+            - id
+            - sha256
+          properties:
+            id:
+              type: string
+              minLength: 1
+              maxLength: 4130
+            sha256:
+              type: string
+              pattern: "^[a-f0-9]{64}$"
+  CommunicationPictogramReviewResponse:
+    type: object
+    additionalProperties: false
+    required:
+      - reviews
+    properties:
+      reviews:
+        type: array
+        minItems: 1
+        maxItems: 4
+        items:
+          type: object
+          additionalProperties: false
+          required:
+            - id
+            - sha256
+            - verdict
+            - observed
+          properties:
+            id:
+              type: string
+            sha256:
+              type: string
+              pattern: "^[a-f0-9]{64}$"
+            verdict:
+              type: string
+              enum:
+                - match
+                - conflict
+                - uncertain
+            observed:
+              type: string
+              minLength: 1
+              maxLength: 96
+  FamilyPictogramCompositionResponse:
+    type: object
+    required:
+      - source
+      - status
+      - label
+      - cacheHit
+      - useScope
+    properties:
+      source:
+        type: string
+      status:
+        type: string
+      useScope:
+        type: string
+      label:
+        type: string
+      tier:
+        type: string
+        enum:
+          - tier2
+      mimeType:
+        type: string
+        enum:
+          - image/png
+          - image/gif
+      imageBase64:
+        type: string
+      sha256:
+        type: string
+      cacheHit:
+        type: boolean
+      bgeUsed:
+        type: boolean
+      draftId:
+        type: string
+      gate:
+        type: object
+      planner:
+        type: object
   CommunicationPictogramGenerationResponse:
     type: object
     additionalProperties: false

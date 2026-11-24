@@ -6,7 +6,8 @@ const PUBLIC_PICTOGRAM_PROVIDERS = new Set([
   'opensymbols',
   'mulberry',
   'cboard',
-  'cboard-default'
+  'cboard-default',
+  'tuyujia-curated'
 ]);
 
 function normalizeString(value, maxLength) {

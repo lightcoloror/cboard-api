@@ -1,6 +1,7 @@
 'use strict';
 
 const chai = require('chai');
+const nock = require('nock');
 const gptController = require('../../api/controllers/gpt');
 const communicationAiUsage = require('../../api/helpers/communicationAiUsage');
 
@@ -10,6 +11,9 @@ const AI_ENV_KEYS = [
   'AI_BASE_URL',
   'AI_MODEL',
   'AI_REQUEST_TIMEOUT_MS',
+  'AI_SENTENCE_REQUEST_OPTIONS',
+  'AI_RESEGMENT_REQUEST_OPTIONS',
+  'CARE_NEXT_ENABLED',
   'AI_IMAGE_MODEL',
   'AI_IMAGE_REQUEST_TIMEOUT_MS',
   'AI_TTS_PROVIDER',
@@ -349,6 +353,60 @@ describe('Communication AI controller configuration', function() {
       'alloy',
       'verse'
     ]);
+  });
+
+  it('preserves only public clarification topics at the Care Next controller boundary', async function() {
+    process.env.CARE_NEXT_ENABLED = 'true';
+    process.env.AI_API_KEY = 'test-only';
+    process.env.AI_BASE_URL = 'https://clarification.example/v1';
+    let providerInput;
+    let starts = 0;
+    let observedUsage = 0;
+    const originalSettlement = communicationAiUsage.settleAndRecordCommunicationAiUsage;
+    communicationAiUsage.settleAndRecordCommunicationAiUsage = input =>
+      originalSettlement({ ...input, recordUsageImpl: async () => {} });
+    const scope = nock('https://clarification.example')
+      .post('/v1/chat/completions', body => {
+        providerInput = JSON.parse(body.messages[1].content);
+        return true;
+      })
+      .reply(200, { choices: [{ message: { content: '[1,2]' } }] });
+    const harness = createResponseHarness();
+
+    try {
+      await gptController.generateCommunicationSentences({
+        body: {
+          candidateMode: 'compose-question',
+          pictogramLabels: ['我', '水'],
+          meaningOptions: ['不想喝水', '你要冷水', '想喝热水'],
+          context: {
+            recentSentences: ['喝水', '私人原句', '液体洒了'],
+            candidateFeedback: [
+              { sentence: '液体洒了', feedback: 'down' },
+              { sentence: '私人原句', feedback: 'down' },
+              { sentence: '饮水温度', feedback: 'up' }
+            ]
+          }
+        },
+        careUsage: {
+          markProviderStarted: () => { starts += 1; },
+          observe: async () => { observedUsage += 1; }
+        }
+      }, harness.response);
+
+      expect(scope.isDone()).to.equal(true);
+      expect(providerInput.recentTopics).to.deep.equal(['喝水', '液体洒了']);
+      expect(providerInput.previousGuessTopics).to.deep.equal(['液体洒了']);
+      expect(starts).to.equal(1);
+      expect(observedUsage).to.equal(1);
+      expect(harness.value.statusCode).to.equal(200);
+      expect(harness.value.body.candidates).to.deep.equal([
+        '不想喝水，还是你要冷水，还是想喝热水？'
+      ]);
+    } finally {
+      communicationAiUsage.settleAndRecordCommunicationAiUsage = originalSettlement;
+      nock.cleanAll();
+    }
   });
 
   it('does not accept an OCR upload when the server provider is unconfigured', async function() {

@@ -12,6 +12,7 @@ const {
 } = require('./pictogramAttribution');
 const { normalizePublicPictogramImage } = require('./pictogramImage');
 const { createGlobalSymbolsProvider } = require('./globalSymbols');
+const { createCuratedPictogramPack } = require('./curatedPictogramPack');
 const { buildArasaacSemanticFields, buildPictogramSemantics, rankPictogramCandidates, getSemanticCandidateQueries, assessPictogramCandidate } = require('./pictogramSemantics');
 
 const ARASAAC_API = 'https://api.arasaac.org/v1';
@@ -26,6 +27,9 @@ const OPENSYMBOLS_IMAGE_HOST_SUFFIXES = [
 const OPENSYMBOLS_SIGNATURE_LENGTH = 32;
 const MAX_OPENSYMBOLS_TOKEN_LENGTH = 4096;
 const REQUEST_TIMEOUT_MS = 8000;
+const ARASAAC_IMAGE_CACHE_TTL_MS = 30000;
+const ARASAAC_IMAGE_CACHE_MAX_BYTES = 8 * 1024 * 1024;
+const ARASAAC_IMAGE_CACHE_MAX_ENTRIES = 64;
 const MAX_QUERY_TOKENS = 12;
 const MAX_TOKEN_LENGTH = 24;
 const MAX_PICTOGRAM_CANDIDATES_PER_TOKEN = 4;
@@ -275,6 +279,42 @@ function buildOpenSymbolsPictogram(
   };
 }
 
+function buildCuratedPictogram(token, entry) {
+  const sourceLabels = Array.from(
+    new Set([entry.term, ...(Array.isArray(entry.aliases) ? entry.aliases : [])].filter(Boolean))
+  );
+  return {
+    id: stableId(entry.provider, entry.slug, token),
+    imageUrl: `/pictograms/curated/${entry.slug}/image`,
+    label: entry.term,
+    semantics: buildPictogramSemantics({
+      token,
+      query: entry.term,
+      locale: 'zh',
+      provider: entry.provider,
+      originalId: entry.slug,
+      sourceLabels
+    }),
+    labels: { zh: sourceLabels, en: [] },
+    categoryId: 'daily',
+    categoryIds: ['daily'],
+    synonyms: [],
+    source: {
+      provider: entry.provider,
+      originalId: entry.slug,
+      name: entry.attributionName,
+      license: entry.license,
+      licenseUrl: entry.licenseUrl,
+      author: entry.author,
+      authorUrl: entry.authorUrl,
+      sourceUrl: entry.sourceUrl,
+      repoKey: entry.repoKey
+    },
+    usageCount: 0,
+    lastUsedAt: Date.now()
+  };
+}
+
 function createPictogramSearch(options) {
   const http = (options && options.http) || axios;
   const timeoutMs = (options && options.timeoutMs) || REQUEST_TIMEOUT_MS;
@@ -321,8 +361,20 @@ function createPictogramSearch(options) {
   });
   let opensymbolsAccessToken = null;
   let opensymbolsAccessTokenPromise = null;
+  const curatedPack =
+    options && Object.prototype.hasOwnProperty.call(options, 'curatedPack')
+      ? options.curatedPack
+      : (options && options.enableCuratedPack === true) ||
+          (!options && process.env.COMMUNICATION_PICTOGRAM_CURATED_PACK_ENABLED !== 'false')
+        ? createCuratedPictogramPack({
+            packDir: options && options.curatedPackDir
+          })
+        : null;
   const searchCache = new Map();
   const inFlightSearches = new Map();
+  const arasaacImages = new Map();
+  const arasaacImageRequests = new Map();
+  let arasaacImageBytes = 0;
 
   function readCachedSearch(token) {
     const cached = searchCache.get(token);
@@ -554,6 +606,15 @@ function createPictogramSearch(options) {
       return assessment.eligible &&
         (assessment.tier <= 2 || assessment.reason === 'source-label-match');
     });
+    if (curatedPack) {
+      const curatedEntries = curatedPack.findByToken(token);
+      if (curatedEntries.length) {
+        const curatedRanked = collect(
+          curatedEntries.map(entry => buildCuratedPictogram(token, entry))
+        );
+        if (hasStrong(curatedRanked)) return curatedRanked;
+      }
+    }
     let ranked = collect(await requestArasaac(token, token, 'zh'));
     if (hasStrong(ranked)) return ranked;
 
@@ -623,12 +684,48 @@ function createPictogramSearch(options) {
       throw createHttpError(400, 'Invalid ARASAAC pictogram id');
     }
 
+    const cached = arasaacImages.get(normalizedId);
+    if (cached) {
+      arasaacImages.delete(normalizedId);
+      if (cached.expiresAt > now()) {
+        arasaacImages.set(normalizedId, cached);
+        return cached.image;
+      }
+      arasaacImageBytes -= cached.image.buffer.length;
+    }
+
+    const inFlight = arasaacImageRequests.get(normalizedId);
+    if (inFlight) return inFlight;
+    if (arasaacImageRequests.size >= ARASAAC_IMAGE_CACHE_MAX_ENTRIES) {
+      return fetchArasaacImage(normalizedId);
+    }
+
+    const request = fetchArasaacImage(normalizedId).then(image => {
+      while (arasaacImages.size >= ARASAAC_IMAGE_CACHE_MAX_ENTRIES ||
+          arasaacImageBytes + image.buffer.length > ARASAAC_IMAGE_CACHE_MAX_BYTES) {
+        const oldestId = arasaacImages.keys().next().value;
+        arasaacImageBytes -= arasaacImages.get(oldestId).image.buffer.length;
+        arasaacImages.delete(oldestId);
+      }
+      arasaacImages.set(normalizedId, {
+        image,
+        expiresAt: now() + ARASAAC_IMAGE_CACHE_TTL_MS
+      });
+      arasaacImageBytes += image.buffer.length;
+      return image;
+    }).finally(() => arasaacImageRequests.delete(normalizedId));
+    arasaacImageRequests.set(normalizedId, request);
+    return request;
+  }
+
+  async function fetchArasaacImage(normalizedId) {
     const url = `${ARASAAC_STATIC}/${normalizedId}/${normalizedId}_300.png`;
     let response;
 
     try {
       response = await http.get(url, {
         timeout: timeoutMs,
+        maxRedirects: 0,
         responseType: 'arraybuffer',
         maxContentLength: MAX_IMAGE_BYTES,
         maxBodyLength: MAX_IMAGE_BYTES,
@@ -643,7 +740,7 @@ function createPictogramSearch(options) {
     ).split(';')[0];
     const buffer = Buffer.from(response.data || []);
 
-    if (!contentType.startsWith('image/') || buffer.length > MAX_IMAGE_BYTES) {
+    if (!contentType.startsWith('image/') || !buffer.length || buffer.length > MAX_IMAGE_BYTES) {
       throw createHttpError(502, 'Invalid ARASAAC pictogram response');
     }
 
@@ -692,8 +789,16 @@ function createPictogramSearch(options) {
     }
   }
 
+  async function loadCuratedImage(slug) {
+    const pack = curatedPack || createCuratedPictogramPack({
+      packDir: options && options.curatedPackDir
+    });
+    return pack.loadImage(slug);
+  }
+
   return {
     loadArasaacImage,
+    loadCuratedImage,
     loadGlobalSymbolsImage: globalSymbols.loadImage,
     loadOpenSymbolsImage,
     searchGlobalSymbolsLabels: globalSymbols.searchLabels,
@@ -701,7 +806,9 @@ function createPictogramSearch(options) {
   };
 }
 
-const defaultSearch = createPictogramSearch();
+const defaultSearch = createPictogramSearch({
+  enableCuratedPack: process.env.COMMUNICATION_PICTOGRAM_CURATED_PACK_ENABLED !== 'false'
+});
 
 module.exports = {
   MAX_QUERY_TOKENS,
@@ -710,6 +817,7 @@ module.exports = {
   createPictogramSearch,
   normalizeTokens,
   loadArasaacImage: defaultSearch.loadArasaacImage,
+  loadCuratedImage: defaultSearch.loadCuratedImage,
   loadGlobalSymbolsImage: defaultSearch.loadGlobalSymbolsImage,
   loadOpenSymbolsImage: defaultSearch.loadOpenSymbolsImage,
   searchGlobalSymbolsLabels: defaultSearch.searchGlobalSymbolsLabels,

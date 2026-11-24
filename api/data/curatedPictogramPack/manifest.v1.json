@@ -1,0 +1,766 @@
+{
+  "schemaVersion": "tuyujia-curated-pictogram-pack.v1",
+  "packVersion": "v2",
+  "generatedAt": "2026-11-24T03:40:31.984Z",
+  "mode": "live-audited",
+  "summary": {
+    "packVersion": "v2",
+    "catalogTotal": 156,
+    "nonPicturableSkipped": 57,
+    "carriedOverV1LiveAudits": 25,
+    "liveAuditedNewCallsNow": 63,
+    "frozenCarriedOver": 3,
+    "uniqueTermsAudited": 85,
+    "readyForSelfHostCount": 37,
+    "readyL0aMulberryCount": 21,
+    "readyL0bCustomCount": 16,
+    "translucentNeedsReviewCount": 32,
+    "blockedNeedsRedrawCount": 16,
+    "remainingCatalogPendingAudit": 71
+  },
+  "assets": [
+    {
+      "term": "看电视",
+      "slug": "watch_tv",
+      "tier": "L0b_pregenerated_static",
+      "source": "curated-pack/prepared/watch_tv_prod_96x10.png",
+      "license": "TuYuJia Curated Static (96x10 Vectorized)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\curated-pack\\prepared\\watch_tv_prod_96x10.png",
+      "auditSha256": "9e2f751a9805b5b798575c068efcbf9af9c873a7d4a6c2463375ece1262bd9d6",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "看电视",
+        "休息",
+        "宅家"
+      ],
+      "containsReadableText": false,
+      "responseId": "491fc09a-4d71-41fa-9025-e5c6d23657fc",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/watch_tv.png"
+    },
+    {
+      "term": "衣服",
+      "slug": "clothes",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:change_clothes_,_to.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\change_clothes_,_to.svg",
+      "auditSha256": "1b58a80a4880b16027565856647fb862dc4714e7d8b8e82b25c42be33e1ac8fb",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "换衣服",
+        "脱衣",
+        "更衣"
+      ],
+      "containsReadableText": false,
+      "responseId": "5bb5ddd5-ca70-4afd-997f-17f49bbf5e26",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/clothes.png",
+      "packagedSvg": "curated-pack/dist/assets/clothes.svg"
+    },
+    {
+      "term": "厕所",
+      "slug": "toilet",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:toilet_,_go_to_the.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\toilet_,_go_to_the.svg",
+      "auditSha256": "d6211f8f90072a1b8147f7903bc1434461d6c90b2fb50b0a0f93d65828ad3782",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "上厕所",
+        "如厕",
+        "坐在马桶上"
+      ],
+      "containsReadableText": false,
+      "responseId": "03c3dddf-f651-47e0-8a26-045e69ea734a",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/toilet.png",
+      "packagedSvg": "curated-pack/dist/assets/toilet.svg"
+    },
+    {
+      "term": "发烧",
+      "slug": "fever",
+      "tier": "L0b_pregenerated_static",
+      "source": "curated-pack/prepared/fever_prod_96x10.png",
+      "license": "TuYuJia Curated Static (96x10 Vectorized)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\curated-pack\\prepared\\fever_prod_96x10.png",
+      "auditSha256": "2dd0f44f26ca89a42da04523589be93ec8719793fccb1e6cb00a2ab7e8523e66",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "发烧",
+        "生病",
+        "感冒"
+      ],
+      "containsReadableText": false,
+      "responseId": "e0371b22-6307-4911-81c3-ebc44b7cb07b",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/fever.png"
+    },
+    {
+      "term": "视频通话",
+      "slug": "video_call",
+      "tier": "L0b_pregenerated_static",
+      "source": "curated-pack/prepared/video_call_prod_96x10.png",
+      "license": "TuYuJia Curated Static (96x10 Vectorized)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\curated-pack\\prepared\\video_call_prod_96x10.png",
+      "auditSha256": "419b0698abc40db0553f208b76eb7ba992fb5c10948d057a880b10979924acf6",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "视频通话"
+      ],
+      "containsReadableText": false,
+      "responseId": "8da8b6f7-0d63-421f-a048-6b2ba2be4af4",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/video_call.png"
+    },
+    {
+      "term": "下楼",
+      "slug": "walk_downstairs",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:walk_downstairs_,_to.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\walk_downstairs_,_to.svg",
+      "auditSha256": "751f3889c252a01a5e8d0e0324531920209d0dd34fde84091beb8e4cb60a36a4",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "下楼",
+        "下楼梯",
+        "台阶"
+      ],
+      "containsReadableText": false,
+      "responseId": "2ba45346-9c0f-4dd1-aafc-926730c3eabb",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/walk_downstairs.png",
+      "packagedSvg": "curated-pack/dist/assets/walk_downstairs.svg"
+    },
+    {
+      "term": "助行器",
+      "slug": "walking_frame",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:walking_frame.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\walking_frame.svg",
+      "auditSha256": "296e9dc28f6f5146b8014f802dc232caf1548b4591e7c7847ffa225c73398c0e",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "助行器",
+        "拐杖",
+        "行动辅助"
+      ],
+      "containsReadableText": false,
+      "responseId": "2b83e8d1-cee6-4a35-b6c8-79b0dba7483f",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/walking_frame.png",
+      "packagedSvg": "curated-pack/dist/assets/walking_frame.svg"
+    },
+    {
+      "term": "拐杖",
+      "slug": "crutches",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:walking_stick.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\walking_stick.svg",
+      "auditSha256": "67f915b6b21bd08e7d1e4674acf2800ce290b5b84d55dcf359c0e04c2acbc188",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "拐杖",
+        "老人拐杖",
+        "助行拐杖"
+      ],
+      "containsReadableText": false,
+      "responseId": "43b6b7db-05b0-4a8f-b524-a167461996f2",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/crutches.png",
+      "packagedSvg": "curated-pack/dist/assets/crutches.svg"
+    },
+    {
+      "term": "鸡蛋",
+      "slug": "egg",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:egg.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\egg.svg",
+      "auditSha256": "3ea8fe5c8c399750908abde6806d2ed0fc964cc5d35960dc45e8ff83e3c8db85",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "鸡蛋",
+        "先有鸡还是先有蛋",
+        "鸡和蛋"
+      ],
+      "containsReadableText": false,
+      "responseId": "fb0af2dd-348b-433d-ae08-0590f6254650",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/egg.png",
+      "packagedSvg": "curated-pack/dist/assets/egg.svg"
+    },
+    {
+      "term": "记事本",
+      "slug": "notebook",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:notebook.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\notebook.svg",
+      "auditSha256": "36984c6cd83db7bd07e5391950d5cc2969e8dc6487d21574c666697b93d32d6a",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "记事本",
+        "便签",
+        "笔记本"
+      ],
+      "containsReadableText": false,
+      "responseId": "e4dbd32d-77e2-4979-866a-efa939c88c19",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/notebook.png",
+      "packagedSvg": "curated-pack/dist/assets/notebook.svg"
+    },
+    {
+      "term": "剪刀",
+      "slug": "scissors",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:scissors.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\scissors.svg",
+      "auditSha256": "a234f3775fa555cca0b926450e1f6f72526d416d92a84b9f0bf7b6231f64e911",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "剪刀"
+      ],
+      "containsReadableText": false,
+      "responseId": "e2e44c4f-7228-4ba1-a596-ce818adb8f43",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/scissors.png",
+      "packagedSvg": "curated-pack/dist/assets/scissors.svg"
+    },
+    {
+      "term": "轮椅",
+      "slug": "wheelchair",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:wheelchair.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\wheelchair.svg",
+      "auditSha256": "00917e80e48a8ca501de497b0807f55ab8b6ddafc8f5f341d26351d6fc1a2075",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "轮椅"
+      ],
+      "containsReadableText": false,
+      "responseId": "8cc39d7b-aaf7-40da-83e4-dad7d4e3f737",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/wheelchair.png",
+      "packagedSvg": "curated-pack/dist/assets/wheelchair.svg"
+    },
+    {
+      "term": "面包",
+      "slug": "bread",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:bread.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\bread.svg",
+      "auditSha256": "7a27c1e084eed1b028c3c4aa32c3ae05f88a62346c8ef3ac9ee7e4d3c3315963",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "面包",
+        "切片面包",
+        "吐司"
+      ],
+      "containsReadableText": false,
+      "responseId": "f6a69517-8e1f-4c71-b06d-7884dcc9c17f",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/bread.png",
+      "packagedSvg": "curated-pack/dist/assets/bread.svg"
+    },
+    {
+      "term": "面条",
+      "slug": "noodles",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:noodles.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\noodles.svg",
+      "auditSha256": "3721a818e11a8f7473da0ad37479acd66b7fe2d717deb9a11cc0a754e08f6b04",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "面条",
+        "一碗面",
+        "拉面"
+      ],
+      "containsReadableText": false,
+      "responseId": "978d214e-1712-427f-ace0-a02ea5965e10",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/noodles.png",
+      "packagedSvg": "curated-pack/dist/assets/noodles.svg"
+    },
+    {
+      "term": "勺子",
+      "slug": "spoon",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:spoon.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\spoon.svg",
+      "auditSha256": "24bf1301af56217be430d7a1a4d16619daa7f1a05e9501d50e217cf6d914f647",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "勺子"
+      ],
+      "containsReadableText": false,
+      "responseId": "9ae9dc1e-137e-4597-ba71-7e0390b9b92e",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/spoon.png",
+      "packagedSvg": "curated-pack/dist/assets/spoon.svg"
+    },
+    {
+      "term": "刷牙",
+      "slug": "brush_teeth",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:brush_teeth_,_to.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\brush_teeth_,_to.svg",
+      "auditSha256": "ab28a365b99e716f83145a805a3300c23d1a23e2ef76edff8063a33fe3927bc4",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "刷牙"
+      ],
+      "containsReadableText": false,
+      "responseId": "990133cc-917e-4c90-b36f-70535901ba3b",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/brush_teeth.png",
+      "packagedSvg": "curated-pack/dist/assets/brush_teeth.svg"
+    },
+    {
+      "term": "水果",
+      "slug": "fruit",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:fruit.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\fruit.svg",
+      "auditSha256": "ccd56d6f6dc6c50fb351da720000e4bd11c8cd85b4abb9dc822eea6d0518a8a9",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "水果",
+        "苹果橙子樱桃",
+        "三种水果"
+      ],
+      "containsReadableText": false,
+      "responseId": "e0fbe692-d962-4f95-8396-5e72d165d039",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/fruit.png",
+      "packagedSvg": "curated-pack/dist/assets/fruit.svg"
+    },
+    {
+      "term": "碗",
+      "slug": "bowl",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:bowl.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\bowl.svg",
+      "auditSha256": "a0cd56b41f8983db290fd6f7250d997af2a68a01fcdb7aae98dfbfb7738e3b01",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "碗"
+      ],
+      "containsReadableText": false,
+      "responseId": "44103b42-8c05-4f0d-b11e-beb8631fe244",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/bowl.png",
+      "packagedSvg": "curated-pack/dist/assets/bowl.svg"
+    },
+    {
+      "term": "洗手",
+      "slug": "wash_hands",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:wash_hands_,_to.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\wash_hands_,_to.svg",
+      "auditSha256": "80f9e86cd4cd9652490c05048e7a04b142e29e4aa523e32c10aeb7bd858b206b",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "洗手"
+      ],
+      "containsReadableText": false,
+      "responseId": "c521fe36-b27e-4515-87c0-9940044a7040",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/wash_hands.png",
+      "packagedSvg": "curated-pack/dist/assets/wash_hands.svg"
+    },
+    {
+      "term": "下雨",
+      "slug": "rain",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:rain.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\rain.svg",
+      "auditSha256": "c2bd1e3e060cd609a6c41b8817db3d2904b997a723d9e86da4e20bc501d68d28",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "下雨",
+        "雨天",
+        "阵雨"
+      ],
+      "containsReadableText": false,
+      "responseId": "b534cc1a-df1c-46e1-9954-7232355d0773",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/rain.png",
+      "packagedSvg": "curated-pack/dist/assets/rain.svg"
+    },
+    {
+      "term": "香蕉",
+      "slug": "banana",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:banana.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\banana.svg",
+      "auditSha256": "dcf27b919248debcb1254e7919a5cd6a9f207d74b5db41a9d6c484a8c8427473",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "香蕉"
+      ],
+      "containsReadableText": false,
+      "responseId": "cde3adb8-fb44-4369-b8c8-da97e73e3a70",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/banana.png",
+      "packagedSvg": "curated-pack/dist/assets/banana.svg"
+    },
+    {
+      "term": "牙刷",
+      "slug": "toothbrush",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:toothbrush.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\toothbrush.svg",
+      "auditSha256": "1fda55ae64ad5960c84597a17ecf4facac6b7eea5de793a2037fb84489f72e6e",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "牙刷"
+      ],
+      "containsReadableText": false,
+      "responseId": "ca88f88f-59c4-4645-830e-9c792559434a",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/toothbrush.png",
+      "packagedSvg": "curated-pack/dist/assets/toothbrush.svg"
+    },
+    {
+      "term": "眼镜",
+      "slug": "glasses",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:glasses.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\glasses.svg",
+      "auditSha256": "c2caab16e8db7d12369c85b24492816f96bb007593919911054662dd8b4cda8b",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "眼镜"
+      ],
+      "containsReadableText": false,
+      "responseId": "4cc207ee-31c5-4c3b-8cab-208781c7d255",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/glasses.png",
+      "packagedSvg": "curated-pack/dist/assets/glasses.svg"
+    },
+    {
+      "term": "医生",
+      "slug": "doctor",
+      "tier": "L0a_local_mulberry",
+      "source": "mulberry:doctor_1a.svg",
+      "license": "CC BY-SA 2.0 (Mulberry Symbols)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\web-r23\\public\\symbols\\mulberry\\doctor_1a.svg",
+      "auditSha256": "87e61950f956f0c328c04a9734248e34c55de6f53772bf55490c4b4fcb0d063f",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "医生",
+        "内科医生",
+        "听诊器"
+      ],
+      "containsReadableText": false,
+      "responseId": "ec541362-0f0c-4e87-ba88-def6bf99533b",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/doctor.png",
+      "packagedSvg": "curated-pack/dist/assets/doctor.svg"
+    },
+    {
+      "term": "医院",
+      "slug": "hospital",
+      "tier": "L0b_pregenerated_static",
+      "source": "curated-pack/prepared/hospital_prod_96x10.png",
+      "license": "TuYuJia Curated Static (96x10 Vectorized)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\curated-pack\\prepared\\hospital_prod_96x10.png",
+      "auditSha256": "fa5b26bbce992046d77d71a4c6d00adf07f4b483ccdf277bde9c15aaf8db4eb7",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "医院",
+        "诊所",
+        "医疗建筑"
+      ],
+      "containsReadableText": false,
+      "responseId": "29ed341b-12eb-41b6-8e7f-818ffa1dbe14",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/hospital.png"
+    },
+    {
+      "term": "冷",
+      "slug": "cold",
+      "tier": "L0b_pregenerated_static",
+      "source": "curated-pack/prepared/cold_prod_96x10.png",
+      "license": "TuYuJia Curated Static (96x10 Vectorized)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\curated-pack\\prepared\\cold_prod_96x10.png",
+      "auditSha256": "ce039e050a7943ce0a7fdddb951277eaedcf3f31b17145cf010de86eb67a3fd1",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "寒冷",
+        "发抖",
+        "冻僵"
+      ],
+      "containsReadableText": false,
+      "responseId": "cba073e8-8916-49f1-8d1b-7709b5e10e11",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/cold.png"
+    },
+    {
+      "term": "枕头",
+      "slug": "pillow",
+      "tier": "L0b_pregenerated_static",
+      "source": "curated-pack/prepared/pillow_prod_96x10.png",
+      "license": "TuYuJia Curated Static (96x10 Vectorized)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\curated-pack\\prepared\\pillow_prod_96x10.png",
+      "auditSha256": "f3d244813bceaf9ceeb62708e35be9ef2b4ef76f2cc8ab715fd43de41a40c1cc",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "枕头",
+        "靠垫",
+        "抱枕"
+      ],
+      "containsReadableText": false,
+      "responseId": "ac1a4bb4-83e1-4060-a356-53b4dd841df6",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/pillow.png"
+    },
+    {
+      "term": "头晕",
+      "slug": "dizzy",
+      "tier": "L0b_pregenerated_static",
+      "source": "curated-pack/prepared/dizzy_prod_96x10.png",
+      "license": "TuYuJia Curated Static (96x10 Vectorized)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\curated-pack\\prepared\\dizzy_prod_96x10.png",
+      "auditSha256": "3e0eae79e4ef92b913a9d498ea01690ebd830ff90de51afa9a763904d6dbe5b6",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "头晕",
+        "头痛",
+        "心烦意乱"
+      ],
+      "containsReadableText": false,
+      "responseId": "bdebffe6-8534-44e8-bca1-18df87baa6c8",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/dizzy.png"
+    },
+    {
+      "term": "热",
+      "slug": "hot",
+      "tier": "L0b_pregenerated_static",
+      "source": "curated-pack/prepared/hot_prod_96x10.png",
+      "license": "TuYuJia Curated Static (96x10 Vectorized)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\curated-pack\\prepared\\hot_prod_96x10.png",
+      "auditSha256": "517c580cb179d6ad2b3cc7e5c6f4cf048d660bae693206ae6282500705cd7a12",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "天气炎热",
+        "高温出汗",
+        "热得难受"
+      ],
+      "containsReadableText": false,
+      "responseId": "8f6a4096-4148-475a-9a77-aa303b28e114",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/hot.png"
+    },
+    {
+      "term": "保温杯",
+      "slug": "thermos",
+      "tier": "L0b_pregenerated_static",
+      "source": "curated-pack/prepared/thermos_prod_96x10.png",
+      "license": "TuYuJia Curated Static (96x10 Vectorized)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\curated-pack\\prepared\\thermos_prod_96x10.png",
+      "auditSha256": "6b4dfc89831db44d1811b3153a8ff3d657c97fc37948513ea6f2e46e716850fc",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "保温杯",
+        "热水瓶",
+        "冒热气的杯子"
+      ],
+      "containsReadableText": false,
+      "responseId": "f5237e91-a94c-4b16-970c-dd6e9d17a47b",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/thermos.png"
+    },
+    {
+      "term": "开窗通风",
+      "slug": "open_window",
+      "tier": "L0b_pregenerated_static",
+      "source": "curated-pack/prepared/open_window_prod_96x10.png",
+      "license": "TuYuJia Curated Static (96x10 Vectorized)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\curated-pack\\prepared\\open_window_prod_96x10.png",
+      "auditSha256": "46713858a9db7c649afab1d3c58e421d65ae9730d9a938db7fd22825352eae33",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "开窗通风"
+      ],
+      "containsReadableText": false,
+      "responseId": "f7bcdfcf-dec4-4181-8852-503b403b90dc",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/open_window.png"
+    },
+    {
+      "term": "翻身",
+      "slug": "turn_over",
+      "tier": "L0b_pregenerated_static",
+      "source": "curated-pack/prepared/turn_over_prod_96x10.png",
+      "license": "TuYuJia Curated Static (96x10 Vectorized)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\curated-pack\\prepared\\turn_over_prod_96x10.png",
+      "auditSha256": "4268de671c69a1b483e639b4aafc20593bd36ef751e4cd961cd99f84605085e7",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "翻身",
+        "侧睡",
+        "改变睡姿"
+      ],
+      "containsReadableText": false,
+      "responseId": "e5760c63-251a-408b-a16d-02eebe787449",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/turn_over.png"
+    },
+    {
+      "term": "遥控器",
+      "slug": "remote_control",
+      "tier": "L0b_pregenerated_static",
+      "source": "curated-pack/prepared/remote_control_prod_96x10.png",
+      "license": "TuYuJia Curated Static (96x10 Vectorized)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\curated-pack\\prepared\\remote_control_prod_96x10.png",
+      "auditSha256": "05f7ae838f448c9f4a9925e16d78b8a99dedb8ee3de4b79868aceefc8e949d8f",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "遥控器",
+        "遥控",
+        "红外遥控"
+      ],
+      "containsReadableText": false,
+      "responseId": "2356c4df-e349-49a5-bc46-9b927333aada",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/remote_control.png"
+    },
+    {
+      "term": "钥匙",
+      "slug": "key",
+      "tier": "L0b_pregenerated_static",
+      "source": "curated-pack/prepared/key_prod_96x10.png",
+      "license": "TuYuJia Curated Static (96x10 Vectorized)",
+      "originalFile": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\curated-pack\\prepared\\key_prod_96x10.png",
+      "auditSha256": "16ab7599733c5f91aed1c4db30ef4e7cf35bac8a34bcc84f421098d3d9a36050",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "钥匙"
+      ],
+      "containsReadableText": false,
+      "responseId": "e60bf273-1e0c-47d0-bd76-c4ed739d43ae",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/key.png"
+    },
+    {
+      "term": "不想吃药",
+      "slug": "dont_take_medicine",
+      "tier": "L0b_pregenerated_static",
+      "source": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\redraw\\prepared\\cand_v3_prod_96x10.png",
+      "license": "TuYuJia Curated Static (R23 Verified Redraw, reviewed alias: 拒绝药物 / 拒绝吃药)",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/dont_take_medicine.png",
+      "auditSha256": "be8d7d53a6536e4ba442b066688c9d9f88f80ed7fa844583ce87f38edff6d326",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "拒绝药物",
+        "拒绝吃药"
+      ],
+      "aliases": [
+        "拒绝吃药",
+        "拒绝药物"
+      ],
+      "containsReadableText": false,
+      "responseId": "92dd408f-f7d4-4387-ab86-b8c1ead20257",
+      "recordedLiveVisionReceipt": "evidence/r23-live-vision.jsonl"
+    },
+    {
+      "term": "眼镜盒",
+      "slug": "glasses_case",
+      "tier": "L0b_pregenerated_static",
+      "source": "D:\\used-by-codex\\outputs\\tuyujia-r23-20261124\\redraw\\prepared\\glasses_case_static_prod_96x10.png",
+      "license": "TuYuJia Curated Static (R23 Static Control Verified)",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/glasses_case.png",
+      "auditSha256": "d7ec7f83934e067b1d845f65c4cc075bb3b677212824196bfc53e10ecd274915",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "眼镜盒",
+        "眼镜",
+        "墨镜"
+      ],
+      "aliases": [],
+      "containsReadableText": false,
+      "responseId": "98741a6b-49b3-4f8c-b374-6b4b96d473ae",
+      "recordedLiveVisionReceipt": "evidence/r23-live-vision.jsonl"
+    },
+    {
+      "term": "打伞",
+      "slug": "use_umbrella",
+      "tier": "L0b_pregenerated_static",
+      "source": "D:/used-by-codex/outputs/tuyujia-visual-ai-20261123/r22-live-visual-gate/model-gate/prepared/a01.gif",
+      "license": "TuYuJia Curated Animated GIF (R22 Verified, reviewed alias: 撑伞挡雨)",
+      "readyForSelfHost": true,
+      "packagedFile": "curated-pack/dist/assets/use_umbrella.gif",
+      "auditSha256": "ec12214432163d0120dd3285170f376abf4d50b99f8463d7bf6117f133167d57",
+      "classification": "passed_top1_exact",
+      "reason": "top1_exact",
+      "guesses": [
+        "撑伞挡雨",
+        "下雨打伞"
+      ],
+      "aliases": [
+        "撑伞挡雨"
+      ],
+      "containsReadableText": false,
+      "responseId": "2f900d5e-08ed-438c-963d-74f6b8b9d4f1",
+      "recordedLiveVisionReceipt": "D:/used-by-codex/outputs/tuyujia-visual-ai-20261123/r22-live-visual-gate/model-gate/live-receipts.jsonl"
+    }
+  ]
+}

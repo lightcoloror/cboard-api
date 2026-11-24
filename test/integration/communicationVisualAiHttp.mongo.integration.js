@@ -20,6 +20,7 @@ if (mongoUrl) {
   process.env.AI_IMAGE_REQUEST_TIMEOUT_MS = '10000';
   process.env.COMMUNICATION_ENHANCEMENT_RATE_LIMIT_ENABLED = 'false';
   process.env.COMMUNICATION_AI_TOKEN_QUOTA_ENABLED = 'true';
+  process.env.COMMUNICATION_PICTOGRAM_REVIEW_ENABLED = 'true';
   process.env.COMMUNICATION_AI_MONTHLY_TOKEN_QUOTA = '1000';
   process.env.COMMUNICATION_AI_TEXT_TOKEN_RESERVATION = '100';
   process.env.COMMUNICATION_AI_IMAGE_TOKEN_RESERVATION = '200';
@@ -102,6 +103,8 @@ describeWithMongo('Communication visual AI HTTP with Mongo', function() {
   }
 
   before(async function() {
+    nock.disableNetConnect();
+    nock.enableNetConnect(/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/u);
     helper.prepareNodemailerMock();
     inputImage = await sharp({
       create: {
@@ -124,15 +127,22 @@ describeWithMongo('Communication visual AI HTTP with Mongo', function() {
       .png()
       .toBuffer();
     app = require('../../app');
-    helper.userData.email = helper.generateEmail();
-    user = await helper.prepareUser(app, {
-      email: helper.userData.email,
-      role: 'user'
-    });
+    const User = require('../../api/models/User');
+    const bcrypt = require('bcryptjs');
+    const email = helper.generateEmail();
+    const password = 'visual-ai-fixture-password';
+    const account = await new User({
+      name: 'Visual AI fixture', email, password: await bcrypt.hash(password, 10),
+      role: 'user', locale: 'en-US', provider: '', isFirstLogin: false,
+      location: { country: 'Local test' }
+    }).save();
+    const login = await request(app).post('/user/login').send({ email, password }).expect(200);
+    user = { token: login.body.authToken, userId: account.id };
   });
 
   after(async function() {
     nock.cleanAll();
+    nock.enableNetConnect();
     helper.prepareNodemailerMock(true);
     if (user) await helper.deleteMochaUsers();
   });
@@ -145,7 +155,7 @@ describeWithMongo('Communication visual AI HTTP with Mongo', function() {
         contentType: 'image/jpeg'
       })
       .expect('Content-Type', /json/)
-      .expect(403);
+      .expect(401);
 
     expect(nock.pendingMocks()).to.deep.equal([]);
   });
@@ -286,6 +296,39 @@ describeWithMongo('Communication visual AI HTTP with Mongo', function() {
       'visual-ai-provider-secret'
     );
     expect((await waitForConsumedTokens(77)).totalTokens).to.equal(77);
+    expect(nock.isDone()).to.equal(true);
+  });
+
+  it('reviews actual public candidate images, protects authentication and settles usage', async function() {
+    const manifest = require('../../api/data/pictogramReviewAssets/manifest.json');
+    const candidates = ['/symbols/tuyujia/eyeglasses-case.png', '/symbols/mulberry/glasses.svg']
+      .map(id => ({ id, sha256: manifest[id] }));
+    const input = { intent: '找眼镜盒', criticalFeatures: ['展示眼镜盒'], candidates };
+    const route = '/gpt/communication/pictogram-review';
+    const auth = `Bearer ${user.token}`;
+    await request(app).post(route).send(input).expect(401);
+    const mismatched = await request(app).post(route).set('Authorization', auth)
+      .send({ ...input, candidates: [{ ...candidates[0], sha256: 'a'.repeat(64) }] }).expect(422);
+    expect(mismatched.body.error.code).to.equal('PICTOGRAM_REVIEW_ASSET_MISMATCH');
+    expect(nock.pendingMocks()).to.deep.equal([]);
+
+    let sent;
+    nock(providerOrigin).post('/v1/chat/completions').reply((_uri, body) => {
+      sent = body;
+      return [200, chatResponse(JSON.stringify({ reviews: [
+        { index: 1, verdict: 'match', observed: '眼镜在盒中' },
+        { index: 2, verdict: 'conflict', observed: '只画了眼镜' }
+      ] }), 23)];
+    });
+    const response = await request(app).post(route).set('Authorization', auth).send(input).expect(200);
+    expectPrivateResponse(response);
+    expect(response.body.reviews).to.deep.equal([
+      { ...candidates[0], verdict: 'match', observed: '眼镜在盒中' },
+      { ...candidates[1], verdict: 'conflict', observed: '只画了眼镜' }
+    ]);
+    expect(sent.messages[1].content.filter(item => item.type === 'image_url')).to.have.length(2);
+    expect(JSON.stringify(sent)).not.to.include('eyeglasses-case');
+    expect((await waitForConsumedTokens(100)).totalTokens).to.equal(100);
     expect(nock.isDone()).to.equal(true);
   });
 });

@@ -1,0 +1,1654 @@
+{
+  "version": "2026-11-21.4",
+  "overrides": {
+    "box_,_to.svg": {
+      "zh": "拳击",
+      "synonymsZh": ["打拳", "拳击运动"],
+      "excludeQueries": ["盒", "盒子", "箱", "箱子", "纸箱", "收纳盒", "眼镜盒", "box"],
+      "partRoleOverride": "verb_action",
+      "reason": "symbol.sport.toBox depicts two boxers, not a container box"
+    },
+    "walking_stick.svg": {
+      "zh": "手杖",
+      "synonymsZh": ["拐杖", "助行杖", "折叠拐杖"],
+      "excludeQueries": [],
+      "partRoleOverride": "medical_item",
+      "reason": "Replace literal MT 行走棍子 with standard AAC Chinese 手杖/拐杖"
+    },
+    "stick.svg": {
+      "zh": "树枝",
+      "synonymsZh": ["枝条", "木棍"],
+      "excludeQueries": ["拐杖", "手杖", "助行杖", "折叠拐杖"],
+      "partRoleOverride": "object_entity",
+      "reason": "symbol.plantsAndTrees.stick is a tree branch, never a mobility cane"
+    },
+    "boxing_day.svg": {
+      "zh": "节礼日",
+      "synonymsZh": ["拆礼物日"],
+      "excludeQueries": ["拳击", "盒", "盒子"],
+      "reason": "Fix Crowdin MT 拳击日 -> 节礼日"
+    },
+    "outbox.svg": {
+      "zh": "发件箱",
+      "synonymsZh": ["已发邮件箱"],
+      "excludeQueries": ["外箱", "纸箱", "盒子"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix Crowdin MT 外箱 -> computerIcon 发件箱"
+    },
+    "frozen_food_box.svg": {
+      "zh": "冷冻食品盒",
+      "synonymsZh": ["冻食盒", "食品盒"],
+      "excludeQueries": [],
+      "partRoleOverride": "container",
+      "reason": "Fix literal MT 冻结的食物箱"
+    },
+    "mars.svg": {
+      "zh": "火星",
+      "synonymsZh": ["火星行星"],
+      "excludeQueries": ["火车"],
+      "reason": "Fix Crowdin typo 火车 -> 火星"
+    },
+    "skunk.svg": {
+      "zh": "臭鼬",
+      "synonymsZh": [],
+      "excludeQueries": ["滑雪"],
+      "reason": "Fix Crowdin mistranslation 滑雪 -> 臭鼬"
+    },
+    "celery.svg": {
+      "zh": "芹菜",
+      "synonymsZh": ["西芹"],
+      "excludeQueries": ["拼图"],
+      "reason": "Fix Crowdin mistranslation 拼图 -> 芹菜"
+    },
+    "vase.svg": {
+      "zh": "花瓶",
+      "synonymsZh": [],
+      "excludeQueries": ["拼图"],
+      "partRoleOverride": "container",
+      "reason": "Fix Crowdin mistranslation 拼图 -> 花瓶"
+    },
+    "cupboard.svg": {
+      "zh": "橱柜",
+      "synonymsZh": ["碗柜", "柜子"],
+      "excludeQueries": ["杯", "杯子", "水杯"],
+      "partRoleOverride": "container",
+      "reason": "Fix Crowdin mistranslation 杯子 -> 橱柜"
+    },
+    "apple_pie.svg": {
+      "zh": "苹果派",
+      "synonymsZh": ["苹果馅饼"],
+      "excludeQueries": ["苹果"],
+      "reason": "Disambiguate apple pie from whole apple"
+    },
+    "file.svg": {
+      "zh": "锉刀",
+      "synonymsZh": ["金属锉"],
+      "excludeQueries": ["文件", "文件夹"],
+      "reason": "symbol.toolsWorkshop.file is a workshop rasp, not a folder"
+    },
+    "arch_lever_file.svg": {
+      "zh": "文件夹",
+      "synonymsZh": ["档案夹", "活页夹"],
+      "excludeQueries": ["锉刀"],
+      "partRoleOverride": "container",
+      "reason": "Canonical stationery binder"
+    },
+    "earrings.svg": {
+      "zh": "耳环",
+      "synonymsZh": ["耳坠", "耳饰"],
+      "excludeQueries": ["耳机", "助听器"],
+      "reason": "Fix Crowdin mistranslation 耳机 -> 耳环"
+    },
+    "headphones.svg": {
+      "zh": "耳机",
+      "synonymsZh": ["头戴式耳机", "耳罩"],
+      "excludeQueries": ["耳环"],
+      "reason": "Canonical headphones"
+    },
+    "paw.svg": {
+      "zh": "爪子",
+      "synonymsZh": ["动物爪"],
+      "excludeQueries": ["锯", "锯子"],
+      "reason": "Fix Crowdin mistranslation 锯子 -> 爪子"
+    },
+    "paw_1.svg": {
+      "zh": "爪子",
+      "synonymsZh": ["动物爪"],
+      "excludeQueries": ["锯", "锯子"],
+      "reason": "Fix Crowdin mistranslation 锯子 -> 爪子"
+    },
+    "sausages.svg": {
+      "zh": "香肠",
+      "synonymsZh": ["烤肠", "腊肠"],
+      "excludeQueries": ["锯", "锯子"],
+      "reason": "Fix Crowdin mistranslation 锯子 -> 香肠"
+    },
+    "sausages_2.svg": {
+      "zh": "香肠",
+      "synonymsZh": ["烤肠", "腊肠"],
+      "excludeQueries": ["锯", "锯子"],
+      "reason": "Fix Crowdin mistranslation 锯子 -> 香肠"
+    },
+    "pastry.svg": {
+      "zh": "糕点",
+      "synonymsZh": ["酥皮点心", "西点"],
+      "excludeQueries": ["粘贴"],
+      "reason": "Fix Crowdin mistranslation 粘贴 -> 糕点"
+    },
+    "pluto.svg": {
+      "zh": "冥王星",
+      "synonymsZh": [],
+      "excludeQueries": ["插图", "插头"],
+      "reason": "Fix Crowdin mistranslation 插图 -> 冥王星"
+    },
+    "plug_2.svg": {
+      "zh": "插头",
+      "synonymsZh": ["电源插头"],
+      "excludeQueries": ["插图"],
+      "reason": "Fix Crowdin mistranslation 插图 -> 插头"
+    },
+    "blink_,_to.svg": {
+      "zh": "眨眼",
+      "synonymsZh": ["眨眼睛"],
+      "excludeQueries": ["闪光灯", "灯泡"],
+      "partRoleOverride": "verb_action",
+      "reason": "Fix Crowdin mistranslation 闪光灯 -> 眨眼"
+    },
+    "lightbulb.svg": {
+      "zh": "灯泡",
+      "synonymsZh": ["电灯泡"],
+      "excludeQueries": ["闪光灯"],
+      "reason": "Fix Crowdin mistranslation 闪光灯 -> 灯泡"
+    },
+    "bow.svg": {
+      "zh": "蝴蝶结",
+      "synonymsZh": ["领结", "丝带结"],
+      "excludeQueries": ["弓箭手", "弓"],
+      "reason": "Fix clothesAccessories.bow 弓箭手 -> 蝴蝶结"
+    },
+    "bowler_1.svg": {
+      "zh": "投球手",
+      "synonymsZh": ["保龄球手"],
+      "excludeQueries": ["弓箭手"],
+      "partRoleOverride": "person_role",
+      "reason": "Fix sport.bowler 弓箭手 -> 投球手"
+    },
+    "copy.svg": {
+      "zh": "复制",
+      "synonymsZh": ["拷贝"],
+      "excludeQueries": ["收到"],
+      "partRoleOverride": "verb_action",
+      "reason": "Fix computerIcon.copy 收到 -> 复制"
+    },
+    "cream.svg": {
+      "zh": "奶油",
+      "synonymsZh": ["鲜奶油", "乳霜"],
+      "excludeQueries": ["爬行者"],
+      "reason": "Fix foodDairy.cream 爬行者 -> 奶油"
+    },
+    "v_-_upper_case.svg": {
+      "zh": "字母V",
+      "synonymsZh": ["大写V"],
+      "excludeQueries": ["五", "5"],
+      "reason": "Disambiguate letter V from Roman numeral five"
+    },
+    "eighth.svg": {
+      "zh": "第八",
+      "synonymsZh": ["八分之一"],
+      "excludeQueries": ["八", "8"],
+      "reason": "Disambiguate ordinal eighth from cardinal eight"
+    },
+    "cafe.svg": {
+      "zh": "咖啡馆",
+      "synonymsZh": ["咖啡店", "茶座"],
+      "excludeQueries": ["咖啡"],
+      "reason": "Disambiguate venue cafe from drink coffee"
+    },
+    "cafe_2.svg": {
+      "zh": "咖啡馆",
+      "synonymsZh": ["咖啡店", "茶座"],
+      "excludeQueries": ["咖啡"],
+      "reason": "Disambiguate venue cafe from drink coffee"
+    },
+    "escape_,_to.svg": {
+      "zh": "逃跑",
+      "synonymsZh": ["逃离"],
+      "excludeQueries": ["跳过"],
+      "partRoleOverride": "verb_action",
+      "reason": "Fix to escape 跳过 -> 逃跑"
+    },
+    "perfume.svg": {
+      "zh": "香水",
+      "synonymsZh": ["花露水"],
+      "excludeQueries": ["香料", "辣"],
+      "reason": "Disambiguate perfume from spice"
+    },
+    "spicy.svg": {
+      "zh": "辛辣",
+      "synonymsZh": ["辣", "辣味"],
+      "excludeQueries": ["香料", "香水"],
+      "reason": "Disambiguate spicy from generic spice"
+    },
+    "open.svg": {
+      "zh": "打开",
+      "synonymsZh": ["开启", "开着的"],
+      "excludeQueries": ["开门"],
+      "partRoleOverride": "state_modifier",
+      "reason": "Keep generic open distinct from open_door per chineseLexicon"
+    },
+    "cross_fingers_,_to.svg": {
+      "zh": "祈福手势",
+      "synonymsZh": ["保佑", "祝好运"],
+      "excludeQueries": ["祈祷"],
+      "partRoleOverride": "verb_action",
+      "reason": "Distinct from religious prayer"
+    },
+    "battery_1a.svg": {
+      "zh": "电池",
+      "synonymsZh": ["单节电池", "纽扣电池", "干电池"],
+      "excludeQueries": [],
+      "partRoleOverride": "object_entity",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "battery_1.svg": {
+      "zh": "电池组",
+      "synonymsZh": ["电池", "双节电池", "充电电池"],
+      "excludeQueries": [],
+      "partRoleOverride": "object_entity",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "hearing_aid_1.svg": {
+      "zh": "助听器",
+      "synonymsZh": ["耳背式助听器"],
+      "excludeQueries": [],
+      "partRoleOverride": "medical_item",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "cushion_2.svg": {
+      "zh": "坐垫",
+      "synonymsZh": ["软垫", "靠垫", "防褥疮垫"],
+      "excludeQueries": [],
+      "partRoleOverride": "object_entity",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "wheelchair.svg": {
+      "zh": "轮椅",
+      "synonymsZh": ["手推轮椅"],
+      "excludeQueries": [],
+      "partRoleOverride": "medical_item",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "glasses.svg": {
+      "zh": "眼镜",
+      "synonymsZh": ["老花镜", "近视镜"],
+      "excludeQueries": [],
+      "partRoleOverride": "medical_item",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "first_aid_box.svg": {
+      "zh": "急救箱",
+      "synonymsZh": ["药箱", "医疗箱", "收纳箱"],
+      "excludeQueries": [],
+      "partRoleOverride": "container",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "lunch_box.svg": {
+      "zh": "饭盒",
+      "synonymsZh": ["午餐盒", "便当盒", "收纳盒"],
+      "excludeQueries": [],
+      "partRoleOverride": "container",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "cleaning_box.svg": {
+      "zh": "收纳箱",
+      "synonymsZh": ["清洁箱", "整理箱", "盒子"],
+      "excludeQueries": [],
+      "partRoleOverride": "container",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "chocolate_box.svg": {
+      "zh": "礼盒",
+      "synonymsZh": ["巧克力盒", "盒子"],
+      "excludeQueries": [],
+      "partRoleOverride": "container",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "umbrella.svg": {
+      "zh": "雨伞",
+      "synonymsZh": ["伞", "阳伞"],
+      "excludeQueries": [],
+      "partRoleOverride": "object_entity",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "rain.svg": {
+      "zh": "下雨",
+      "synonymsZh": ["雨", "雨水"],
+      "excludeQueries": [],
+      "partRoleOverride": "state_modifier",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "tablets.svg": {
+      "zh": "药片",
+      "synonymsZh": ["药", "药丸", "吃药"],
+      "excludeQueries": [],
+      "partRoleOverride": "medical_item",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "medicine.svg": {
+      "zh": "药水",
+      "synonymsZh": ["药瓶", "药物", "药品"],
+      "excludeQueries": [],
+      "partRoleOverride": "medical_item",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "eat_1_,_to.svg": {
+      "zh": "吃",
+      "synonymsZh": ["进食", "服用"],
+      "excludeQueries": [],
+      "partRoleOverride": "verb_action",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "finger.svg": {
+      "zh": "手指",
+      "synonymsZh": ["指尖"],
+      "excludeQueries": [],
+      "partRoleOverride": "body_part",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "blood_pressure.svg": {
+      "zh": "测血压",
+      "synonymsZh": ["血压", "血压计"],
+      "excludeQueries": [],
+      "partRoleOverride": "medical_item",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "mobile_phone.svg": {
+      "zh": "手机",
+      "synonymsZh": ["智能手机", "电话"],
+      "excludeQueries": [],
+      "partRoleOverride": "object_entity",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "electric_charger.svg": {
+      "zh": "充电器",
+      "synonymsZh": ["充电头", "电源适配器", "充电", "充电线", "数据线"],
+      "excludeQueries": [],
+      "partRoleOverride": "object_entity",
+      "reason": "2026-11-13 missing word AAC core part + support 充电/充电线/数据线"
+    },
+    "ear.svg": {
+      "zh": "耳朵",
+      "synonymsZh": ["耳"],
+      "excludeQueries": [],
+      "partRoleOverride": "body_part",
+      "reason": "2026-11-13 missing word AAC core part"
+    },
+    "xylophone.svg": {
+      "zh": "木琴",
+      "synonymsZh": ["敲琴", "乐器"],
+      "excludeQueries": ["眼镜", "眼镜盒", "眼镜座"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix Crowdin mistranslation 眼镜座 -> 木琴 surfaced by BGE probe"
+    },
+    "crutches.svg": {
+      "zh": "拐杖",
+      "synonymsZh": ["双拐", "腋杖", "折叠拐杖"],
+      "excludeQueries": [],
+      "partRoleOverride": "medical_item",
+      "reason": "Normalize MT 拐杖子 -> 拐杖"
+    },
+    "kettle.svg": {
+      "zh": "水壶",
+      "synonymsZh": ["烧水壶", "热水壶", "开水壶"],
+      "excludeQueries": ["键值", "键"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix Crowdin mistranslation 键值 -> 水壶"
+    },
+    "hot.svg": {
+      "zh": "热",
+      "synonymsZh": ["热水", "烫", "很热", "滚烫"],
+      "excludeQueries": ["热点", "Wi-Fi"],
+      "partRoleOverride": "attribute_modifier",
+      "reason": "Fix Crowdin tech mistranslation 热点 -> 热"
+    },
+    "clip_nails_,_to.svg": {
+      "zh": "剪指甲",
+      "synonymsZh": ["修指甲", "指甲剪"],
+      "excludeQueries": ["指针", "剪切指针"],
+      "partRoleOverride": "verb_action",
+      "reason": "Fix Crowdin mistranslation 剪切指针 -> 剪指甲"
+    },
+    "wipe_table_,_to.svg": {
+      "zh": "擦桌子",
+      "synonymsZh": ["抹桌子", "清理桌面"],
+      "excludeQueries": ["擦除表", "数据表"],
+      "partRoleOverride": "verb_action",
+      "reason": "Fix Crowdin mistranslation 擦除表 -> 擦桌子"
+    },
+    "arm_chair.svg": {
+      "zh": "扶手椅",
+      "synonymsZh": ["单人沙发", "靠背椅"],
+      "excludeQueries": ["手枪", "枪", "武器"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix critical Crowdin mistranslation 手枪 (arm=weapon) -> 扶手椅"
+    },
+    "fangs.svg": {
+      "zh": "獠牙",
+      "synonymsZh": ["尖牙", "毒牙"],
+      "excludeQueries": ["扇形", "扇子", "电风扇"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix Crowdin typo 扇形 -> 獠牙"
+    },
+    "change_nappy_,_to.svg": {
+      "zh": "换尿布",
+      "synonymsZh": ["换尿不湿", "换纸尿裤"],
+      "excludeQueries": [],
+      "partRoleOverride": "verb_action",
+      "reason": "Add everyday elderly/care synonym 换尿不湿"
+    },
+    "nappy.svg": {
+      "zh": "尿布",
+      "synonymsZh": ["尿不湿", "纸尿裤"],
+      "excludeQueries": [],
+      "partRoleOverride": "object_entity",
+      "reason": "Add everyday care synonym 尿不湿"
+    },
+    "shampoo_hair_,_to.svg": {
+      "zh": "洗头发",
+      "synonymsZh": ["洗头", "抹洗发水"],
+      "excludeQueries": [],
+      "partRoleOverride": "verb_action",
+      "reason": "Normalize verb label 给头发打洗发水 -> 洗头发"
+    },
+    "turn_on_light_switch_,_to.svg": {
+      "zh": "开灯",
+      "synonymsZh": ["打开灯", "开电灯", "打开灯的开关"],
+      "excludeQueries": ["关灯"],
+      "partRoleOverride": "verb_action",
+      "reason": "Normalize verbose label 打开灯的开关 -> 开灯"
+    },
+    "turn_off_light_switch_,_to.svg": {
+      "zh": "关灯",
+      "synonymsZh": ["关闭灯", "关电灯", "关闭灯的开关"],
+      "excludeQueries": ["开灯"],
+      "partRoleOverride": "verb_action",
+      "reason": "Normalize verbose label 关闭灯的开关 -> 关灯"
+    },
+    "thermometer.svg": {
+      "zh": "体温计",
+      "synonymsZh": ["测体温", "量体温", "体温表"],
+      "excludeQueries": [],
+      "partRoleOverride": "medical_item",
+      "reason": "Add direct care action aliases 测体温/量体温"
+    },
+    "underarm.svg": {
+      "zh": "腋下",
+      "synonymsZh": ["腋窝", "胳肢窝"],
+      "excludeQueries": ["手枪", "低手枪", "枪"],
+      "partRoleOverride": "body_part",
+      "reason": "Fix critical Crowdin mistranslation 低手枪 -> 腋下"
+    },
+    "nod_,_to.svg": {
+      "zh": "点头",
+      "synonymsZh": ["是的", "同意"],
+      "excludeQueries": ["节点", "到节点"],
+      "partRoleOverride": "verb_action",
+      "reason": "Fix tech jargon mistranslation 到节点 -> 点头"
+    },
+    "nail_file.svg": {
+      "zh": "指甲锉",
+      "synonymsZh": ["修甲锉", "美甲锉"],
+      "excludeQueries": ["文件", "指甲文件"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix homograph mistranslation 指甲文件 -> 指甲锉"
+    },
+    "bunk_beds.svg": {
+      "zh": "上下铺",
+      "synonymsZh": ["双层床", "高低床"],
+      "excludeQueries": ["掩体", "掩体床位"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix military homograph mistranslation 掩体床位 -> 上下铺"
+    },
+    "clothes_hanger.svg": {
+      "zh": "衣架",
+      "synonymsZh": ["晾衣架", "挂衣架"],
+      "excludeQueries": ["挂机", "衣服挂机"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix Crowdin mistranslation 衣服挂机 -> 衣架"
+    },
+    "computer_chair.svg": {
+      "zh": "电脑椅",
+      "synonymsZh": ["办公椅", "转椅"],
+      "excludeQueries": ["讲席", "计算机讲席"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix homograph mistranslation 计算机讲席 -> 电脑椅"
+    },
+    "maths.svg": {
+      "zh": "数学",
+      "synonymsZh": ["算术"],
+      "excludeQueries": ["数组"],
+      "partRoleOverride": "abstract_state",
+      "reason": "Fix Crowdin mistranslation 数组 -> 数学"
+    },
+    "nightgown.svg": {
+      "zh": "睡衣",
+      "synonymsZh": ["睡裙", "睡袍"],
+      "excludeQueries": ["夜晚"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix truncated exclamation 夜晚！ -> 睡衣"
+    },
+    "dip_food_,_to.svg": {
+      "zh": "蘸食物",
+      "synonymsZh": ["蘸酱", "蘸一下"],
+      "excludeQueries": ["去掉食物", "丢掉"],
+      "partRoleOverride": "verb_action",
+      "reason": "Fix inverted Crowdin mistranslation 去掉食物！ -> 蘸食物"
+    },
+    "blow_bubbles.svg": {
+      "zh": "吹泡泡",
+      "synonymsZh": ["泡泡"],
+      "excludeQueries": ["打击气泡", "打"],
+      "partRoleOverride": "verb_action",
+      "reason": "Fix literal MT 打击气泡。 -> 吹泡泡"
+    },
+    "trim_,_to.svg": {
+      "zh": "修剪",
+      "synonymsZh": ["剪短", "修整"],
+      "excludeQueries": ["文件", "修剪文件"],
+      "partRoleOverride": "verb_action",
+      "reason": "Fix Crowdin tech jargon mistranslation 修剪文件 -> 修剪"
+    },
+    "switch_access.svg": {
+      "zh": "辅助开关",
+      "synonymsZh": ["开关接入", "无障碍开关"],
+      "excludeQueries": ["交换机", "路由器"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix network switch jargon 交换机 -> 辅助开关"
+    },
+    "rice_cake.svg": {
+      "zh": "年糕",
+      "synonymsZh": ["米糕", "米饼"],
+      "excludeQueries": [],
+      "partRoleOverride": "object_entity",
+      "reason": "Normalize punctuation 大米蛋糕！ -> 年糕/米糕"
+    },
+    "loud.svg": {
+      "zh": "大声",
+      "synonymsZh": ["吵闹", "音量", "声音"],
+      "excludeQueries": [],
+      "partRoleOverride": "state_modifier",
+      "reason": "SVG depicts speaker cone with sound waves; support 音量/声音 for 调高音量"
+    },
+    "syringe.svg": {
+      "zh": "注射器",
+      "synonymsZh": ["打针", "针筒", "注射"],
+      "excludeQueries": [],
+      "partRoleOverride": "medical_item",
+      "reason": "Add everyday AAC synonyms 打针/针筒"
+    },
+    "go_outside_,_to.svg": {
+      "zh": "出门",
+      "synonymsZh": ["出去", "外出"],
+      "excludeQueries": [],
+      "partRoleOverride": "verb_action",
+      "reason": "Add everyday AAC synonyms 出门/外出"
+    },
+    "window.svg": {
+      "zh": "窗户",
+      "synonymsZh": ["窗", "窗子"],
+      "excludeQueries": [],
+      "partRoleOverride": "object_entity",
+      "reason": "Add colloquial 窗/窗子 synonyms for window"
+    },
+    "charge.svg": {
+      "zh": "电荷",
+      "synonymsZh": ["正负电荷", "静电"],
+      "excludeQueries": ["冲锋", "充电", "充电器", "充电线"],
+      "partRoleOverride": "object_entity",
+      "reason": "SVG depicts red/green +/- electric charge spheres; fix Crowdin 冲锋 -> 电荷 and block battery charging collision"
+    },
+    "shower.svg": {
+      "zh": "淋浴",
+      "synonymsZh": ["花洒", "喷头", "冲澡"],
+      "excludeQueries": ["阵雨"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix homograph mistranslation 阵雨 -> 淋浴"
+    },
+    "shower_gel.svg": {
+      "zh": "沐浴露",
+      "synonymsZh": ["沐浴液", "洗澡露"],
+      "excludeQueries": ["阵雨"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix homograph mistranslation 阵雨 -> 沐浴露"
+    },
+    "mirror.svg": {
+      "zh": "镜子",
+      "synonymsZh": ["穿衣镜", "化妆镜"],
+      "excludeQueries": ["镜像"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix CS jargon mistranslation 镜像 -> 镜子"
+    },
+    "hand_cream.svg": {
+      "zh": "护手霜",
+      "synonymsZh": ["润手霜"],
+      "excludeQueries": ["手动火车", "火车"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix severe MT corruption 手动火车 -> 护手霜"
+    },
+    "mouthwash.svg": {
+      "zh": "漱口水",
+      "synonymsZh": ["口腔清洗液"],
+      "excludeQueries": ["鼠标高亮", "鼠标"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix UI jargon corruption 鼠标高亮 -> 漱口水"
+    },
+    "mouthwash_1.svg": {
+      "zh": "漱口水",
+      "synonymsZh": ["口腔清洗液"],
+      "excludeQueries": ["鼠标高亮", "鼠标"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix UI jargon corruption 鼠标高亮 -> 漱口水"
+    },
+    "shave_,_to.svg": {
+      "zh": "刮胡子",
+      "synonymsZh": ["剃须", "剃胡子"],
+      "excludeQueries": ["沙子"],
+      "partRoleOverride": "verb_action",
+      "reason": "Fix mistranslation 沙子 -> 刮胡子"
+    },
+    "shaving_cream.svg": {
+      "zh": "剃须膏",
+      "synonymsZh": ["刮胡膏", "剃须泡沫"],
+      "excludeQueries": ["缝合火星", "火星"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix severe MT corruption 缝合火星 -> 剃须膏"
+    },
+    "lip_balm.svg": {
+      "zh": "润唇膏",
+      "synonymsZh": ["护唇膏"],
+      "excludeQueries": ["嘴巴偏差"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 嘴巴偏差 -> 润唇膏"
+    },
+    "baby_oil.svg": {
+      "zh": "婴儿润肤油",
+      "synonymsZh": ["抚触油", "婴儿油"],
+      "excludeQueries": ["婴儿油量"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 婴儿油量 -> 婴儿润肤油"
+    },
+    "toilet_,_go_to_the.svg": {
+      "zh": "上厕所",
+      "synonymsZh": ["去厕所", "如厕"],
+      "excludeQueries": ["转到厕所"],
+      "partRoleOverride": "verb_action",
+      "reason": "Fix literal MT 转到厕所 -> 上厕所"
+    },
+    "nail_polish.svg": {
+      "zh": "指甲油",
+      "synonymsZh": ["美甲油"],
+      "excludeQueries": ["铁轨花板", "铁轨"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix homograph mistranslation 铁轨花板 -> 指甲油"
+    },
+    "mascara.svg": {
+      "zh": "睫毛膏",
+      "synonymsZh": [],
+      "excludeQueries": ["马斯卡拉州"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix transliteration 马斯卡拉州 -> 睫毛膏"
+    },
+    "eye_shadow.svg": {
+      "zh": "眼影",
+      "synonymsZh": ["眼影盘"],
+      "excludeQueries": ["眼睛阴影"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix literal MT 眼睛阴影 -> 眼影"
+    },
+    "powder_puff.svg": {
+      "zh": "粉扑",
+      "synonymsZh": ["蜜粉扑"],
+      "excludeQueries": ["粉末分数"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 粉末分数 -> 粉扑"
+    },
+    "wig_1.svg": {
+      "zh": "假发",
+      "synonymsZh": ["假发套"],
+      "excludeQueries": ["维克"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix transliteration 维克 -> 假发"
+    },
+    "wig_2.svg": {
+      "zh": "假发",
+      "synonymsZh": ["假发套"],
+      "excludeQueries": ["维克"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix transliteration 维克 -> 假发"
+    },
+    "perm_,_to.svg": {
+      "zh": "烫发",
+      "synonymsZh": ["烫头发"],
+      "excludeQueries": ["永久"],
+      "partRoleOverride": "verb_action",
+      "reason": "Fix truncation mistranslation 永久 -> 烫发"
+    },
+    "hankerchief.svg": {
+      "zh": "手帕",
+      "synonymsZh": ["手绢"],
+      "excludeQueries": ["哈克尔科德"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix transliteration 哈克尔科德 -> 手帕"
+    },
+    "dustmask.svg": {
+      "zh": "防尘口罩",
+      "synonymsZh": ["口罩"],
+      "excludeQueries": ["粉尘掩码", "掩码"],
+      "partRoleOverride": "medical_item",
+      "reason": "Fix CS jargon 粉尘掩码 -> 防尘口罩"
+    },
+    "bladder.svg": {
+      "zh": "膀胱",
+      "synonymsZh": ["尿泡"],
+      "excludeQueries": ["致命者"],
+      "partRoleOverride": "body_part",
+      "reason": "Fix critical medical mistranslation 致命者 -> 膀胱"
+    },
+    "windpipe.svg": {
+      "zh": "气管",
+      "synonymsZh": ["喉管"],
+      "excludeQueries": ["风管"],
+      "partRoleOverride": "body_part",
+      "reason": "Fix literal MT 风管 -> 气管"
+    },
+    "pupil.svg": {
+      "zh": "瞳孔",
+      "synonymsZh": ["眼珠"],
+      "excludeQueries": ["学生"],
+      "partRoleOverride": "body_part",
+      "reason": "Fix homograph mistranslation 学生 -> 瞳孔 (healthcareBodyParts)"
+    },
+    "mole.svg": {
+      "zh": "痣",
+      "synonymsZh": ["黑痣", "痦子"],
+      "excludeQueries": ["鼹鼠"],
+      "partRoleOverride": "body_part",
+      "reason": "Fix homograph mistranslation 鼹鼠 -> 痣 (healthcareBodyParts)"
+    },
+    "acne_spots.svg": {
+      "zh": "青春痘",
+      "synonymsZh": ["痘痘", "粉刺", "痤疮"],
+      "excludeQueries": ["阿肯点"],
+      "partRoleOverride": "medical_item",
+      "reason": "Fix transliteration 阿肯点 -> 青春痘"
+    },
+    "freckles.svg": {
+      "zh": "雀斑",
+      "synonymsZh": ["斑点"],
+      "excludeQueries": ["卷轴"],
+      "partRoleOverride": "body_part",
+      "reason": "Fix mistranslation 卷轴 -> 雀斑"
+    },
+    "senses.svg": {
+      "zh": "感官",
+      "synonymsZh": ["五官感觉", "感觉"],
+      "excludeQueries": ["传感器"],
+      "partRoleOverride": "body_part",
+      "reason": "Fix tech jargon 传感器 -> 感官"
+    },
+    "blue_eyes.svg": {
+      "zh": "蓝眼睛",
+      "synonymsZh": [],
+      "excludeQueries": ["蓝眼镜", "眼镜"],
+      "partRoleOverride": "body_part",
+      "reason": "Fix homograph mistranslation 蓝眼镜 -> 蓝眼睛 (blocked 眼镜 collision)"
+    },
+    "bushy_eyebrow.svg": {
+      "zh": "浓眉",
+      "synonymsZh": ["粗眉毛"],
+      "excludeQueries": ["稀有眼镜", "眼镜"],
+      "partRoleOverride": "body_part",
+      "reason": "Fix mistranslation 稀有眼镜 -> 浓眉 (blocked 眼镜 collision)"
+    },
+    "curly_hair.svg": {
+      "zh": "卷发",
+      "synonymsZh": ["曲发"],
+      "excludeQueries": ["曲线发光"],
+      "partRoleOverride": "person_role",
+      "reason": "Fix mistranslation 曲线发光 -> 卷发"
+    },
+    "female_body.svg": {
+      "zh": "女性身体",
+      "synonymsZh": ["女人身体"],
+      "excludeQueries": ["女性实体"],
+      "partRoleOverride": "body_part",
+      "reason": "Fix CS jargon 女性实体 -> 女性身体"
+    },
+    "vagina.svg": {
+      "zh": "阴道",
+      "synonymsZh": [],
+      "excludeQueries": ["阴道灯"],
+      "partRoleOverride": "body_part",
+      "reason": "Fix suffix corruption 阴道灯 -> 阴道"
+    },
+    "broom.svg": {
+      "zh": "扫帚",
+      "synonymsZh": ["扫把"],
+      "excludeQueries": ["布鲁姆文"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix transliteration 布鲁姆文 -> 扫帚"
+    },
+    "mop.svg": {
+      "zh": "拖把",
+      "synonymsZh": ["墩布"],
+      "excludeQueries": ["模组"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix gaming jargon 模组 -> 拖把"
+    },
+    "bucket.svg": {
+      "zh": "水桶",
+      "synonymsZh": ["桶", "小桶"],
+      "excludeQueries": ["桶数"],
+      "partRoleOverride": "container",
+      "reason": "Fix technical jargon 桶数 -> 水桶"
+    },
+    "roller_blind.svg": {
+      "zh": "卷帘",
+      "synonymsZh": ["遮阳卷帘"],
+      "excludeQueries": ["滚刀盲人", "盲人"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 滚刀盲人 -> 卷帘"
+    },
+    "vertical_blinds.svg": {
+      "zh": "竖百叶窗",
+      "synonymsZh": ["百叶窗"],
+      "excludeQueries": ["垂直盲灯", "盲灯"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 垂直盲灯 -> 竖百叶窗"
+    },
+    "chandelier.svg": {
+      "zh": "吊灯",
+      "synonymsZh": ["枝形吊灯"],
+      "excludeQueries": ["修饰符"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix CS jargon 修饰符 -> 吊灯"
+    },
+    "dishwasher.svg": {
+      "zh": "洗碗机",
+      "synonymsZh": [],
+      "excludeQueries": ["迪歇尔文"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix transliteration 迪歇尔文 -> 洗碗机"
+    },
+    "fireplace.svg": {
+      "zh": "壁炉",
+      "synonymsZh": ["火炉"],
+      "excludeQueries": ["纤维替换"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 纤维替换 -> 壁炉"
+    },
+    "chimney.svg": {
+      "zh": "烟囱",
+      "synonymsZh": [],
+      "excludeQueries": ["奇姆尼"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix transliteration 奇姆尼 -> 烟囱"
+    },
+    "circuit.svg": {
+      "zh": "电路",
+      "synonymsZh": ["线路"],
+      "excludeQueries": ["赛道"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix homograph mistranslation 赛道 -> 电路 (electricalGeneral)"
+    },
+    "clean_room.svg": {
+      "zh": "干净的房间",
+      "synonymsZh": ["整洁房间", "打扫干净"],
+      "excludeQueries": ["无菌室"],
+      "partRoleOverride": "state_modifier",
+      "reason": "Fix domain jargon 无菌室 -> 干净的房间"
+    },
+    "little_mac_switch.svg": {
+      "zh": "小号沟通开关",
+      "synonymsZh": ["小按钮开关", "无障碍开关"],
+      "excludeQueries": ["交换机", "Mac交换机"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix network jargon 小巧的Mac交换机 -> 小号沟通开关"
+    },
+    "tape_measure.svg": {
+      "zh": "卷尺",
+      "synonymsZh": ["皮尺", "软尺"],
+      "excludeQueries": ["磁带测量值", "磁带"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 磁带测量值 -> 卷尺"
+    },
+    "wrench.svg": {
+      "zh": "扳手",
+      "synonymsZh": ["扳子"],
+      "excludeQueries": ["狼人"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix severe mistranslation 狼人 -> 扳手"
+    },
+    "electric_drill.svg": {
+      "zh": "电钻",
+      "synonymsZh": ["手电钻"],
+      "excludeQueries": ["电机"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 电机 -> 电钻"
+    },
+    "fire_hose.svg": {
+      "zh": "消防水带",
+      "synonymsZh": ["灭火水管"],
+      "excludeQueries": ["火焰飞手"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 火焰飞手 -> 消防水带"
+    },
+    "lawnmower.svg": {
+      "zh": "割草机",
+      "synonymsZh": ["除草机"],
+      "excludeQueries": ["草原者"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 草原者 -> 割草机"
+    },
+    "labels.svg": {
+      "zh": "标签",
+      "synonymsZh": ["贴纸标签"],
+      "excludeQueries": ["唱片公司"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix homograph mistranslation 唱片公司 -> 标签"
+    },
+    "walkman.svg": {
+      "zh": "随身听",
+      "synonymsZh": ["便携播放器"],
+      "excludeQueries": ["步行者"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 步行者 -> 随身听"
+    },
+    "slippers.svg": {
+      "zh": "拖鞋",
+      "synonymsZh": ["家居拖鞋", "棉拖鞋"],
+      "excludeQueries": ["滑块"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix UI jargon 滑块 -> 拖鞋"
+    },
+    "raincoat.svg": {
+      "zh": "雨衣",
+      "synonymsZh": ["雨披"],
+      "excludeQueries": ["雨币"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 雨币 -> 雨衣"
+    },
+    "jeans.svg": {
+      "zh": "牛仔裤",
+      "synonymsZh": [],
+      "excludeQueries": ["牛龙"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 牛龙 -> 牛仔裤"
+    },
+    "bib.svg": {
+      "zh": "围嘴",
+      "synonymsZh": ["口水兜", "饭兜"],
+      "excludeQueries": ["号码布"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix sports jargon 号码布 -> 围嘴 (care/feeding)"
+    },
+    "ear_muffs.svg": {
+      "zh": "耳罩",
+      "synonymsZh": ["保暖耳罩", "防噪耳罩"],
+      "excludeQueries": ["耳机静音", "静音"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 耳机静音 -> 耳罩"
+    },
+    "brooch.svg": {
+      "zh": "胸针",
+      "synonymsZh": ["别针装饰"],
+      "excludeQueries": ["布鲁克"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix transliteration 布鲁克 -> 胸针"
+    },
+    "frying_pan.svg": {
+      "zh": "平底锅",
+      "synonymsZh": ["煎锅"],
+      "excludeQueries": ["正在边框", "边框"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix severe MT corruption 正在边框 -> 平底锅"
+    },
+    "can_opener.svg": {
+      "zh": "开罐器",
+      "synonymsZh": ["罐头刀"],
+      "excludeQueries": ["可以打开"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix literal MT 可以打开 -> 开罐器"
+    },
+    "scales.svg": {
+      "zh": "厨房秤",
+      "synonymsZh": ["食物秤", "天平"],
+      "excludeQueries": ["音阶"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix music homograph 音阶 -> 厨房秤"
+    },
+    "scales_2.svg": {
+      "zh": "厨房秤",
+      "synonymsZh": ["食物秤", "秤"],
+      "excludeQueries": ["音阶"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix music homograph 音阶 -> 厨房秤"
+    },
+    "rolling_pin.svg": {
+      "zh": "擀面杖",
+      "synonymsZh": [],
+      "excludeQueries": ["滚动引脚", "引脚"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix hardware jargon 滚动引脚 -> 擀面杖"
+    },
+    "clingfilm.svg": {
+      "zh": "保鲜膜",
+      "synonymsZh": ["食物保鲜膜"],
+      "excludeQueries": ["粘贴胶片", "胶片"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 粘贴胶片 -> 保鲜膜"
+    },
+    "coffee_maker.svg": {
+      "zh": "咖啡机",
+      "synonymsZh": ["煮咖啡机"],
+      "excludeQueries": ["咖啡制造商"],
+      "partRoleOverride": "object_entity",
+      "reason": "Normalize literal MT 咖啡制造商 -> 咖啡机"
+    },
+    "baking_tray.svg": {
+      "zh": "烤盘",
+      "synonymsZh": ["烘焙烤盘"],
+      "excludeQueries": ["baking 托盘"],
+      "partRoleOverride": "object_entity",
+      "reason": "Clean mixed Latin baking 托盘 -> 烤盘"
+    },
+    "funnel.svg": {
+      "zh": "漏斗",
+      "synonymsZh": [],
+      "excludeQueries": ["真空的"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 真空的 -> 漏斗"
+    },
+    "adapted_fork.svg": {
+      "zh": "辅助餐叉",
+      "synonymsZh": ["加粗叉子", "叉子"],
+      "excludeQueries": ["适应式前叉", "前叉"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix bike jargon 适应式前叉 -> 辅助餐叉"
+    },
+    "mash_,_to.svg": {
+      "zh": "捣碎",
+      "synonymsZh": ["压成泥", "碾碎"],
+      "excludeQueries": ["去马什"],
+      "partRoleOverride": "verb_action",
+      "reason": "Fix transliteration 去马什 -> 捣碎"
+    },
+    "mushroom.svg": {
+      "zh": "蘑菇",
+      "synonymsZh": ["香菇"],
+      "excludeQueries": ["冲洗室"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix severe mistranslation 冲洗室 -> 蘑菇"
+    },
+    "garlic.svg": {
+      "zh": "大蒜",
+      "synonymsZh": ["蒜头", "蒜"],
+      "excludeQueries": ["大arlic"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mixed typo 大arlic -> 大蒜"
+    },
+    "lemon.svg": {
+      "zh": "柠檬",
+      "synonymsZh": [],
+      "excludeQueries": ["列蒙文"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix transliteration 列蒙文 -> 柠檬"
+    },
+    "chinese_cabbage.svg": {
+      "zh": "大白菜",
+      "synonymsZh": ["白菜"],
+      "excludeQueries": ["青色笼子", "笼子"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 青色笼子 -> 大白菜"
+    },
+    "olives.svg": {
+      "zh": "橄榄",
+      "synonymsZh": [],
+      "excludeQueries": ["橄榄色"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix noun/color mismatch 橄榄色 -> 橄榄"
+    },
+    "lentils.svg": {
+      "zh": "扁豆",
+      "synonymsZh": ["小扁豆"],
+      "excludeQueries": ["牙色"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 牙色 -> 扁豆"
+    },
+    "egg_yolk.svg": {
+      "zh": "蛋黄",
+      "synonymsZh": [],
+      "excludeQueries": ["蛋yolk"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mixed Latin 蛋yolk -> 蛋黄"
+    },
+    "pork_chop.svg": {
+      "zh": "猪排",
+      "synonymsZh": [],
+      "excludeQueries": ["猪肉chop"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mixed Latin 猪肉chop -> 猪排"
+    },
+    "ham_packet.svg": {
+      "zh": "包装火腿",
+      "synonymsZh": ["火腿片"],
+      "excludeQueries": ["业余邮包", "邮包"],
+      "partRoleOverride": "container",
+      "reason": "Fix ham=amateur radio mistranslation 业余邮包 -> 包装火腿"
+    },
+    "curry.svg": {
+      "zh": "咖喱",
+      "synonymsZh": ["咖喱饭"],
+      "excludeQueries": ["青色"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 青色 -> 咖喱"
+    },
+    "jelly.svg": {
+      "zh": "果冻",
+      "synonymsZh": [],
+      "excludeQueries": ["青色的"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 青色的 -> 果冻"
+    },
+    "doughnut.svg": {
+      "zh": "甜甜圈",
+      "synonymsZh": ["多拿滋"],
+      "excludeQueries": ["坚固的"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 坚固的 -> 甜甜圈"
+    },
+    "dessert.svg": {
+      "zh": "甜点",
+      "synonymsZh": ["饭后甜品"],
+      "excludeQueries": ["德斯特"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix transliteration 德斯特 -> 甜点"
+    },
+    "cherry_pie.svg": {
+      "zh": "樱桃派",
+      "synonymsZh": ["樱桃馅饼"],
+      "excludeQueries": ["棋盘"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 棋盘 -> 樱桃派"
+    },
+    "pumpkin_pie.svg": {
+      "zh": "南瓜派",
+      "synonymsZh": ["南瓜饼"],
+      "excludeQueries": ["南瓜pin pie"],
+      "partRoleOverride": "object_entity",
+      "reason": "Clean mixed Latin 南瓜pin pie -> 南瓜派"
+    },
+    "christmas_pudding.svg": {
+      "zh": "圣诞布丁",
+      "synonymsZh": [],
+      "excludeQueries": ["圣诞画面"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 圣诞画面 -> 圣诞布丁"
+    },
+    "yorkshire_pudding.svg": {
+      "zh": "约克郡布丁",
+      "synonymsZh": [],
+      "excludeQueries": ["yorkshire 推送"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mixed Latin yorkshire 推送 -> 约克郡布丁"
+    },
+    "swiss_roll.svg": {
+      "zh": "瑞士卷",
+      "synonymsZh": ["蛋糕卷"],
+      "excludeQueries": ["swiss 卷"],
+      "partRoleOverride": "object_entity",
+      "reason": "Clean mixed Latin swiss 卷 -> 瑞士卷"
+    },
+    "pot_noodle.svg": {
+      "zh": "桶装方便面",
+      "synonymsZh": ["方便面", "泡面"],
+      "excludeQueries": ["potNoodle方便面"],
+      "partRoleOverride": "object_entity",
+      "reason": "Clean mixed Latin potNoodle方便面 -> 桶装方便面"
+    },
+    "chicken_sandwich.svg": {
+      "zh": "鸡肉三明治",
+      "synonymsZh": [],
+      "excludeQueries": ["鸡沙威奇文"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix transliteration 鸡沙威奇文 -> 鸡肉三明治"
+    },
+    "mayonnaise.svg": {
+      "zh": "蛋黄酱",
+      "synonymsZh": ["沙拉酱", "美乃滋"],
+      "excludeQueries": ["马约诺尼"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix transliteration 马约诺尼 -> 蛋黄酱"
+    },
+    "apple_sauce.svg": {
+      "zh": "苹果酱",
+      "synonymsZh": ["苹果泥"],
+      "excludeQueries": ["苹果抗性"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 苹果抗性 -> 苹果酱"
+    },
+    "brie_cheese.svg": {
+      "zh": "布里奶酪",
+      "synonymsZh": ["奶酪"],
+      "excludeQueries": ["贿赂厨师", "厨师"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix absurd MT 贿赂厨师 -> 布里奶酪"
+    },
+    "stock.svg": {
+      "zh": "高汤",
+      "synonymsZh": ["汤底", "肉汤"],
+      "excludeQueries": ["储备"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix domain mistranslation 储备 -> 高汤 (foodIngredients)"
+    },
+    "sour.svg": {
+      "zh": "酸的",
+      "synonymsZh": ["酸味"],
+      "excludeQueries": ["索尔"],
+      "partRoleOverride": "state_modifier",
+      "reason": "Fix transliteration 索尔 -> 酸的"
+    },
+    "mints.svg": {
+      "zh": "薄荷糖",
+      "synonymsZh": [],
+      "excludeQueries": ["铸币厂"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix homograph 铸币厂 -> 薄荷糖 (foodSweetsAndDesserts)"
+    },
+    "chewing_gum.svg": {
+      "zh": "口香糖",
+      "synonymsZh": [],
+      "excludeQueries": ["缝合胶片", "胶片"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 缝合胶片 -> 口香糖"
+    },
+    "blow_bubble_gum.svg": {
+      "zh": "吹泡泡糖",
+      "synonymsZh": ["泡泡糖"],
+      "excludeQueries": ["打击气泡胶片"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix literal MT 打击气泡胶片 -> 吹泡泡糖"
+    },
+    "cornet.svg": {
+      "zh": "甜筒冰淇淋",
+      "synonymsZh": ["蛋卷冰淇淋", "甜筒"],
+      "excludeQueries": ["cornet酒"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation cornet酒 -> 甜筒冰淇淋"
+    },
+    "banana_milkshake.svg": {
+      "zh": "香蕉奶昔",
+      "synonymsZh": [],
+      "excludeQueries": ["香蕉milkshake"],
+      "partRoleOverride": "object_entity",
+      "reason": "Clean mixed Latin 香蕉milkshake -> 香蕉奶昔"
+    },
+    "chocolate_milkshake.svg": {
+      "zh": "巧克力奶昔",
+      "synonymsZh": [],
+      "excludeQueries": ["巧克力milkshake"],
+      "partRoleOverride": "object_entity",
+      "reason": "Clean mixed Latin 巧克力milkshake -> 巧克力奶昔"
+    },
+    "strawberry_milkshake.svg": {
+      "zh": "草莓奶昔",
+      "synonymsZh": [],
+      "excludeQueries": ["草莓milkshake"],
+      "partRoleOverride": "object_entity",
+      "reason": "Clean mixed Latin 草莓milkshake -> 草莓奶昔"
+    },
+    "almond.svg": {
+      "zh": "杏仁",
+      "synonymsZh": ["巴旦木"],
+      "excludeQueries": ["艾尔蒙德"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix transliteration 艾尔蒙德 -> 杏仁"
+    },
+    "hazelnut.svg": {
+      "zh": "榛子",
+      "synonymsZh": ["榛果"],
+      "excludeQueries": ["哈泽尔努特"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix transliteration 哈泽尔努特 -> 榛子"
+    },
+    "main_course.svg": {
+      "zh": "主菜",
+      "synonymsZh": ["正餐"],
+      "excludeQueries": ["主课程", "课程"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix homograph 主课程 -> 主菜 (foodMealsAndSnacks)"
+    },
+    "picnic.svg": {
+      "zh": "野餐",
+      "synonymsZh": [],
+      "excludeQueries": ["野车"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix typo 野车 -> 野餐"
+    },
+    "banquet_buffet.svg": {
+      "zh": "自助餐",
+      "synonymsZh": ["宴会"],
+      "excludeQueries": ["香蕉灌水"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix absurd MT 香蕉灌水 -> 自助餐"
+    },
+    "salad_plate.svg": {
+      "zh": "沙拉盘",
+      "synonymsZh": [],
+      "excludeQueries": ["沙拉德板"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix transliteration 沙拉德板 -> 沙拉盘"
+    },
+    "sing_,_to.svg": {
+      "zh": "唱歌",
+      "synonymsZh": ["歌唱"],
+      "excludeQueries": ["唱片机"],
+      "partRoleOverride": "verb_action",
+      "reason": "Fix mistranslation 唱片机 -> 唱歌"
+    },
+    "yawn_,_to.svg": {
+      "zh": "打哈欠",
+      "synonymsZh": ["哈欠"],
+      "excludeQueries": ["去yawn"],
+      "partRoleOverride": "verb_action",
+      "reason": "Fix untranslated 去yawn -> 打哈欠"
+    },
+    "spin_,_to.svg": {
+      "zh": "旋转",
+      "synonymsZh": ["转圈", "转动"],
+      "excludeQueries": ["旋转键"],
+      "partRoleOverride": "verb_action",
+      "reason": "Fix UI jargon 旋转键 -> 旋转"
+    },
+    "wrestle_,_to.svg": {
+      "zh": "摔跤",
+      "synonymsZh": ["角力"],
+      "excludeQueries": ["要穿戴面具", "面具"],
+      "partRoleOverride": "verb_action",
+      "reason": "Fix mistranslation 要穿戴面具 -> 摔跤"
+    },
+    "rake_2_,_to.svg": {
+      "zh": "耙地",
+      "synonymsZh": ["耙草", "用耙子耙"],
+      "excludeQueries": ["拉克"],
+      "partRoleOverride": "verb_action",
+      "reason": "Fix transliteration 拉克 -> 耙地"
+    },
+    "traffic_lights.svg": {
+      "zh": "红绿灯",
+      "synonymsZh": ["交通信号灯", "信号灯"],
+      "excludeQueries": ["流量灯"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix network jargon 流量灯 -> 红绿灯"
+    },
+    "zebra_crossing.svg": {
+      "zh": "斑马线",
+      "synonymsZh": ["人行横道"],
+      "excludeQueries": ["斑马过境点"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix literal MT 斑马过境点 -> 斑马线"
+    },
+    "sledge.svg": {
+      "zh": "雪橇",
+      "synonymsZh": [],
+      "excludeQueries": ["睡眠"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 睡眠 -> 雪橇"
+    },
+    "skis.svg": {
+      "zh": "滑雪板",
+      "synonymsZh": ["双板滑雪板"],
+      "excludeQueries": ["皮肤"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix skims/skin typo 皮肤： -> 滑雪板"
+    },
+    "football.svg": {
+      "zh": "足球",
+      "synonymsZh": ["踢足球"],
+      "excludeQueries": ["橄榄球"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix British football wrongly translated 橄榄球 -> 足球"
+    },
+    "roller_coaster.svg": {
+      "zh": "过山车",
+      "synonymsZh": ["云霄飞车"],
+      "excludeQueries": ["滚压涂料"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix industrial MT 滚压涂料 -> 过山车"
+    },
+    "brown.svg": {
+      "zh": "棕色",
+      "synonymsZh": ["褐色", "咖啡色"],
+      "excludeQueries": ["布朗"],
+      "partRoleOverride": "state_modifier",
+      "reason": "Fix transliteration 布朗 -> 棕色 (artColour)"
+    },
+    "flat.svg": {
+      "zh": "扁平",
+      "synonymsZh": ["平的", "平坦"],
+      "excludeQueries": ["平板"],
+      "partRoleOverride": "state_modifier",
+      "reason": "Fix noun confusion 平板 -> 扁平 (descriptiveShape)"
+    },
+    "second_3.svg": {
+      "zh": "第二",
+      "synonymsZh": ["第2"],
+      "excludeQueries": ["秒"],
+      "partRoleOverride": "state_modifier",
+      "reason": "Fix time homograph 秒 -> 第二 (descriptivePosition)"
+    },
+    "two_thirds.svg": {
+      "zh": "三分之二",
+      "synonymsZh": [],
+      "excludeQueries": ["2/3%"],
+      "partRoleOverride": "state_modifier",
+      "reason": "Fix nonsense percentage 2/3% -> 三分之二"
+    },
+    "partner.svg": {
+      "zh": "伴侣",
+      "synonymsZh": ["老伴", "搭档"],
+      "excludeQueries": ["合伙人"],
+      "partRoleOverride": "person_role",
+      "reason": "Normalize business jargon 合伙人 -> 伴侣 (peopleRelationship)"
+    },
+    "pilot_1a.svg": {
+      "zh": "飞行员",
+      "synonymsZh": ["机长"],
+      "excludeQueries": ["试播集"],
+      "partRoleOverride": "person_role",
+      "reason": "Fix TV jargon 试播集 -> 飞行员"
+    },
+    "pilot_1b.svg": {
+      "zh": "飞行员",
+      "synonymsZh": ["机长"],
+      "excludeQueries": ["试播集"],
+      "partRoleOverride": "person_role",
+      "reason": "Fix TV jargon 试播集 -> 飞行员"
+    },
+    "pilot_2a.svg": {
+      "zh": "飞行员",
+      "synonymsZh": ["女飞行员"],
+      "excludeQueries": ["试播集"],
+      "partRoleOverride": "person_role",
+      "reason": "Fix TV jargon 试播集 -> 飞行员"
+    },
+    "pilot_2b.svg": {
+      "zh": "飞行员",
+      "synonymsZh": ["女飞行员"],
+      "excludeQueries": ["试播集"],
+      "partRoleOverride": "person_role",
+      "reason": "Fix TV jargon 试播集 -> 飞行员"
+    },
+    "sailor_1a.svg": {
+      "zh": "水手",
+      "synonymsZh": ["海员", "船员"],
+      "excludeQueries": ["潜水者"],
+      "partRoleOverride": "person_role",
+      "reason": "Fix mistranslation 潜水者 -> 水手"
+    },
+    "sailor_1b.svg": {
+      "zh": "水手",
+      "synonymsZh": ["海员", "船员"],
+      "excludeQueries": ["潜水者"],
+      "partRoleOverride": "person_role",
+      "reason": "Fix mistranslation 潜水者 -> 水手"
+    },
+    "swimming_class.svg": {
+      "zh": "游泳课",
+      "synonymsZh": ["学游泳"],
+      "excludeQueries": ["游泳类"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix CS class jargon 游泳类 -> 游泳课"
+    },
+    "cable_tv.svg": {
+      "zh": "有线电视",
+      "synonymsZh": [],
+      "excludeQueries": ["电缆tv"],
+      "partRoleOverride": "object_entity",
+      "reason": "Clean literal MT 电缆tv -> 有线电视"
+    },
+    "childrens_tv.svg": {
+      "zh": "少儿电视",
+      "synonymsZh": ["儿童电视", "动画频道"],
+      "excludeQueries": ["儿童tv"],
+      "partRoleOverride": "object_entity",
+      "reason": "Clean mixed Latin 儿童tv -> 少儿电视"
+    },
+    "comedy_tv.svg": {
+      "zh": "喜剧节目",
+      "synonymsZh": ["喜剧电视"],
+      "excludeQueries": ["美丽的 tv"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 美丽的 tv -> 喜剧节目"
+    },
+    "flute.svg": {
+      "zh": "长笛",
+      "synonymsZh": ["笛子"],
+      "excludeQueries": ["流利"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix fluent/flute typo 流利 -> 长笛"
+    },
+    "squirrel_1a.svg": {
+      "zh": "松鼠",
+      "synonymsZh": [],
+      "excludeQueries": ["水雷管"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix nonsense MT 水雷管 -> 松鼠"
+    },
+    "squirrel_1b.svg": {
+      "zh": "松鼠",
+      "synonymsZh": [],
+      "excludeQueries": ["水雷管"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix nonsense MT 水雷管 -> 松鼠"
+    },
+    "lizard.svg": {
+      "zh": "蜥蜴",
+      "synonymsZh": [],
+      "excludeQueries": ["音效"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix nonsense MT 音效 -> 蜥蜴"
+    },
+    "spider.svg": {
+      "zh": "蜘蛛",
+      "synonymsZh": [],
+      "excludeQueries": ["旋转器"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix spinner confusion 旋转器 -> 蜘蛛"
+    },
+    "badger.svg": {
+      "zh": "獾",
+      "synonymsZh": ["狗獾"],
+      "excludeQueries": ["徽章"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix badge homograph 徽章 -> 獾"
+    },
+    "badger_2.svg": {
+      "zh": "獾",
+      "synonymsZh": ["狗獾"],
+      "excludeQueries": ["徽章"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix badge homograph 徽章 -> 獾"
+    },
+    "quail.svg": {
+      "zh": "鹌鹑",
+      "synonymsZh": [],
+      "excludeQueries": ["格子"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix mistranslation 格子 -> 鹌鹑"
+    },
+    "lily.svg": {
+      "zh": "百合花",
+      "synonymsZh": ["百合"],
+      "excludeQueries": ["莉莉"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix person transliteration 莉莉 -> 百合花 (plantsAndTrees)"
+    },
+    "mistletoe.svg": {
+      "zh": "槲寄生",
+      "synonymsZh": [],
+      "excludeQueries": ["虐待者"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix dark MT corruption 虐待者 -> 槲寄生"
+    },
+    "cow_shed.svg": {
+      "zh": "牛棚",
+      "synonymsZh": ["牛舍"],
+      "excludeQueries": ["奶牛掉落数"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix gaming jargon 奶牛掉落数 -> 牛棚"
+    },
+    "saturn.svg": {
+      "zh": "土星",
+      "synonymsZh": [],
+      "excludeQueries": ["饱和度"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix saturation confusion 饱和度 -> 土星"
+    },
+    "atom.svg": {
+      "zh": "原子",
+      "synonymsZh": ["原子结构"],
+      "excludeQueries": ["阿文"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix transliteration 阿文 -> 原子"
+    },
+    "beaker_1.svg": {
+      "zh": "烧杯",
+      "synonymsZh": ["实验烧杯"],
+      "excludeQueries": ["啤酒者"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix nonsense MT 啤酒者 -> 烧杯"
+    },
+    "beaker_2.svg": {
+      "zh": "烧杯",
+      "synonymsZh": ["实验烧杯"],
+      "excludeQueries": ["啤酒者"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix nonsense MT 啤酒者 -> 烧杯"
+    },
+    "rocket_2.svg": {
+      "zh": "烟花火箭",
+      "synonymsZh": ["冲天炮", "烟花"],
+      "excludeQueries": ["导弹"],
+      "partRoleOverride": "object_entity",
+      "reason": "Fix military jargon 导弹 -> 烟花火箭 (celebrationItem)"
+    },
+    "sack.svg": {
+      "zh": "麻袋",
+      "synonymsZh": ["布袋", "礼物袋"],
+      "excludeQueries": ["被擒杀"],
+      "partRoleOverride": "container",
+      "reason": "Fix NFL jargon 被擒杀 -> 麻袋 (celebrationItem)"
+    }
+  }
+}

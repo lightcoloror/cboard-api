@@ -15,6 +15,7 @@ describe('Pictogram routes', function() {
   let app;
   let originalSearch;
   let originalLoadImage;
+  let originalLoadCuratedImage;
   let originalLoadGlobalSymbolsImage;
   let originalLoadOpenSymbolsImage;
   let originalSearchGlobalSymbols;
@@ -22,6 +23,7 @@ describe('Pictogram routes', function() {
   before(function(done) {
     originalSearch = pictogramSearch.searchRuntimePictograms;
     originalLoadImage = pictogramSearch.loadArasaacImage;
+    originalLoadCuratedImage = pictogramSearch.loadCuratedImage;
     originalLoadGlobalSymbolsImage = pictogramSearch.loadGlobalSymbolsImage;
     originalLoadOpenSymbolsImage = pictogramSearch.loadOpenSymbolsImage;
     originalSearchGlobalSymbols = pictogramSearch.searchGlobalSymbolsLabels;
@@ -47,6 +49,7 @@ describe('Pictogram routes', function() {
   after(function() {
     pictogramSearch.searchRuntimePictograms = originalSearch;
     pictogramSearch.loadArasaacImage = originalLoadImage;
+    pictogramSearch.loadCuratedImage = originalLoadCuratedImage;
     pictogramSearch.loadGlobalSymbolsImage = originalLoadGlobalSymbolsImage;
     pictogramSearch.loadOpenSymbolsImage = originalLoadOpenSymbolsImage;
     pictogramSearch.searchGlobalSymbolsLabels = originalSearchGlobalSymbols;
@@ -131,5 +134,41 @@ describe('Pictogram routes', function() {
       .expect(200);
 
     expect(response.body.toString()).to.equal('png');
+  });
+
+  it('serves audited curated pack images and rejects unsafe or missing slugs through Swagger routing', async function() {
+    const okRes = await request(app)
+      .get('/pictograms/curated/hospital/image')
+      .expect('Content-Type', /image\/png/)
+      .expect('Cache-Control', /max-age=86400/)
+      .expect(200);
+    expect(okRes.body.subarray(0, 8)).to.deep.equal(Buffer.from('89504e470d0a1a0a', 'hex'));
+
+    const gifRes = await request(app)
+      .get('/pictograms/curated/use_umbrella/image')
+      .expect('Content-Type', /image\/gif/)
+      .expect(200);
+    expect(gifRes.body.subarray(0, 3).toString('ascii')).to.equal('GIF');
+
+    const badRes = await request(app).get('/pictograms/curated/..%2Fetc/image');
+    expect([400, 404]).to.include(badRes.status);
+
+    await request(app)
+      .get('/pictograms/curated/does_not_exist_999/image')
+      .expect(404);
+  });
+
+  it('returns curated pack search results through Swagger routing using the real default search', async function() {
+    pictogramSearch.searchRuntimePictograms = originalSearch;
+    const response = await request(app)
+      .post('/pictograms/search')
+      .send({ tokens: ['医院', '冷', '头晕'] })
+      .expect('Content-Type', /json/)
+      .expect(200);
+
+    expect(response.body.results.map(r => r.token)).to.deep.equal(['医院', '冷', '头晕']);
+    expect(response.body.results[0].pictogram.imageUrl).to.equal('/pictograms/curated/hospital/image');
+    expect(response.body.results[1].pictogram.imageUrl).to.equal('/pictograms/curated/cold/image');
+    expect(response.body.results[2].pictogram.imageUrl).to.equal('/pictograms/curated/dizzy/image');
   });
 });

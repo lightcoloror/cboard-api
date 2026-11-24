@@ -4,6 +4,7 @@ const pictogramSearch = require('../helpers/pictogramSearch');
 
 module.exports = {
   getArasaacImage,
+  getCuratedImage,
   getGlobalSymbolsImage,
   getOpenSymbolsImage,
   searchGlobalSymbols,
@@ -28,6 +29,23 @@ async function searchGlobalSymbols(req, res) {
     limit: body.limit
   });
   return res.status(200).json({ results });
+}
+
+async function getCuratedImage(req, res) {
+  const slug =
+    req.swagger && req.swagger.params && req.swagger.params.slug
+      ? req.swagger.params.slug.value
+      : req.params.slug;
+
+  try {
+    const image = await pictogramSearch.loadCuratedImage(slug);
+    res.set('Content-Type', image.contentType);
+    res.set('Cache-Control', 'public, max-age=86400, immutable');
+    return res.status(200).send(image.buffer);
+  } catch (error) {
+    const status = error.status || 404;
+    return res.status(status).json({ error: { message: error.message } });
+  }
 }
 
 async function getArasaacImage(req, res) {

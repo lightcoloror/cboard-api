@@ -18,7 +18,7 @@ function createCareBudget({ store, encryption, now = Date.now }) {
   async function mutate(id, fn, context = {}) {
     for (let attempt = 0; attempt < 12; attempt++) {
       const { doc, state } = await load(id);
-      // Expired text is never replayed. Remove it at the next ledger mutation;
+      // Expired response receipts are pruned at the next ledger mutation;
       // keep the receipt tombstone so expiry can never trigger another charge.
       let pruned = false;
       for (const receipt of Object.values(state.receipts || {})) {
@@ -170,7 +170,7 @@ function createCareBudget({ store, encryption, now = Date.now }) {
         return { noWrite: !changed, value: clone(receipt) };
       }, { mode: 'settle', actor, requestId });
     },
-    // Text responses only: the caller supplies its allowlisted public payload.
+    // Persist only allowlisted text and opaque response pointers. Media stays in scoped storage.
     // Result + refund share one encrypted CAS, before any HTTP bytes are sent.
     async complete(id, actor, requestId, actualUnits, response) {
       validateSettlement(actualUnits);
