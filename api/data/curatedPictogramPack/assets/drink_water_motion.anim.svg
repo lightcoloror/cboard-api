@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300" role="img" aria-label="喝水">
+  <style>
+    .f { opacity: 0; }
+    .f0 { animation: show0 2.4s steps(1, end) 2; }
+    .f1 { animation: show1 2.4s steps(1, end) 2; }
+    .f2 { animation: show2 2.4s steps(1, end) 2; }
+    .f3 { opacity: 1; animation: show3 2.4s steps(1, end) 2 forwards; }
+    @keyframes show0 { 0% { opacity: 1; } 21% { opacity: 0; } 100% { opacity: 0; } }
+    @keyframes show1 { 0%, 20.9% { opacity: 0; } 21% { opacity: 1; } 40% { opacity: 0; } 100% { opacity: 0; } }
+    @keyframes show2 { 0%, 39.9% { opacity: 0; } 40% { opacity: 1; } 61% { opacity: 0; } 100% { opacity: 0; } }
+    @keyframes show3 { 0%, 60.9% { opacity: 0; } 61%, 100% { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) {
+      .f0, .f1, .f2 { display: none; }
+      .f3 { animation: none; opacity: 1; }
+    }
+  </style>
+  <g class="f f0">
+  <defs>
+    <filter id="drink_water_motion_f0_gray"><feColorMatrix type="saturate" values="0.1"/></filter>
+    <marker id="drink_water_motion_f0_blueArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#0284C7"/>
+    </marker>
+  </defs>
+  <rect width="300" height="300" rx="20" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+  <g transform="translate(60.18, 61.81) scale(0.20641)"><path fill="none" d="M368 368.25h113.386v113.386H368z"/><g fill="none" stroke="#000" stroke-width="26.58" stroke-linecap="round" stroke-linejoin="round"><path d="M649.13 150.75c0 1.24-.14 2.47-.41 3.69-6.85 31.01-99.62 55.57-213.05 55.57-113.89 0-206.93-24.76-213.13-55.94-.22-1.1-.33-2.21-.33-3.32 0-32.75 95.56-59.29 213.46-59.29 117.89 0 213.46 26.54 213.46 59.29z"/><path d="M638.15 250.39c.069.62.109 1.26.109 1.91 0 1.53-.27 3.03-.81 4.5-10.3 28.43-117.33 45.31-201.851 45.31-86.959 0-201.07-27.23-202.85-49.29-.01-.17-.02-.35-.02-.52 0-29.47 119.9-42.29 202.94-42.29 85.502 0 198.512 5.48 202.482 40.38z"/><path d="M222.21 150.75l.33 3.32 9.93 98.78 45.18 449.38c0 1.77.09 3.52.26 5.26 4.65 47.779 72.32 85.68 155.1 85.68 83.19 0 151.09-38.26 155.17-86.36.12-1.52.19-3.04.19-4.579L637.45 256.8l.7-6.41 10.569-95.95.41-3.69"/><path d="M277.92 707.49c37.64-79.851 274.32-82.641 310.26-.681.07.141.13.28.19.421"/></g><path fill="none" d="M0 0h850.394v850.394H0z"/></g>
+  
+</g>
+  <g class="f f1">
+  <defs>
+    <filter id="drink_water_motion_f1_gray"><feColorMatrix type="saturate" values="0.1"/></filter>
+    <marker id="drink_water_motion_f1_blueArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#0284C7"/>
+    </marker>
+  </defs>
+  <rect width="300" height="300" rx="20" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+  <g transform="translate(55.45, 57.01) scale(0.21727)"><path fill="none" d="M368 368.25h113.386v113.386H368z"/><g fill="none" stroke="#000" stroke-width="26.58" stroke-linecap="round" stroke-linejoin="round"><path d="M649.13 150.75c0 1.24-.14 2.47-.41 3.69-6.85 31.01-99.62 55.57-213.05 55.57-113.89 0-206.93-24.76-213.13-55.94-.22-1.1-.33-2.21-.33-3.32 0-32.75 95.56-59.29 213.46-59.29 117.89 0 213.46 26.54 213.46 59.29z"/><path d="M638.15 250.39c.069.62.109 1.26.109 1.91 0 1.53-.27 3.03-.81 4.5-10.3 28.43-117.33 45.31-201.851 45.31-86.959 0-201.07-27.23-202.85-49.29-.01-.17-.02-.35-.02-.52 0-29.47 119.9-42.29 202.94-42.29 85.502 0 198.512 5.48 202.482 40.38z"/><path d="M222.21 150.75l.33 3.32 9.93 98.78 45.18 449.38c0 1.77.09 3.52.26 5.26 4.65 47.779 72.32 85.68 155.1 85.68 83.19 0 151.09-38.26 155.17-86.36.12-1.52.19-3.04.19-4.579L637.45 256.8l.7-6.41 10.569-95.95.41-3.69"/><path d="M277.92 707.49c37.64-79.851 274.32-82.641 310.26-.681.07.141.13.28.19.421"/></g><path fill="none" d="M0 0h850.394v850.394H0z"/></g>
+  
+</g>
+  <g class="f f2">
+  <defs>
+    <filter id="drink_water_motion_f2_gray"><feColorMatrix type="saturate" values="0.1"/></filter>
+    <marker id="drink_water_motion_f2_blueArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#0284C7"/>
+    </marker>
+  </defs>
+  <rect width="300" height="300" rx="20" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+  <g transform="translate(51.67, 53.17) scale(0.22596)"><path fill="none" d="M368 368.25h113.386v113.386H368z"/><g fill="none" stroke="#000" stroke-width="26.58" stroke-linecap="round" stroke-linejoin="round"><path d="M649.13 150.75c0 1.24-.14 2.47-.41 3.69-6.85 31.01-99.62 55.57-213.05 55.57-113.89 0-206.93-24.76-213.13-55.94-.22-1.1-.33-2.21-.33-3.32 0-32.75 95.56-59.29 213.46-59.29 117.89 0 213.46 26.54 213.46 59.29z"/><path d="M638.15 250.39c.069.62.109 1.26.109 1.91 0 1.53-.27 3.03-.81 4.5-10.3 28.43-117.33 45.31-201.851 45.31-86.959 0-201.07-27.23-202.85-49.29-.01-.17-.02-.35-.02-.52 0-29.47 119.9-42.29 202.94-42.29 85.502 0 198.512 5.48 202.482 40.38z"/><path d="M222.21 150.75l.33 3.32 9.93 98.78 45.18 449.38c0 1.77.09 3.52.26 5.26 4.65 47.779 72.32 85.68 155.1 85.68 83.19 0 151.09-38.26 155.17-86.36.12-1.52.19-3.04.19-4.579L637.45 256.8l.7-6.41 10.569-95.95.41-3.69"/><path d="M277.92 707.49c37.64-79.851 274.32-82.641 310.26-.681.07.141.13.28.19.421"/></g><path fill="none" d="M0 0h850.394v850.394H0z"/></g>
+  
+</g>
+  <g class="f f3">
+  <defs>
+    <filter id="drink_water_motion_f3_gray"><feColorMatrix type="saturate" values="0.1"/></filter>
+    <marker id="drink_water_motion_f3_blueArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#0284C7"/>
+    </marker>
+  </defs>
+  <rect width="300" height="300" rx="20" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+  <g transform="translate(55.45, 57.01) scale(0.21727)"><path fill="none" d="M368 368.25h113.386v113.386H368z"/><g fill="none" stroke="#000" stroke-width="26.58" stroke-linecap="round" stroke-linejoin="round"><path d="M649.13 150.75c0 1.24-.14 2.47-.41 3.69-6.85 31.01-99.62 55.57-213.05 55.57-113.89 0-206.93-24.76-213.13-55.94-.22-1.1-.33-2.21-.33-3.32 0-32.75 95.56-59.29 213.46-59.29 117.89 0 213.46 26.54 213.46 59.29z"/><path d="M638.15 250.39c.069.62.109 1.26.109 1.91 0 1.53-.27 3.03-.81 4.5-10.3 28.43-117.33 45.31-201.851 45.31-86.959 0-201.07-27.23-202.85-49.29-.01-.17-.02-.35-.02-.52 0-29.47 119.9-42.29 202.94-42.29 85.502 0 198.512 5.48 202.482 40.38z"/><path d="M222.21 150.75l.33 3.32 9.93 98.78 45.18 449.38c0 1.77.09 3.52.26 5.26 4.65 47.779 72.32 85.68 155.1 85.68 83.19 0 151.09-38.26 155.17-86.36.12-1.52.19-3.04.19-4.579L637.45 256.8l.7-6.41 10.569-95.95.41-3.69"/><path d="M277.92 707.49c37.64-79.851 274.32-82.641 310.26-.681.07.141.13.28.19.421"/></g><path fill="none" d="M0 0h850.394v850.394H0z"/></g>
+  
+</g>
+</svg>

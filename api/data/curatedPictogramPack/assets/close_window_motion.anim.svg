@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300" role="img" aria-label="关窗">
+  <style>
+    .f { opacity: 0; }
+    .f0 { animation: show0 2.4s steps(1, end) 2; }
+    .f1 { animation: show1 2.4s steps(1, end) 2; }
+    .f2 { animation: show2 2.4s steps(1, end) 2; }
+    .f3 { opacity: 1; animation: show3 2.4s steps(1, end) 2 forwards; }
+    @keyframes show0 { 0% { opacity: 1; } 21% { opacity: 0; } 100% { opacity: 0; } }
+    @keyframes show1 { 0%, 20.9% { opacity: 0; } 21% { opacity: 1; } 40% { opacity: 0; } 100% { opacity: 0; } }
+    @keyframes show2 { 0%, 39.9% { opacity: 0; } 40% { opacity: 1; } 61% { opacity: 0; } 100% { opacity: 0; } }
+    @keyframes show3 { 0%, 60.9% { opacity: 0; } 61%, 100% { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) {
+      .f0, .f1, .f2 { display: none; }
+      .f3 { animation: none; opacity: 1; }
+    }
+  </style>
+  <g class="f f0">
+  <defs>
+    <filter id="close_window_motion_f0_gray"><feColorMatrix type="saturate" values="0.1"/></filter>
+    <marker id="close_window_motion_f0_blueArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#0284C7"/>
+    </marker>
+  </defs>
+  <rect width="300" height="300" rx="20" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+  
+      <g>
+        <g transform="translate(18.45, 65.79) scale(0.20590)"><path d="M641.77 734.04V111.8H209.23v622.24h432.54zm35.65-657.67V771.2H174.44V76.37h502.98z" fill="#58b947"/><g fill="none" stroke="#231f20"><path stroke-width="35" d="M174.44 76.37h502.98V771.2H174.44z"/><path stroke-width="21" d="M641.77 416v318.04H209.23V111.8h432.54z"/><path stroke-width="20.74" d="M138.58 777.54h573.84"/><path stroke-width="21" d="M425.5 113.75v617.7M212 420l213.5-2.01L636 416"/></g><path fill="none" d="M0 0h850.394v850.394H0z"/></g>
+        
+        <g transform="translate(234, 152)">
+          <rect x="-34" y="-34" width="68" height="68" rx="16" fill="#FFF7ED" stroke="#FDBA74" stroke-width="3"/>
+          <path d="M-18 0 L0 0 M-7 -9 L1 0 L-7 9" fill="none" stroke="#EA580C" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M18 0 L0 0 M7 -9 L-1 0 L7 9" fill="none" stroke="#EA580C" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+      
+      </g>
+    
+  
+</g>
+  <g class="f f1">
+  <defs>
+    <filter id="close_window_motion_f1_gray"><feColorMatrix type="saturate" values="0.1"/></filter>
+    <marker id="close_window_motion_f1_blueArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#0284C7"/>
+    </marker>
+  </defs>
+  <rect width="300" height="300" rx="20" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+  
+      <g>
+        <g transform="translate(18.45, 65.79) scale(0.20590)"><path d="M641.77 734.04V111.8H209.23v622.24h432.54zm35.65-657.67V771.2H174.44V76.37h502.98z" fill="#58b947"/><g fill="none" stroke="#231f20"><path stroke-width="35" d="M174.44 76.37h502.98V771.2H174.44z"/><path stroke-width="21" d="M641.77 416v318.04H209.23V111.8h432.54z"/><path stroke-width="20.74" d="M138.58 777.54h573.84"/><path stroke-width="21" d="M425.5 113.75v617.7M212 420l213.5-2.01L636 416"/></g><path fill="none" d="M0 0h850.394v850.394H0z"/></g>
+        
+        <g transform="translate(234, 152)">
+          <rect x="-34" y="-34" width="68" height="68" rx="16" fill="#FFF7ED" stroke="#FDBA74" stroke-width="3"/>
+          <path d="M-21 0 L-3 0 M-10 -9 L-2 0 L-10 9" fill="none" stroke="#EA580C" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M21 0 L3 0 M10 -9 L2 0 L10 9" fill="none" stroke="#EA580C" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+      
+      </g>
+    
+  
+</g>
+  <g class="f f2">
+  <defs>
+    <filter id="close_window_motion_f2_gray"><feColorMatrix type="saturate" values="0.1"/></filter>
+    <marker id="close_window_motion_f2_blueArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#0284C7"/>
+    </marker>
+  </defs>
+  <rect width="300" height="300" rx="20" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+  
+      <g>
+        <g transform="translate(18.45, 65.79) scale(0.20590)"><path d="M641.77 734.04V111.8H209.23v622.24h432.54zm35.65-657.67V771.2H174.44V76.37h502.98z" fill="#58b947"/><g fill="none" stroke="#231f20"><path stroke-width="35" d="M174.44 76.37h502.98V771.2H174.44z"/><path stroke-width="21" d="M641.77 416v318.04H209.23V111.8h432.54z"/><path stroke-width="20.74" d="M138.58 777.54h573.84"/><path stroke-width="21" d="M425.5 113.75v617.7M212 420l213.5-2.01L636 416"/></g><path fill="none" d="M0 0h850.394v850.394H0z"/></g>
+        
+        <g transform="translate(234, 152)">
+          <rect x="-34" y="-34" width="68" height="68" rx="16" fill="#FFF7ED" stroke="#FDBA74" stroke-width="3"/>
+          <path d="M-24 0 L-6 0 M-13 -9 L-5 0 L-13 9" fill="none" stroke="#EA580C" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M24 0 L6 0 M13 -9 L5 0 L13 9" fill="none" stroke="#EA580C" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+      
+      </g>
+    
+  
+</g>
+  <g class="f f3">
+  <defs>
+    <filter id="close_window_motion_f3_gray"><feColorMatrix type="saturate" values="0.1"/></filter>
+    <marker id="close_window_motion_f3_blueArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#0284C7"/>
+    </marker>
+  </defs>
+  <rect width="300" height="300" rx="20" fill="#FFFFFF" stroke="none" stroke-width="0"/>
+  
+      <g>
+        <g transform="translate(18.45, 65.79) scale(0.20590)"><path d="M641.77 734.04V111.8H209.23v622.24h432.54zm35.65-657.67V771.2H174.44V76.37h502.98z" fill="#58b947"/><g fill="none" stroke="#231f20"><path stroke-width="35" d="M174.44 76.37h502.98V771.2H174.44z"/><path stroke-width="21" d="M641.77 416v318.04H209.23V111.8h432.54z"/><path stroke-width="20.74" d="M138.58 777.54h573.84"/><path stroke-width="21" d="M425.5 113.75v617.7M212 420l213.5-2.01L636 416"/></g><path fill="none" d="M0 0h850.394v850.394H0z"/></g>
+        
+        <g transform="translate(234, 152)">
+          <rect x="-34" y="-34" width="68" height="68" rx="16" fill="#FFF7ED" stroke="#FDBA74" stroke-width="3"/>
+          <path d="M-22 0 L-4 0 M-11 -9 L-3 0 L-11 9" fill="none" stroke="#EA580C" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M22 0 L4 0 M11 -9 L3 0 L11 9" fill="none" stroke="#EA580C" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+      
+      </g>
+    
+  
+</g>
+</svg>

@@ -286,6 +286,8 @@ function buildCuratedPictogram(token, entry) {
   return {
     id: stableId(entry.provider, entry.slug, token),
     imageUrl: `/pictograms/curated/${entry.slug}/image`,
+    mediaType:
+      entry.mediaType || (entry.contentType === 'image/gif' ? 'gif' : 'image'),
     label: entry.term,
     semantics: buildPictogramSemantics({
       token,

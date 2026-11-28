@@ -9,6 +9,11 @@ const INDEX_PATH = path.join(DATA_DIR, 'mulberrySymbolPartIndex.json');
 const SVGS_GZ_PATH = path.join(DATA_DIR, 'mulberryCleanSvgs.json.gz');
 const BGE_BIN_PATH = path.join(DATA_DIR, 'mulberrySymbolPartBgeInt8.bin');
 const BGE_META_PATH = path.join(DATA_DIR, 'mulberrySymbolPartBgeMeta.json');
+const VISUAL_FINGERPRINTS_PATH = path.join(DATA_DIR, 'mulberryVisualFingerprints.json.gz');
+const VISUAL_DESC_BGE_BIN_PATH = path.join(DATA_DIR, 'mulberryVisualDescBgeInt8.bin');
+const VISUAL_DESC_BGE_META_PATH = path.join(DATA_DIR, 'mulberryVisualDescBgeMeta.json');
+const SIGLIP_BIN_PATH = path.join(DATA_DIR, 'mulberryVisualSiglipInt8.bin');
+const SIGLIP_META_PATH = path.join(DATA_DIR, 'mulberryVisualSiglipMeta.json');
 
 const TRUST_WEIGHT = Object.freeze({
   trusted_curated: 35,
@@ -31,6 +36,9 @@ const REGEN_REQUIRED_RE = /(试纸|血糖|采血针|耳塞|手环|探头|传感�
 let cachedIndexState = null;
 let cachedSvgMap = null;
 let cachedBgeState = null;
+let cachedVisualFingerprints = undefined;
+let cachedVisualDescBgeState = undefined;
+let cachedSiglipState = undefined;
 
 function normalizeText(value) {
   return String(value || '')
@@ -154,17 +162,64 @@ function loadCleanMulberrySvg(idOrFile, options = {}) {
   return renamed;
 }
 
-function isExcludedForQuery(part, queryNorm) {
-  if (!queryNorm) return false;
-  const lowQuery = queryNorm.toLowerCase();
-
-  // Hard guard against boxing icon being selected as a storage box container
-  if (part.file === 'box_,_to.svg' && /(盒|箱|匣|\bbox\b)/i.test(lowQuery)) {
-    return true;
+function compileExclusionMatchers(terms) {
+  const exactOrSub = [];
+  const regexes = [];
+  for (const exRaw of terms || []) {
+    const ex = normalizeText(exRaw).toLowerCase();
+    if (!ex) continue;
+    if (/^[a-z0-9\s]+$/.test(ex)) {
+      regexes.push(new RegExp(`\\b${escapeRegExp(ex)}\\b`, 'i'));
+    } else {
+      exactOrSub.push(ex);
+    }
   }
+  return { exactOrSub, regexes };
+}
 
-  const excludes = Array.isArray(part.excludeQueries) ? part.excludeQueries : [];
-  for (const exRaw of excludes) {
+function loadVisualFingerprints() {
+  if (cachedVisualFingerprints !== undefined) return cachedVisualFingerprints;
+  if (!fs.existsSync(VISUAL_FINGERPRINTS_PATH)) {
+    cachedVisualFingerprints = null;
+    return cachedVisualFingerprints;
+  }
+  const gzBuf = fs.readFileSync(VISUAL_FINGERPRINTS_PATH);
+  const parsed = JSON.parse(zlib.gunzipSync(gzBuf).toString('utf8'));
+  const compiledByPartId = new Map();
+  if (parsed && parsed.byPartId) {
+    for (const [pid, fp] of Object.entries(parsed.byPartId)) {
+      if (fp && Array.isArray(fp.mustNotRepresent) && fp.mustNotRepresent.length > 0) {
+        compiledByPartId.set(pid, compileExclusionMatchers(fp.mustNotRepresent));
+      }
+    }
+  }
+  parsed._compiledMustNot = compiledByPartId;
+  cachedVisualFingerprints = parsed;
+  return cachedVisualFingerprints;
+}
+
+function getMulberryVisualFingerprint(partId) {
+  const key = normalizeText(partId);
+  if (!key) return null;
+  const doc = loadVisualFingerprints();
+  if (!doc || !doc.byPartId) return null;
+  return doc.byPartId[key] || null;
+}
+
+function matchesCompiledExclusion(compiled, lowQuery) {
+  if (!compiled) return false;
+  for (let i = 0; i < compiled.exactOrSub.length; i += 1) {
+    const ex = compiled.exactOrSub[i];
+    if (lowQuery === ex || lowQuery.includes(ex)) return true;
+  }
+  for (let i = 0; i < compiled.regexes.length; i += 1) {
+    if (compiled.regexes[i].test(lowQuery)) return true;
+  }
+  return false;
+}
+
+function matchesExclusionList(terms, lowQuery) {
+  for (const exRaw of terms) {
     const ex = normalizeText(exRaw).toLowerCase();
     if (!ex) continue;
     if (/^[a-z0-9\s]+$/.test(ex)) {
@@ -177,14 +232,58 @@ function isExcludedForQuery(part, queryNorm) {
   return false;
 }
 
-function loadBgeState() {
-  if (cachedBgeState) return cachedBgeState;
-  const meta = JSON.parse(fs.readFileSync(BGE_META_PATH, 'utf8'));
-  const bin = fs.readFileSync(BGE_BIN_PATH);
+function isExcludedForQuery(part, queryNorm) {
+  if (!queryNorm) return false;
+  const lowQuery = queryNorm.toLowerCase();
+
+  // Hard guard against boxing icon being selected as a storage box container
+  if (part.file === 'box_,_to.svg' && /(盒|箱|匣|\bbox\b)/i.test(lowQuery)) {
+    return true;
+  }
+
+  const excludes = Array.isArray(part.excludeQueries) ? part.excludeQueries : [];
+  if (excludes.length > 0 && matchesExclusionList(excludes, lowQuery)) {
+    return true;
+  }
+
+  const fpDoc = loadVisualFingerprints();
+  const compiled = fpDoc && fpDoc._compiledMustNot ? fpDoc._compiledMustNot.get(part.partId) : null;
+  if (compiled && matchesCompiledExclusion(compiled, lowQuery)) {
+    return true;
+  }
+
+  return false;
+}
+
+function loadInt8State(metaPath, binPath) {
+  if (!fs.existsSync(metaPath) || !fs.existsSync(binPath)) {
+    return null;
+  }
+  const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+  const bin = fs.readFileSync(binPath);
+  const int8 = new Int8Array(bin.buffer, bin.byteOffset, bin.byteLength);
+  const scales = Float64Array.from(meta.scales);
   const { parts, byPartId } = buildIndexState();
   const metaParts = meta.partIds.map(pid => byPartId.get(pid) || null);
-  cachedBgeState = { meta, bin, scales: meta.scales, metaParts, expectedCount: parts.length };
+  return { meta, bin, int8, scales, metaParts, expectedCount: parts.length };
+}
+
+function loadBgeState() {
+  if (cachedBgeState) return cachedBgeState;
+  cachedBgeState = loadInt8State(BGE_META_PATH, BGE_BIN_PATH);
   return cachedBgeState;
+}
+
+function loadVisualDescBgeState() {
+  if (cachedVisualDescBgeState !== undefined) return cachedVisualDescBgeState;
+  cachedVisualDescBgeState = loadInt8State(VISUAL_DESC_BGE_META_PATH, VISUAL_DESC_BGE_BIN_PATH);
+  return cachedVisualDescBgeState;
+}
+
+function loadSiglipState() {
+  if (cachedSiglipState !== undefined) return cachedSiglipState;
+  cachedSiglipState = loadInt8State(SIGLIP_META_PATH, SIGLIP_BIN_PATH);
+  return cachedSiglipState;
 }
 
 function normalizeQueryVector(queryVector, dim) {
@@ -208,9 +307,9 @@ function normalizeQueryVector(queryVector, dim) {
   return vec;
 }
 
-function computeAllBgeScores(queryVector) {
-  const bge = loadBgeState();
-  const { meta, bin, scales, metaParts } = bge;
+function computeScoresForState(state, queryVector) {
+  if (!state) return null;
+  const { meta, int8, scales, metaParts } = state;
   const { count, dim, partIds } = meta;
   const qv = normalizeQueryVector(queryVector, dim);
   const scores = new Map();
@@ -221,22 +320,34 @@ function computeAllBgeScores(queryVector) {
     const offset = row * dim;
     let dot = 0;
     for (let d = 0; d < dim; d += 1) {
-      dot += bin.readInt8(offset + d) * qv[d];
+      dot += int8[offset + d] * qv[d];
     }
     scores.set(partIds[row], dot * scales[row]);
   }
   return scores;
 }
 
-function scoreBgeInt8TopK(queryVector, options = {}) {
+function computeAllBgeScores(queryVector) {
+  return computeScoresForState(loadBgeState(), queryVector);
+}
+
+function computeVisualDescBgeScores(queryVector) {
+  return computeScoresForState(loadVisualDescBgeState(), queryVector);
+}
+
+function computeSiglipScores(siglipQueryVector) {
+  return computeScoresForState(loadSiglipState(), siglipQueryVector);
+}
+
+function scoreEmbeddingInt8TopK(state, queryVector, options = {}) {
+  if (!state) return [];
   const limit = Number.isInteger(options.limit) && options.limit > 0 ? options.limit : 8;
   const allowSuspect = Boolean(options.allowSuspect);
   const role = options.role || null;
   const excludeRoles = new Set(Array.isArray(options.excludeRoles) ? options.excludeRoles : []);
   const excludeQuery = normalizeText(options.excludeQuery || '');
 
-  const bge = loadBgeState();
-  const { meta, bin, scales, metaParts } = bge;
+  const { meta, int8, scales, metaParts } = state;
   const { count, dim } = meta;
   const qv = normalizeQueryVector(queryVector, dim);
 
@@ -252,9 +363,10 @@ function scoreBgeInt8TopK(queryVector, options = {}) {
     const offset = row * dim;
     let dot = 0;
     for (let d = 0; d < dim; d += 1) {
-      dot += bin.readInt8(offset + d) * qv[d];
+      dot += int8[offset + d] * qv[d];
     }
     const cosine = dot * scales[row];
+    const fp = getMulberryVisualFingerprint(part.partId);
     scored.push({
       partId: part.partId,
       file: part.file,
@@ -266,12 +378,21 @@ function scoreBgeInt8TopK(queryVector, options = {}) {
       trustTier: part.trustTier,
       inDefaultBoards: part.inDefaultBoards,
       tightViewBox: part.tightViewBox,
+      visualDesc: fp ? fp.visualDesc : null,
       cosine: +cosine.toFixed(6)
     });
   }
 
   scored.sort((a, b) => b.cosine - a.cosine || a.partId.localeCompare(b.partId));
   return scored.slice(0, limit);
+}
+
+function scoreBgeInt8TopK(queryVector, options = {}) {
+  return scoreEmbeddingInt8TopK(loadBgeState(), queryVector, options);
+}
+
+function scoreSiglipInt8TopK(siglipQueryVector, options = {}) {
+  return scoreEmbeddingInt8TopK(loadSiglipState(), siglipQueryVector, options);
 }
 
 function scoreLexicalCandidate(part, queryNorm, lowQuery) {
@@ -380,6 +501,18 @@ function scoreLexicalCandidate(part, queryNorm, lowQuery) {
   return { score: bestScore, matchReason };
 }
 
+function buildTopRankMap(scoreMap, topK = 250) {
+  if (!scoreMap) return null;
+  const entries = Array.from(scoreMap.entries());
+  entries.sort((a, b) => b[1] - a[1]);
+  const rankMap = new Map();
+  const maxN = Math.min(entries.length, topK);
+  for (let i = 0; i < maxN; i += 1) {
+    rankMap.set(entries[i][0], i + 1);
+  }
+  return rankMap;
+}
+
 function searchMulberryParts(query, options = {}) {
   const queryNorm = normalizeText(query);
   const lowQuery = queryNorm.toLowerCase();
@@ -391,8 +524,14 @@ function searchMulberryParts(query, options = {}) {
 
   const state = buildIndexState();
   const bgeScores = options.queryVector ? computeAllBgeScores(options.queryVector) : null;
+  const visualDescBgeScores = options.queryVector ? computeVisualDescBgeScores(options.queryVector) : null;
+  const siglipScores = options.siglipQueryVector ? computeSiglipScores(options.siglipQueryVector) : null;
+  const useRrf = Boolean(visualDescBgeScores || siglipScores);
+  const bgeRanks = useRrf ? buildTopRankMap(bgeScores) : null;
+  const visualDescRanks = useRrf ? buildTopRankMap(visualDescBgeScores) : null;
+  const siglipRanks = useRrf ? buildTopRankMap(siglipScores) : null;
 
-  if (!queryNorm && !bgeScores) {
+  if (!queryNorm && !bgeScores && !siglipScores) {
     return { query: queryNorm, totalIndexed: state.parts.length, candidates: [] };
   }
 
@@ -405,14 +544,32 @@ function searchMulberryParts(query, options = {}) {
 
     const lex = queryNorm ? scoreLexicalCandidate(part, queryNorm, lowQuery) : { score: 0, matchReason: null };
     const bgeSim = bgeScores ? (bgeScores.get(part.partId) || 0) : 0;
+    const vDescSim = visualDescBgeScores ? (visualDescBgeScores.get(part.partId) || 0) : 0;
+    const sigSim = siglipScores ? (siglipScores.get(part.partId) || 0) : 0;
 
-    if (lex.score <= 0 && !(bgeScores && bgeSim > 0.35)) continue;
+    if (
+      lex.score <= 0 &&
+      !(bgeScores && bgeSim > 0.35) &&
+      !(visualDescBgeScores && vDescSim > 0.38) &&
+      !(siglipScores && sigSim > 0.22)
+    ) {
+      continue;
+    }
 
     let totalScore = lex.score;
     totalScore += TRUST_WEIGHT[part.trustTier] || 0;
     if (preferredDomains.has(part.domain)) totalScore += 25;
-    if (bgeScores) totalScore += bgeSim * 220;
+    if (useRrf) {
+      let rrf = 0;
+      if (bgeRanks && bgeRanks.has(part.partId)) rrf += 1 / (60 + bgeRanks.get(part.partId));
+      if (visualDescRanks && visualDescRanks.has(part.partId)) rrf += 1 / (60 + visualDescRanks.get(part.partId));
+      if (siglipRanks && siglipRanks.has(part.partId)) rrf += 1 / (60 + siglipRanks.get(part.partId));
+      totalScore += bgeSim * 140 + rrf * 3600;
+    } else if (bgeScores) {
+      totalScore += bgeSim * 220;
+    }
 
+    const fp = getMulberryVisualFingerprint(part.partId);
     results.push({
       partId: part.partId,
       file: part.file,
@@ -425,9 +582,10 @@ function searchMulberryParts(query, options = {}) {
       autoComposeAllowed: part.autoComposeAllowed,
       inDefaultBoards: part.inDefaultBoards,
       tightViewBox: part.tightViewBox,
+      visualDesc: fp ? fp.visualDesc : null,
       score: +totalScore.toFixed(3),
       bgeCosine: bgeScores ? +bgeSim.toFixed(4) : null,
-      matchReason: lex.matchReason || 'bge_semantic'
+      matchReason: lex.matchReason || (useRrf ? 'multimodal_rrf' : 'bge_semantic')
     });
   }
 
@@ -586,9 +744,11 @@ function gatherOpenVocabCandidates(phrase, options = {}) {
 module.exports = {
   loadMulberryPartIndex,
   getMulberryPart,
+  getMulberryVisualFingerprint,
   loadCleanMulberrySvg,
   searchMulberryParts,
   decomposeConceptToMulberryParts,
   gatherOpenVocabCandidates,
-  scoreBgeInt8TopK
+  scoreBgeInt8TopK,
+  scoreSiglipInt8TopK
 };

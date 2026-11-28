@@ -5,7 +5,7 @@ const path = require('path');
 const {
   createConfirmedPictogramCache, prepareReferenceEditInputs, prepareTier2ReviewMedia
 } = require('./pictogramRegenPipeline');
-const { createAutoBgeEmbedder } = require('./mulberryBgeEmbedder');
+const { createAutoBgeEmbedder, createHttpBgeEmbedder } = require('./mulberryBgeEmbedder');
 const { MAX_TOKENS_PER_RESPONSE } = require('./communicationAiUsage');
 const { searchMulberryParts } = require('./mulberryPartIndex');
 const {
@@ -459,18 +459,33 @@ function createCompositionVisionVerifier(provider, onUsage, markStarted, { requi
 }
 
 let runtime;
+let runtimeEnvSignature = null;
 function getFamilyCompositionRuntime(env = process.env) {
   if (env.COMMUNICATION_PICTOGRAM_COMPOSITION_ENABLED !== 'true' || env.CARE_NEXT_ENABLED !== 'true') {
     throw compositionError(503, 'PICTOGRAM_COMPOSITION_NOT_ENABLED');
   }
-  if (!runtime) {
-    const dbPath = String(env.COMMUNICATION_PICTOGRAM_COMPOSITION_DB || '').trim() ||
-      path.join(__dirname, '../data/familyCompositionPictograms.sqlite');
+  const dbPath = String(env.COMMUNICATION_PICTOGRAM_COMPOSITION_DB || '').trim() ||
+    path.join(__dirname, '../data/familyCompositionPictograms.sqlite');
+  const httpUrl = String(env.PICTOGRAM_BGE_HTTP_URL || '').trim();
+  const modelPath = String(env.PICTOGRAM_BGE_MODEL_PATH || '').trim();
+  const sig = `${dbPath}|${httpUrl}|${modelPath}`;
+  if (!runtime || runtimeEnvSignature !== sig) {
     const cache = createConfirmedPictogramCache({ dbPath });
-    const modelPath = String(env.PICTOGRAM_BGE_MODEL_PATH || '').trim();
-    const embedder = modelPath ? createAutoBgeEmbedder({ modelPath,
-      depsPath: env.PICTOGRAM_BGE_DEPS_PATH, pythonBin: env.PICTOGRAM_BGE_PYTHON_BIN }) : null;
+    const embedder = httpUrl
+      ? createHttpBgeEmbedder({
+          url: httpUrl,
+          apiKey: String(env.PICTOGRAM_BGE_API_KEY || '').trim(),
+          timeoutMs: Number(env.PICTOGRAM_BGE_TIMEOUT_MS) || 2500
+        })
+      : modelPath
+        ? createAutoBgeEmbedder({
+            modelPath,
+            depsPath: env.PICTOGRAM_BGE_DEPS_PATH,
+            pythonBin: env.PICTOGRAM_BGE_PYTHON_BIN
+          })
+        : null;
     runtime = createFamilyPictogramComposition({ cache, embedQuery: embedder && (text => embedder.embed(text)) });
+    runtimeEnvSignature = sig;
   }
   return runtime;
 }

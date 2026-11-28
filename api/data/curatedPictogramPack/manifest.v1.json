@@ -1,22 +1,23 @@
 {
   "schemaVersion": "tuyujia-curated-pictogram-pack.v1",
-  "packVersion": "v2",
-  "generatedAt": "2026-11-24T03:40:31.984Z",
+  "packVersion": "v3-motion",
+  "generatedAt": "2026-11-28T14:51:55.987Z",
   "mode": "live-audited",
   "summary": {
-    "packVersion": "v2",
+    "packVersion": "v3-motion",
     "catalogTotal": 156,
     "nonPicturableSkipped": 57,
     "carriedOverV1LiveAudits": 25,
     "liveAuditedNewCallsNow": 63,
     "frozenCarriedOver": 3,
     "uniqueTermsAudited": 85,
-    "readyForSelfHostCount": 37,
+    "readyForSelfHostCount": 67,
     "readyL0aMulberryCount": 21,
     "readyL0bCustomCount": 16,
     "translucentNeedsReviewCount": 32,
     "blockedNeedsRedrawCount": 16,
-    "remainingCatalogPendingAudit": 71
+    "remainingCatalogPendingAudit": 71,
+    "motionVerbCount": 30
   },
   "assets": [
     {
@@ -761,6 +762,804 @@
       "containsReadableText": false,
       "responseId": "2f900d5e-08ed-438c-963d-74f6b8b9d4f1",
       "recordedLiveVisionReceipt": "D:/used-by-codex/outputs/tuyujia-visual-ai-20261123/r22-live-visual-gate/model-gate/live-receipts.jsonl"
+    },
+    {
+      "term": "开窗",
+      "aliases": [
+        "打开窗户",
+        "把窗打开"
+      ],
+      "slug": "open_window_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:window.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "开窗",
+        "打开窗户",
+        "把窗打开"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "3cab4b7029d33f3f2eda0bee4143815a079886cc1c0ad18c7ce4e5bc830f4e42",
+      "animatedSvgSha256": "5b42ca27f9aa4569b2257716518c253f4d86a9c5a6a1e16778377653355cc8b3",
+      "packagedFile": "curated-pack/dist/assets/open_window_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/open_window_motion.anim.svg"
+    },
+    {
+      "term": "关窗",
+      "aliases": [
+        "关闭窗户",
+        "把窗关上"
+      ],
+      "slug": "close_window_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:window.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "关窗",
+        "关闭窗户",
+        "把窗关上"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "1b6ffc62e74a11cf23b50f2ad3ba9dee3a34c1e5395c5ceb39dd529ee5f2d0e0",
+      "animatedSvgSha256": "1b5662319132cc0f89ab2a9ff3ad4f9d226e64643f0fb299e48a9deee68fe872",
+      "packagedFile": "curated-pack/dist/assets/close_window_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/close_window_motion.anim.svg"
+    },
+    {
+      "term": "喝水",
+      "aliases": [
+        "去喝水",
+        "喝口水"
+      ],
+      "slug": "drink_water_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:water.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "喝水",
+        "去喝水",
+        "喝口水"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "ea9216c152d324d59c718135cca14c81b87fccd1c099d7663102fe16ab043017",
+      "animatedSvgSha256": "c3243189155a903aa2aa90be6a2cb2633db586a0384c3313f968a1a728fd725a",
+      "packagedFile": "curated-pack/dist/assets/drink_water_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/drink_water_motion.anim.svg"
+    },
+    {
+      "term": "递水",
+      "aliases": [
+        "把水递给我",
+        "给我水"
+      ],
+      "slug": "hand_over_water",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 2,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:give_,_to.svg+water.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "递水",
+        "把水递给我",
+        "给我水"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "f4f45852a8b04b3209c756207fbc7258926b6b4e04107fa383d1ec3c54577cfe",
+      "animatedSvgSha256": "8e1cbff36872e9b2fe91488d1387c3944a362f376b9485abd0c4906a20c86019",
+      "packagedFile": "curated-pack/dist/assets/hand_over_water.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/hand_over_water.anim.svg"
+    },
+    {
+      "term": "吃药",
+      "aliases": [
+        "服药",
+        "把药吃了"
+      ],
+      "slug": "take_medicine_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:tablets.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "吃药",
+        "服药",
+        "把药吃了"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "8c6220b6b7731c08611f20df6cf0cb74736abaaad589e29534961c25a65d2ada",
+      "animatedSvgSha256": "98e69030b2cccc2949051b3ce876f0bb6ca05bd3d7a2f95c1f77e119dc58cc45",
+      "packagedFile": "curated-pack/dist/assets/take_medicine_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/take_medicine_motion.anim.svg"
+    },
+    {
+      "term": "别吃药",
+      "aliases": [
+        "暂停吃药",
+        "先别吃药"
+      ],
+      "slug": "stop_medicine_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:tablets.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "别吃药",
+        "暂停吃药",
+        "先别吃药"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "4617bfd1dc3576366634378d1548ccee3fadc4172a9057e3a65fddb0b2ba492b",
+      "animatedSvgSha256": "e33f22b5f6a07a56e44d65cd848bfd6a1a98c987f081a032ba99c8f3f0a64f94",
+      "packagedFile": "curated-pack/dist/assets/stop_medicine_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/stop_medicine_motion.anim.svg"
+    },
+    {
+      "term": "找眼镜",
+      "aliases": [
+        "寻找眼镜"
+      ],
+      "slug": "find_glasses",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:glasses.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "找眼镜",
+        "寻找眼镜"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "94bb70a7e78b086aa96ca4425316e51fe1d63ce95eb13280a0b9fabdb82159b3",
+      "animatedSvgSha256": "e6fae7a3b018eb0af49da42845264320bb0cfff3f9d00b3008642473c7185176",
+      "packagedFile": "curated-pack/dist/assets/find_glasses.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/find_glasses.anim.svg"
+    },
+    {
+      "term": "找勺子",
+      "aliases": [
+        "找不到勺子"
+      ],
+      "slug": "find_spoon",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:spoon.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "找勺子",
+        "找不到勺子"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "8b9f7a31567bdde37046a10db4264459b1bbbfd8bc6c8f5f06701c207ab3c44d",
+      "animatedSvgSha256": "ca7825d181c89d5819486982b82109967322a73428e19fc01ca060703b4af941",
+      "packagedFile": "curated-pack/dist/assets/find_spoon.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/find_spoon.anim.svg"
+    },
+    {
+      "term": "调高温度",
+      "aliases": [
+        "调高空调",
+        "调热一点"
+      ],
+      "slug": "turn_up_temp",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:turn_up_heat_,_to.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "调高温度",
+        "调高空调",
+        "调热一点"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "3c098e17bca6660bdb6ccfb0ceab543de8611e97a58302c7cc8f31011b5a637a",
+      "animatedSvgSha256": "e87cdb86f5140156e2db512f82dbd9f305bb6afbb0198a1f8be9f2bd4899cc54",
+      "packagedFile": "curated-pack/dist/assets/turn_up_temp.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/turn_up_temp.anim.svg"
+    },
+    {
+      "term": "调低温度",
+      "aliases": [
+        "调低空调",
+        "调冷一点"
+      ],
+      "slug": "turn_down_temp",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:turn_down_heat_,_to.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "调低温度",
+        "调低空调",
+        "调冷一点"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "33ede9513bf859b1930e00f11d862fa47b1bd8ac69d06952981d16bc8fff5179",
+      "animatedSvgSha256": "370aba1445f079e45b19b382a3edf0d98af6279daca61c665bb86adccef47af8",
+      "packagedFile": "curated-pack/dist/assets/turn_down_temp.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/turn_down_temp.anim.svg"
+    },
+    {
+      "term": "倒热水",
+      "aliases": [
+        "喝热水",
+        "加点热水"
+      ],
+      "slug": "heat_water",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:kettle.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "倒热水",
+        "喝热水",
+        "加点热水"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "d6424532b3093c80b36bedbb3b28b72e141d95ba23a3ec01845f845291a6a293",
+      "animatedSvgSha256": "2afaf11c372c018a162adbdd048252af3d362cbfbd12d7e740c88b5dd112c6d5",
+      "packagedFile": "curated-pack/dist/assets/heat_water.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/heat_water.anim.svg"
+    },
+    {
+      "term": "倒冷水",
+      "aliases": [
+        "喝冷水",
+        "要冷水"
+      ],
+      "slug": "pour_cold_water",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:cold_drink.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "倒冷水",
+        "喝冷水",
+        "要冷水"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "8f543d4cbf3798c57bd42fe59346039cd288d615f0b196e4ae09d5f90229d404",
+      "animatedSvgSha256": "2d6e50e573a36b8622dec5a2d20c4e2d38ed335bec184504c9dc965b02b5d64d",
+      "packagedFile": "curated-pack/dist/assets/pour_cold_water.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/pour_cold_water.anim.svg"
+    },
+    {
+      "term": "给手机充电",
+      "aliases": [
+        "充手机",
+        "去充电"
+      ],
+      "slug": "charge_phone_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:battery_1a.svg+mobile_phone.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "给手机充电",
+        "充手机",
+        "去充电"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "629769a6ab6c4b5988229dc30cfdecea2d1776137ca32d1058fa2fe6f345157a",
+      "animatedSvgSha256": "7b4decc99c0291450fddb82455a1f83ad82ce1a92eb3041eaf94e81d4f221a5a",
+      "packagedFile": "curated-pack/dist/assets/charge_phone_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/charge_phone_motion.anim.svg"
+    },
+    {
+      "term": "换电池",
+      "aliases": [
+        "助听器电池",
+        "更换电池"
+      ],
+      "slug": "replace_battery_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:battery_1a.svg+hearing_aid_1.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "换电池",
+        "助听器电池",
+        "更换电池"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "77d4cfa835b678c3c35dd97200193cec8f51d7f7567e56590c78974a96bf1c44",
+      "animatedSvgSha256": "d352c41447e65375674dd0047b90032cddc1a4ba6574b06e0c8ce809c3f3d451",
+      "packagedFile": "curated-pack/dist/assets/replace_battery_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/replace_battery_motion.anim.svg"
+    },
+    {
+      "term": "穿衣服",
+      "aliases": [
+        "换衣服",
+        "穿上衣服"
+      ],
+      "slug": "put_on_clothes",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:change_clothes_,_to.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "穿衣服",
+        "换衣服",
+        "穿上衣服"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "93734d05a2a76b2683c691e0802e307c667c82ad24753e6d42509b8345ea816e",
+      "animatedSvgSha256": "dc7562474e0520764ebebe53906f6ee3299a94d3b3d1bd8f844c2f6d86208e7f",
+      "packagedFile": "curated-pack/dist/assets/put_on_clothes.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/put_on_clothes.anim.svg"
+    },
+    {
+      "term": "去睡觉",
+      "aliases": [
+        "睡觉",
+        "休息睡觉"
+      ],
+      "slug": "go_to_sleep_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:sleep_male_,_to.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "去睡觉",
+        "睡觉",
+        "休息睡觉"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "8f6f24a08f0d36c53cb7a391bc43d95a99688e02af4087d12302c39d0f13836e",
+      "animatedSvgSha256": "93de6c1f9a9ed75dd73840ca2a0d0b6bfd1bcf3ee897a4c51adcdc6453df9e50",
+      "packagedFile": "curated-pack/dist/assets/go_to_sleep_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/go_to_sleep_motion.anim.svg"
+    },
+    {
+      "term": "站起来",
+      "aliases": [
+        "起身",
+        "扶我起来"
+      ],
+      "slug": "stand_up_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:stand_,_to.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "站起来",
+        "起身",
+        "扶我起来"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "92d1fc0d18291a7dbe9da992f0293f8afaf9a8a0a4d646d504ecea2fb3cda2a7",
+      "animatedSvgSha256": "cf1ade41a9e5bf60a546c1028c9b0e0ac54a29b4947b72dec19394a6e741a1b2",
+      "packagedFile": "curated-pack/dist/assets/stand_up_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/stand_up_motion.anim.svg"
+    },
+    {
+      "term": "上厕所",
+      "aliases": [
+        "去厕所",
+        "我要上厕所"
+      ],
+      "slug": "go_to_toilet_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:need_toilet.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "上厕所",
+        "去厕所",
+        "我要上厕所"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "eb8e1daec33694823977e7513f09292a4499530e9f39c73393e194f607fdbfaf",
+      "animatedSvgSha256": "f81fff3511615c27a3c429e943e7dc881710b88e6a771a854ce642c9846b2171",
+      "packagedFile": "curated-pack/dist/assets/go_to_toilet_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/go_to_toilet_motion.anim.svg"
+    },
+    {
+      "term": "坐轮椅",
+      "aliases": [
+        "轮椅坐垫",
+        "坐上轮椅"
+      ],
+      "slug": "sit_wheelchair_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:cushion_2.svg+wheelchair.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "坐轮椅",
+        "轮椅坐垫",
+        "坐上轮椅"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "1439ba1e260f273b4c72b0007f500e263bee5c48fc248d5bcc4899f2cb4aab4f",
+      "animatedSvgSha256": "501cea76174f20d76c56dc23dde21a0751e31a585666f3eecf7383d4896247c3",
+      "packagedFile": "curated-pack/dist/assets/sit_wheelchair_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/sit_wheelchair_motion.anim.svg"
+    },
+    {
+      "term": "出去散步",
+      "aliases": [
+        "走路",
+        "散步"
+      ],
+      "slug": "go_for_walk_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:walk_,_to.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "出去散步",
+        "走路",
+        "散步"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "9ea429880ac7fd0e1ef1924d8e5b747512bc4defbbe9e242f4fcb262e0d9e9f0",
+      "animatedSvgSha256": "6306e1f7f00fb950ba29177b6430396e6aab68f14d248a4546146280def6a78f",
+      "packagedFile": "curated-pack/dist/assets/go_for_walk_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/go_for_walk_motion.anim.svg"
+    },
+    {
+      "term": "擦脸",
+      "aliases": [
+        "洗脸",
+        "擦干面部"
+      ],
+      "slug": "wipe_face_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:dry_face_,_to.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "擦脸",
+        "洗脸",
+        "擦干面部"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "d05d30cd61bbb1d959c76f0483e3d0f6e6c913b0395c12858d21ce7828ea68a7",
+      "animatedSvgSha256": "d15e7856ab86d11f2ab722dfd8703afc269d706df8dab236ee29a63c865de0c0",
+      "packagedFile": "curated-pack/dist/assets/wipe_face_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/wipe_face_motion.anim.svg"
+    },
+    {
+      "term": "洗澡",
+      "aliases": [
+        "去洗澡",
+        "冲凉"
+      ],
+      "slug": "take_bath_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:bathe_,_to.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "洗澡",
+        "去洗澡",
+        "冲凉"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "124d415b680e17712b33768972d82818c9bb38e364edd278dcb977484d3c9d32",
+      "animatedSvgSha256": "5b466d43830becbb087225b2d228eb331c9d7330e8dd64d3a331da234a404dd8",
+      "packagedFile": "curated-pack/dist/assets/take_bath_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/take_bath_motion.anim.svg"
+    },
+    {
+      "term": "吃饭",
+      "aliases": [
+        "去吃饭",
+        "吃点东西"
+      ],
+      "slug": "eat_meal_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:eat_1_,_to.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "吃饭",
+        "去吃饭",
+        "吃点东西"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "f53e6f66cbf4d96eaed5471bae8bf7abb430c87315c01609ec68fe86c4153b68",
+      "animatedSvgSha256": "1afd1f6d6d23e8de9d683b10a13918ee0169d7a01a2a6548d9aef7b53337bbf6",
+      "packagedFile": "curated-pack/dist/assets/eat_meal_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/eat_meal_motion.anim.svg"
+    },
+    {
+      "term": "测血压",
+      "aliases": [
+        "量血压"
+      ],
+      "slug": "check_blood_pressure",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:blood_pressure.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "测血压",
+        "量血压"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "2b665ff2436b3cf2439777da28ab089df963d072234e6f64e3c17762bd81014a",
+      "animatedSvgSha256": "f3f1f6d8f8659475ccb90ff43a069435a1cca78d9a1c8a9ca0b94acf71c50ed0",
+      "packagedFile": "curated-pack/dist/assets/check_blood_pressure.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/check_blood_pressure.anim.svg"
+    },
+    {
+      "term": "擦窗户",
+      "aliases": [
+        "清理窗户"
+      ],
+      "slug": "clean_window_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:clean_window_,_to.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "擦窗户",
+        "清理窗户"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "3c82479e7fb058bb8fb9730021d7765dc17f9273872773063325d941bc89b49f",
+      "animatedSvgSha256": "cca159eb848aa7594231fe7f295fe31ea7d2508f4c4ead30fc90b200005c03dc",
+      "packagedFile": "curated-pack/dist/assets/clean_window_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/clean_window_motion.anim.svg"
+    },
+    {
+      "term": "关门",
+      "aliases": [
+        "把门关上"
+      ],
+      "slug": "close_door_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:close_door_,_to.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "关门",
+        "把门关上"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "35974aa5d4a4663618ff4d5eb76767b28be4759aca6775bf81f3a66d1f218e6d",
+      "animatedSvgSha256": "17a5ff9cab133ed4b01c67d400f3aa67d9790ee76b8aac6ba4249aece6bd7eee",
+      "packagedFile": "curated-pack/dist/assets/close_door_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/close_door_motion.anim.svg"
+    },
+    {
+      "term": "休息一下",
+      "aliases": [
+        "休息",
+        "歇一会"
+      ],
+      "slug": "take_rest_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:rest_,_to.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "休息一下",
+        "休息",
+        "歇一会"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "784fa2106ea5fe82e6b3f77586ac7212034a08030d43f9eca7d9e35c4ee33493",
+      "animatedSvgSha256": "f0ad30ae0a9ebff008b1a6bd771b125ce936f4de059c9db1b0b02d98628afa77",
+      "packagedFile": "curated-pack/dist/assets/take_rest_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/take_rest_motion.anim.svg"
+    },
+    {
+      "term": "等一下",
+      "aliases": [
+        "等待",
+        "稍等"
+      ],
+      "slug": "wait_moment_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:wait_,_to.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "等一下",
+        "等待",
+        "稍等"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "0ff9c1fda612b7ff5a9a1374f2ec0db98fb9d5a0946a4bed333d8c7aea3ebc04",
+      "animatedSvgSha256": "6c93a3aec5f2a6f5db08733764df4b05442f8727b0406827a35354048039f1b2",
+      "packagedFile": "curated-pack/dist/assets/wait_moment_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/wait_moment_motion.anim.svg"
+    },
+    {
+      "term": "暂停",
+      "aliases": [
+        "先停下",
+        "停下来"
+      ],
+      "slug": "stop_action_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:time_out.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "暂停",
+        "先停下",
+        "停下来"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "0b279bc8158457ef0bf50fcf0709bbd4a5d595f1fbbe183d6ec589548d8cc2c6",
+      "animatedSvgSha256": "19075be19b27866cd5c2ddf443762fc427ae2d511ea48e9541d5cd18b0c789ad",
+      "packagedFile": "curated-pack/dist/assets/stop_action_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/stop_action_motion.anim.svg"
+    },
+    {
+      "term": "折叠拐杖",
+      "aliases": [
+        "收起拐杖"
+      ],
+      "slug": "folding_cane_motion",
+      "tier": "L0a_local_mulberry_motion",
+      "mediaType": "gif",
+      "frameCount": 4,
+      "provenance": "deterministic-mulberry-motion",
+      "source": "mulberry:walking_stick.svg",
+      "license": "CC BY-SA 2.0",
+      "classification": "passed_top1_exact",
+      "reason": "deterministic_mulberry_verb_motion",
+      "guesses": [
+        "折叠拐杖",
+        "收起拐杖"
+      ],
+      "containsReadableText": false,
+      "readyForSelfHost": true,
+      "auditSha256": "e9395e1360c24fb5575adf07c2a9685ee79591526a37bd4b30bb706f29d2fd6c",
+      "animatedSvgSha256": "c880764f29c733f23aee8c0e106c7a6f41127d91d48bd9fe449189f5508565ec",
+      "packagedFile": "curated-pack/dist/assets/folding_cane_motion.gif",
+      "animatedSvgFile": "curated-pack/dist/assets/folding_cane_motion.anim.svg"
     }
   ]
 }

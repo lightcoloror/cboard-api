@@ -19,7 +19,7 @@ describe('Curated pictogram pack (L0a/L0b local self-hosted)', function() {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     const readyAssets = manifest.assets.filter(a => a.readyForSelfHost && a.classification === 'passed_top1_exact');
 
-    expect(readyAssets.length).to.equal(37);
+    expect(readyAssets.length).to.equal(67);
     expect(pack.listSlugs()).to.have.length(readyAssets.length);
 
     const png = await loadCuratedImage('hospital');

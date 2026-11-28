@@ -34,7 +34,7 @@ function detectImageFormat(buf) {
 }
 
 function resolveAttributionMeta(item) {
-  if (item.tier === 'L0a_local_mulberry') {
+  if (item.tier === 'L0a_local_mulberry' || item.tier === 'L0a_local_mulberry_motion') {
     return {
       provider: 'mulberry',
       name: 'Mulberry Symbols',
@@ -123,6 +123,9 @@ function createCuratedPictogramPack(options = {}) {
         repoKey: meta.repoKey,
         fileName,
         contentType: fileName.toLowerCase().endsWith('.gif') ? 'image/gif' : 'image/png',
+        mediaType:
+          item.mediaType || (fileName.toLowerCase().endsWith('.gif') ? 'gif' : 'image'),
+        animatedSvgFile: item.animatedSvgFile ? path.basename(String(item.animatedSvgFile).trim()) : null,
         auditSha256: item.auditSha256 || null,
         containsReadableText: item.containsReadableText,
         guesses: Array.isArray(item.guesses) ? item.guesses.slice() : [],

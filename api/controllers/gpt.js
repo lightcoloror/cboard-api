@@ -355,7 +355,15 @@ async function draftCommunicationPictogramComposition(req, res) {
       res.set('X-Care-Idempotency-Replayed', 'true');
       return res.status(200).json(cached);
     }
-    const provider = getCommunicationAiProvider();
+    const provider = isPinnedCommunicationAiAdmin(req.user)
+      ? getPinnedCommunicationAiProvider()
+      : getCommunicationAiProvider();
+    if (!provider) {
+      return sendCommunicationAiError(res, {
+        status: 503,
+        message: 'Communication AI is not configured'
+      });
+    }
     const refining = req.body?.refine === true;
     const requireUsage = refining || recipePlannerEnabled(process.env);
     const onUsage = event => recordCommunicationAiUsage(req, provider,
