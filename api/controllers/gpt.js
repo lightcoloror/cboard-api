@@ -1,5 +1,9 @@
 const { createCommunicationAi } = require('../helpers/communicationAi');
 const {
+  isPinnedCommunicationAiAdmin,
+  getPinnedCommunicationAiProvider
+} = require('../helpers/adminCommunicationAiProvider');
+const {
   createCompositionRecipePlanner, createCompositionVisionVerifier, getFamilyCompositionRuntime,
   hasActualCompositionUsage, recipePlannerEnabled, resolveFamilyPictogramScope
 } = require('../helpers/familyPictogramComposition');
@@ -125,8 +129,8 @@ async function recordCommunicationAiUsage(req, provider, event) {
   }
 }
 
-function getCommunicationAi(req, resegmentRequestOptions, sentenceRequestOptions) {
-  const provider = getCommunicationAiProvider();
+function getCommunicationAi(req, resegmentRequestOptions, sentenceRequestOptions,
+  provider = getCommunicationAiProvider()) {
   return provider
     ? createCommunicationAi({
         client: provider.client,
@@ -140,6 +144,13 @@ function getCommunicationAi(req, resegmentRequestOptions, sentenceRequestOptions
         onUsage: event => recordCommunicationAiUsage(req, provider, event)
       })
     : null;
+}
+
+function getLaunchCommunicationAi(req, sentenceRequestOptions) {
+  const provider = isPinnedCommunicationAiAdmin(req.user)
+    ? getPinnedCommunicationAiProvider()
+    : getCommunicationAiProvider();
+  return getCommunicationAi(req, undefined, sentenceRequestOptions, provider);
 }
 
 function getCommunicationPictogramGenerationProvider() {
@@ -293,7 +304,7 @@ async function generateCommunicationSentences(req, res) {
     const options = resolveSentenceRequestOptions(
       process.env.AI_SENTENCE_REQUEST_OPTIONS, process.env.AI_RESEGMENT_REQUEST_OPTIONS
     );
-    const communicationAi = getCommunicationAi(req, undefined, options);
+    const communicationAi = getLaunchCommunicationAi(req, options);
     if (!communicationAi) {
       return sendCommunicationAiError(res, {
         status: 503,
@@ -509,7 +520,7 @@ async function reviewCommunicationPictograms(req, res) {
   if (process.env.COMMUNICATION_PICTOGRAM_REVIEW_ENABLED !== 'true') {
     return sendCommunicationAiError(res, { status: 503, code: 'PICTOGRAM_REVIEW_DISABLED', message: 'Communication pictogram review is disabled' });
   }
-  const communicationAi = getCommunicationAi(req);
+  const communicationAi = getLaunchCommunicationAi(req);
   if (!communicationAi) {
     return sendCommunicationAiError(res, { status: 503, message: 'Communication AI is not configured' });
   }

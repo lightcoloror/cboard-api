@@ -1,6 +1,7 @@
 'use strict';
 
 require('dotenv-defaults').config();
+require('./api/helpers/adminCommunicationAiProvider').assertIndependentAdminCommunicationAiKey();
 
 const appInsights = require('applicationinsights');
 
