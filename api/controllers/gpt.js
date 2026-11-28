@@ -146,11 +146,12 @@ function getCommunicationAi(req, resegmentRequestOptions, sentenceRequestOptions
     : null;
 }
 
-function getLaunchCommunicationAi(req, sentenceRequestOptions) {
+function getLaunchCommunicationAi(req, sentenceRequestOptions, resegmentRequestOptions) {
   const provider = isPinnedCommunicationAiAdmin(req.user)
     ? getPinnedCommunicationAiProvider()
     : getCommunicationAiProvider();
-  return getCommunicationAi(req, undefined, sentenceRequestOptions, provider);
+  if (!provider) return null;
+  return getCommunicationAi(req, resegmentRequestOptions, sentenceRequestOptions, provider);
 }
 
 function getCommunicationPictogramGenerationProvider() {
@@ -442,7 +443,7 @@ async function resegmentCommunicationText(req, res) {
   }
   try {
     const options = resolveResegmentRequestOptions(process.env.AI_RESEGMENT_REQUEST_OPTIONS);
-    const communicationAi = getCommunicationAi(req, options);
+    const communicationAi = getLaunchCommunicationAi(req, undefined, options);
     if (!communicationAi) {
       return sendCommunicationAiError(res, {
         status: 503,
