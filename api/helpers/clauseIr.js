@@ -39,10 +39,42 @@ const NEGATION_RE = /(不要再|不想|不要|不能|别|没|勿|暂停|停止|�
 const BENIGN_NEG_RE = /^(?:没关系|没事|没问题)$/u;
 const SEQ_MARKER_RE = /(?:先.{1,12}(?:再|然后|后)|饭前.{0,8}饭后|饭后.{1,6}再|然后|之后)/u;
 const PUNCT_STRIP_RE = /^[，。；、,.;！!？?\s]+|[，。；、,.;！!？?\s]+$/gu;
-const LEADING_CONJ_RE = /^(?:然后|之后|接着|最后|并且|而且|再)/u;
+const LEADING_CONJ_RE = /^(?:但是|不过|可是|而是|但|然后|之后|接着|最后|并且|而且|再)/u;
+const CONTRAST_MARKERS = Object.freeze(['但是', '不过', '可是', '而是', '但']);
 
 function cleanText(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
+}
+
+function findContrastSplitIndex(chunk) {
+  let best = null;
+  for (const marker of CONTRAST_MARKERS) {
+    let searchFrom = 2;
+    while (searchFrom <= chunk.length - marker.length - 1) {
+      const idx = chunk.indexOf(marker, searchFrom);
+      if (idx === -1) break;
+      const tailLen = chunk.length - (idx + marker.length);
+      const isBuDan = marker === '但' && chunk[idx - 1] === '不';
+      const minTail = marker.length >= 2 ? 1 : 2;
+      if (!isBuDan && idx >= 2 && tailLen >= minTail) {
+        if (!best || idx < best.idx || (idx === best.idx && marker.length > best.marker.length)) {
+          best = { idx, marker };
+        }
+        break;
+      }
+      searchFrom = idx + 1;
+    }
+  }
+  return best ? best.idx : -1;
+}
+
+function splitChunkOnContrast(base, trimmed) {
+  const idx = findContrastSplitIndex(trimmed);
+  if (idx <= 0) return [[base, trimmed]];
+  return [
+    [base, trimmed.slice(0, idx)],
+    ...splitChunkOnContrast(base + idx, trimmed.slice(idx))
+  ];
 }
 
 function splitClauseSpans(sourceText) {
@@ -66,26 +98,28 @@ function splitClauseSpans(sourceText) {
     const trimmed = chunk.replace(PUNCT_STRIP_RE, '');
     if (!trimmed) continue;
     const leadOffset = chunk.indexOf(trimmed);
-    const base = s + leadOffset;
+    const chunkBase = s + leadOffset;
 
-    // Split explicit sequential conjunction inside a single punctuation chunk: 先A再B / A然后B
-    const seqMatch = trimmed.match(/^(先.{1,14}?)(再|然后|之后)(.{1,16})$/u);
-    if (seqMatch) {
-      const len1 = seqMatch[1].length;
-      const connLen = seqMatch[2].length;
-      finalSpans.push([base, base + len1]);
-      finalSpans.push([base + len1, base + len1 + connLen + seqMatch[3].length]);
-      continue;
-    }
-    const seqThen = trimmed.match(/^(.{1,16}?)(然后|之后)(.{1,16})$/u);
-    if (seqThen) {
-      const len1 = seqThen[1].length;
-      finalSpans.push([base, base + len1]);
-      finalSpans.push([base + len1, base + trimmed.length]);
-      continue;
-    }
+    for (const [base, subTrimmed] of splitChunkOnContrast(chunkBase, trimmed)) {
+      // Split explicit sequential conjunction inside a single punctuation chunk: 先A再B / A然后B
+      const seqMatch = subTrimmed.match(/^(先.{1,14}?)(再|然后|之后)(.{1,16})$/u);
+      if (seqMatch) {
+        const len1 = seqMatch[1].length;
+        const connLen = seqMatch[2].length;
+        finalSpans.push([base, base + len1]);
+        finalSpans.push([base + len1, base + len1 + connLen + seqMatch[3].length]);
+        continue;
+      }
+      const seqThen = subTrimmed.match(/^(.{1,16}?)(然后|之后)(.{1,16})$/u);
+      if (seqThen) {
+        const len1 = seqThen[1].length;
+        finalSpans.push([base, base + len1]);
+        finalSpans.push([base + len1, base + subTrimmed.length]);
+        continue;
+      }
 
-    finalSpans.push([base, base + trimmed.length]);
+      finalSpans.push([base, base + subTrimmed.length]);
+    }
   }
 
   return finalSpans;
@@ -246,10 +280,22 @@ function parseLocalClauseIr(sourceText, items = [], options = {}) {
     let objectLemma = transferredObject || null;
     let inheritedFrom = null;
 
-    // Resolve ellipsis in sequential clauses like 「现在别吃药，饭后再吃」
-    if (!actionLemma || (actionLemma.length === 1 && clauses.length > 0)) {
+    if (temporal && actionLemma && actionLemma.startsWith(temporal.text)) {
+      const stripped = actionLemma.slice(temporal.text.length).replace(/^[的再就]/, '');
+      if (stripped) actionLemma = stripped;
+    }
+    const bareEllipsis = actionLemma
+      ? actionLemma.replace(/^(?:可以|能|能够|要|应该|就|再)/u, '')
+      : '';
+    // Resolve ellipsis in sequential/contrastive clauses like 「现在别吃药，饭后再吃」「现在别吃药但饭后可以吃」
+    if ((!actionLemma || bareEllipsis.length === 1) && clauses.length > 0) {
       const prev = clauses[clauses.length - 1];
-      if (prev && prev.action && prev.action.lemma && (!actionLemma || prev.action.lemma.startsWith(actionLemma))) {
+      if (
+        prev &&
+        prev.action &&
+        prev.action.lemma &&
+        (!bareEllipsis || prev.action.lemma.startsWith(bareEllipsis))
+      ) {
         actionLemma = prev.action.lemma;
         inheritedFrom = `${prev.id}.action`;
         if (!objectLemma && prev.object) {
@@ -264,20 +310,6 @@ function parseLocalClauseIr(sourceText, items = [], options = {}) {
           objectLemma = objCandidate;
           break;
         }
-      }
-    }
-
-    // If temporal is a critical modifier like 饭后, avoid stripping it into actionLemma confusion
-    if (temporal && actionLemma && actionLemma.startsWith(temporal.text)) {
-      const stripped = actionLemma.slice(temporal.text.length).replace(/^[的再就]/, '');
-      if (stripped) actionLemma = stripped;
-    }
-    if (actionLemma.length === 1 && clauses.length > 0) {
-      const prev = clauses[clauses.length - 1];
-      if (prev && prev.action && prev.action.lemma && prev.action.lemma.startsWith(actionLemma)) {
-        actionLemma = prev.action.lemma;
-        inheritedFrom = `${prev.id}.action`;
-        if (!objectLemma && prev.object) objectLemma = prev.object.lemma;
       }
     }
 
@@ -341,9 +373,16 @@ function validateClauseIr(sourceText, ir, options = {}) {
     }
   }
 
-  // 2. Sequential order conservation
+  // 2. Sequential order & contrast-negation conservation
   if (SEQ_MARKER_RE.test(text) && ir.clauses.length < 2) {
     errors.push('SEQUENCE_COLLAPSED');
+  }
+  if (
+    findContrastSplitIndex(text) !== -1 &&
+    Array.from(text.matchAll(NEGATION_RE)).length > 0 &&
+    ir.clauses.length < 2
+  ) {
+    errors.push('CONTRAST_NEGATION_COLLAPSED');
   }
 
   // 3. Clinical critical modifier conservation (e.g. 空腹, 冷水, 饭后)

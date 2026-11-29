@@ -79,4 +79,35 @@ describe('Clause IR invariant conservation (hard counterexamples)', function() {
     expect(validateClauseIr('我把水递给小林', giveToLin, { matchedLocalPeople: people }).ok).to.equal(true);
     expect(getClauseVisualFingerprint(giveToLin)).to.not.equal(getClauseVisualFingerprint(linToMe));
   });
+
+  ['现在别吃药但饭后可以吃', '现在别吃药但是饭后可以吃'].forEach(src => {
+    it(`splits contrast negation without punctuation in 「${src}」`, function() {
+      const ir = parseLocalClauseIr(src);
+      expect(ir.clauses).to.have.length(2);
+      expect(ir.clauses[0].text).to.equal('现在别吃药');
+      expect(ir.clauses[0].polarity).to.equal('negated');
+      expect(ir.clauses[0].temporal.text).to.equal('现在');
+      expect(ir.clauses[0].action.lemma).to.equal('吃药');
+
+      expect(ir.clauses[1].polarity).to.equal('affirmed');
+      expect(ir.clauses[1].temporal.text).to.equal('饭后');
+      expect(ir.clauses[1].modifiers).to.include('饭后');
+      expect(ir.clauses[1].action.lemma).to.equal('吃药');
+      expect(ir.clauses[1].action.inheritedFrom).to.equal('c1.action');
+
+      expect(validateClauseIr(src, ir)).to.deep.equal({ ok: true, errors: [] });
+    });
+  });
+
+  it('splits 「不要热水但要冷水」 into negated/affirmed clauses without inheriting 热水', function() {
+    const src = '不要热水但要冷水';
+    const ir = parseLocalClauseIr(src);
+    expect(ir.clauses).to.have.length(2);
+    expect(ir.clauses[0].polarity).to.equal('negated');
+    expect(ir.clauses[0].modifiers).to.include('热水');
+    expect(ir.clauses[1].polarity).to.equal('affirmed');
+    expect(ir.clauses[1].modifiers).to.include('冷水');
+    expect(ir.clauses[1].modifiers).to.not.include('热水');
+    expect(validateClauseIr(src, ir)).to.deep.equal({ ok: true, errors: [] });
+  });
 });
