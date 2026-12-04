@@ -1,8 +1,10 @@
 const { createCommunicationAi } = require('../helpers/communicationAi');
 const {
   isPinnedCommunicationAiAdmin,
-  getPinnedCommunicationAiProvider
+  getPinnedCommunicationAiProvider,
+  readAdminKey
 } = require('../helpers/adminCommunicationAiProvider');
+const { createCommunicationOmniAudioProvider } = require('../helpers/communicationOmniAudioProvider');
 const {
   createCompositionRecipePlanner, createCompositionVisionVerifier, getFamilyCompositionRuntime,
   hasActualCompositionUsage, recipePlannerEnabled, resolveFamilyPictogramScope
@@ -154,6 +156,15 @@ function getLaunchCommunicationAi(req, sentenceRequestOptions, resegmentRequestO
   return getCommunicationAi(req, resegmentRequestOptions, sentenceRequestOptions, provider);
 }
 
+function getOmniAudioProviderForUser(user) {
+  if (!isPinnedCommunicationAiAdmin(user)) return null;
+  const key = readAdminKey(process.env.COMMUNICATION_ADMIN_OMNI_AUDIO_KEY_FILE?.trim());
+  if (!key) return null;
+  return createCommunicationOmniAudioProvider({
+    env: { COMMUNICATION_OMNI_AUDIO_API_KEY: key }
+  });
+}
+
 function getCommunicationPictogramGenerationProvider() {
   const signature = JSON.stringify(
     PICTOGRAM_GENERATION_ENV_KEYS.map(key => process.env[key])
@@ -208,6 +219,7 @@ module.exports = {
   normalizeCommunicationDialectText,
   removeCommunicationImageBackground,
   recognizeCommunicationDialectAudio,
+  understandCommunicationOmniAudio,
   recognizeCommunicationImageText,
   resegmentCommunicationText,
   reviewCommunicationPictograms,
@@ -236,6 +248,7 @@ function getCommunicationAiHealth(req, res) {
       ? pictogramGenerationProvider.model
       : '',
     dialectAsrConfigured: Boolean(dialectAsrProvider),
+    omniAudioConfigured: Boolean(getOmniAudioProviderForUser(req.user)),
     dialectAsrProvider: dialectAsrProvider
       ? dialectAsrProvider.provider
       : 'none',
@@ -479,6 +492,25 @@ async function normalizeCommunicationDialectText(req, res) {
     return res
       .status(200)
       .json(await communicationAi.normalizeDialectText(req.body));
+  } catch (error) {
+    return sendCommunicationAiError(res, error);
+  }
+}
+
+async function understandCommunicationOmniAudio(req, res) {
+  setCommunicationPrivateResponseHeaders(res);
+  if (!isPinnedCommunicationAiAdmin(req.user)) {
+    return res.status(403).json({ code: 'USER_ACCESS_FORBIDDEN' });
+  }
+  const provider = getOmniAudioProviderForUser(req.user);
+  if (!provider) {
+    return res.status(503).json({ code: 'OMNI_AUDIO_UNAVAILABLE' });
+  }
+  try {
+    const result = await provider.understand(req.files?.audio?.[0], {
+      pictogramVocabulary: req.body?.pictogramVocabulary
+    });
+    return res.status(200).json(result);
   } catch (error) {
     return sendCommunicationAiError(res, error);
   }

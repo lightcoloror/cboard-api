@@ -62,5 +62,6 @@ function getPinnedCommunicationAiProvider() {
 module.exports = {
   assertIndependentAdminCommunicationAiKey,
   isPinnedCommunicationAiAdmin,
-  getPinnedCommunicationAiProvider
+  getPinnedCommunicationAiProvider,
+  readAdminKey
 };

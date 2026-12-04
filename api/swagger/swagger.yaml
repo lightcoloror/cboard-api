@@ -3007,6 +3007,39 @@ paths:
           description: Error
           schema:
             $ref: "#/definitions/ErrorResponse"
+  /gpt/communication/omni-audio:
+    x-swagger-router-controller: gpt
+    post:
+      operationId: understandCommunicationOmniAudio
+      description: Extracts ordered communication concepts from one approved recording.
+      security:
+        - Bearer: []
+      x-security-scopes:
+        - admin
+      consumes:
+        - multipart/form-data
+      parameters:
+        - $ref: "#/parameters/CommunicationDialectAsrAudio"
+        - name: pictogramVocabulary
+          in: formData
+          type: string
+          description: JSON array of public pictogram labels.
+      responses:
+        "200":
+          description: Transcript and ordered concepts for local pictogram matching.
+          schema:
+            type: object
+            properties:
+              transcript:
+                type: string
+              concepts:
+                type: array
+                items:
+                  type: string
+        default:
+          description: Error
+          schema:
+            $ref: "#/definitions/ErrorResponse"
   /gpt/communication/dialect-asr:
     x-swagger-router-controller: gpt
     post:
@@ -5955,6 +5988,8 @@ definitions:
       imageAiModel:
         type: string
       dialectAsrConfigured:
+        type: boolean
+      omniAudioConfigured:
         type: boolean
       dialectAsrProvider:
         type: string
