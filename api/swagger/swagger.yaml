@@ -3011,7 +3011,7 @@ paths:
     x-swagger-router-controller: gpt
     post:
       operationId: understandCommunicationOmniAudio
-      description: Extracts ordered communication concepts from one approved recording.
+      description: Understands one approved recording for pictograms or faithfully transcribes spoken prices and numbers.
       security:
         - Bearer: []
       x-security-scopes:
@@ -3024,6 +3024,10 @@ paths:
           in: formData
           type: string
           description: JSON array of public pictogram labels.
+        - name: purpose
+          in: formData
+          type: string
+          enum: [communication, price]
       responses:
         "200":
           description: Transcript and ordered concepts for local pictogram matching.
@@ -3032,6 +3036,9 @@ paths:
             properties:
               transcript:
                 type: string
+              purpose:
+                type: string
+                enum: [price]
               concepts:
                 type: array
                 items:

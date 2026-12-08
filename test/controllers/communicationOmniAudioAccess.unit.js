@@ -62,28 +62,42 @@ describe('Omni audio access', function() {
     assert.equal(res.code, 503);
   });
 
-  it('uses the dedicated file for native audio and returns ordered concepts', async function() {
-    temp = fs.mkdtempSync(path.join(os.tmpdir(), 'tuyujia-omni-test-'));
-    const keyFile = path.join(temp, 'key');
-    fs.writeFileSync(keyFile, 'synthetic-admin-only-key', { mode: 0o600 });
-    process.env.COMMUNICATION_ADMIN_OMNI_AUDIO_KEY_FILE = keyFile;
+  for (const purpose of ['communication', 'price']) {
+    it(`uses the dedicated audio credential for ${purpose}`, async function() {
+      temp = fs.mkdtempSync(path.join(os.tmpdir(), 'tuyujia-omni-test-'));
+      const keyFile = path.join(temp, 'key');
+      fs.writeFileSync(keyFile, 'synthetic-admin-only-key', { mode: 0o600 });
+      process.env.COMMUNICATION_ADMIN_OMNI_AUDIO_KEY_FILE = keyFile;
 
-    const endpoint = new URL(DEFAULT_OMNI_AUDIO_BASE_URL);
-    const providerResult = JSON.stringify({ transcript: '不要喝水', concepts: ['不要', '喝水'] });
-    const stream = `data: ${JSON.stringify({ choices: [{ delta: { content: providerResult } }] })}\n\ndata: [DONE]\n\n`;
-    const upstream = nock(endpoint.origin, { reqheaders: { authorization: 'Bearer synthetic-admin-only-key' } })
-      .post(endpoint.pathname.replace(/\/$/u, '') + '/chat/completions', body =>
-        body.messages[1].content[0].type === 'input_audio' && body.enable_thinking === false)
-      .reply(200, stream, { 'Content-Type': 'text/event-stream' });
+      const endpoint = new URL(DEFAULT_OMNI_AUDIO_BASE_URL);
+      const price = purpose === 'price';
+      const providerResult = JSON.stringify(price
+        ? { transcript: '十蚊三斤，两蚊半一个', need_clarify: false }
+        : { transcript: '不要喝水', concepts: ['不要', '喝水'] });
+      const stream = `data: ${JSON.stringify({ choices: [{ delta: { content: providerResult } }] })}\n\ndata: [DONE]\n\n`;
+      const upstream = nock(endpoint.origin, { reqheaders: { authorization: 'Bearer synthetic-admin-only-key' } })
+        .post(endpoint.pathname.replace(/\/$/u, '') + '/chat/completions', body =>
+          body.messages[1].content[0].type === 'input_audio' &&
+          body.enable_thinking === false &&
+          body.messages[0].content.includes(price ? '严禁换算' : 'AAC'))
+        .reply(200, stream, { 'Content-Type': 'text/event-stream' });
 
-    const buffer = Buffer.alloc(50);
-    buffer.write('RIFF', 0);
-    buffer.write('WAVE', 8);
-    const audio = { buffer, size: buffer.length, mimetype: 'audio/wav', originalname: 'synthetic.wav' };
-    const res = response();
-    await understandCommunicationOmniAudio({ user: owner, files: { audio: [audio] } }, res);
-    assert.ok(upstream.isDone());
-    assert.equal(res.code, 200);
-    assert.deepEqual(res.body.concepts, ['不要', '喝水']);
-  });
+      const buffer = Buffer.alloc(50);
+      buffer.write('RIFF', 0);
+      buffer.write('WAVE', 8);
+      const audio = { buffer, size: buffer.length, mimetype: 'audio/wav', originalname: 'synthetic.wav' };
+      const res = response();
+      await understandCommunicationOmniAudio({ user: owner, files: { audio: [audio] }, body: { purpose } }, res);
+      assert.ok(upstream.isDone());
+      assert.equal(res.code, 200);
+      if (price) {
+        assert.equal(res.body.purpose, 'price');
+        assert.equal(res.body.transcript, '十蚊三斤，两蚊半一个');
+        assert.equal(res.body.needClarify, false);
+        assert.equal(res.body.concepts, undefined);
+      } else {
+        assert.deepEqual(res.body.concepts, ['不要', '喝水']);
+      }
+    });
+  }
 });

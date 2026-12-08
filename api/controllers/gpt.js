@@ -508,7 +508,8 @@ async function understandCommunicationOmniAudio(req, res) {
   }
   try {
     const result = await provider.understand(req.files?.audio?.[0], {
-      pictogramVocabulary: req.body?.pictogramVocabulary
+      pictogramVocabulary: req.body?.pictogramVocabulary,
+      purpose: req.body?.purpose
     });
     return res.status(200).json(result);
   } catch (error) {
