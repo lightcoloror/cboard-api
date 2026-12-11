@@ -4,9 +4,62 @@ const fs = require('fs');
 const path = require('path');
 const { createPictogramSearch } = require('../../api/helpers/pictogramSearch');
 const {getEnglishFallback} = require('../../api/helpers/pictogramLexicon');
-const { buildArasaacSemanticFields } = require('../../api/helpers/pictogramSemantics');
+const {
+  assessPictogramCandidateList,
+  buildArasaacSemanticFields,
+  getPictogramConcept,
+  getLocalPictogramCandidates
+} = require('../../api/helpers/pictogramSemantics');
 
 describe('Pictogram semantic provenance', function() {
+  [
+    ['眼镜', 'glasses', 'glasses'],
+    ['眼镜盒', 'glasses-case', 'glasses case'],
+    ['冷水', 'cold-water', 'cold water'],
+    ['凉水', 'cold-water', 'cold water'],
+    ['冰水', 'cold-water', 'cold water']
+  ].forEach(([token, conceptId, query]) => {
+    it(`resolves ${token} to ${conceptId} and uses its English fallback`, function() {
+      expect(getPictogramConcept(token).id).to.equal('aac:' + conceptId);
+      expect(getEnglishFallback(token)).to.equal(query);
+    });
+  });
+
+  it('reports a glasses-only image as a conflicting meaning for glasses case', function() {
+    const token = '眼镜盒';
+    const picture = (id, keyword) => ({
+      id: `picture-${id}`,
+      image: `https://example.com/${id}.png`,
+      source: { provider: 'arasaac', originalId: String(id) },
+      ...buildArasaacSemanticFields(token, 'glasses case', 'en', id, {
+        keywords: [{ keyword }]
+      })
+    });
+    const glasses = picture(999998, 'glasses');
+    const glassesCase = picture(999999, 'glasses case');
+
+    const result = assessPictogramCandidateList(token, [glasses, glassesCase], { limit: 1 });
+    expect(result.accepted.map(candidate => candidate.id)).to.deep.equal([glassesCase.id]);
+    expect(result.excluded).to.deep.equal([{
+      id: glasses.id,
+      image: glasses.image,
+      label: glasses.label,
+      reason: 'conflicting-meaning',
+      stage: 'semantic-assessment'
+    }]);
+  });
+
+  it('uses Web attribution to resolve a local candidate from a packaged URL', function() {
+    const item = {
+      tile: { image: 'https://example.com/packaged.png' },
+      pictogramProvider: 'arasaac',
+      pictogramOriginalId: '38057'
+    };
+
+    expect(getLocalPictogramCandidates('吃饭', [item]).map(row => row.sourceId))
+      .to.deep.equal(['arasaac:38057']);
+  });
+
   it('reuses the untimed dining scene, rejects timed dinners and caches the result', async function() {
     let calls=0;
     const search=createPictogramSearch({opensymbolsSecret:'',globalSymbolsApiKey:'',http:{get:async url=>{
@@ -131,7 +184,13 @@ describe('Pictogram semantic provenance', function() {
     expect(requests).to.have.length(4);
   });
   it('uses the same reviewed concept index as the shared client core', function() {
-    const core=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../cboard/src/common/communicationSupport/picinterpreterReviewedArasaac.json'),'utf8'));
+    const relativePath = 'src/common/communicationSupport/picinterpreterReviewedArasaac.json';
+    const roots = process.env.CBOARD_WEB_ROOT
+      ? [path.resolve(process.env.CBOARD_WEB_ROOT)]
+      : ['../../../web', '../../../cboard'].map(root => path.resolve(__dirname, root));
+    const source = roots.map(root => path.join(root, relativePath)).find(file => fs.existsSync(file));
+    expect(source, 'reviewed index source').to.be.a('string');
+    const core = JSON.parse(fs.readFileSync(source, 'utf8'));
     expect(require('../../api/data/picinterpreterReviewedArasaac.json')).to.deep.equal(core);
   });
   it('retrieves a whole oral-medication action without accepting medicine objects or auto-adopting it', async function() {

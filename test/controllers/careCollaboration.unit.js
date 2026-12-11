@@ -4,7 +4,15 @@ const crypto = require('crypto');
 const { createCareService } = require('../../api/helpers/careService');
 const { createCareCrypto } = require('../../api/helpers/careCrypto');
 const { createCareMediaQuota, resolveCareMediaQuotaConfig } = require('../../api/helpers/careMediaQuota');
-const { createCareSync } = require('../../../cboard/src/common/communicationSupport/careSync');
+const { existsSync } = require('fs');
+const { resolve } = require('path');
+const careSyncPath = 'src/common/communicationSupport/careSync.js';
+const webRoots = process.env.CBOARD_WEB_ROOT
+  ? [process.env.CBOARD_WEB_ROOT]
+  : ['../../../web', '../../../cboard'].map(root => resolve(__dirname, root));
+const careSyncSource = webRoots.map(root => resolve(root, careSyncPath)).find(existsSync);
+if (!careSyncSource) throw new Error('Web careSync source not found');
+const { createCareSync } = require(careSyncSource);
 const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 const newId = () => crypto.randomBytes(16).toString('hex');
 function fixture({ atomicProfile = null } = {}) {
