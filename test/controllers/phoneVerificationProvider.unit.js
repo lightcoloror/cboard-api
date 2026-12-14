@@ -95,14 +95,14 @@ describe('Phone verification provider', function() {
     });
 
     const result = await provider.sendCode({
-      phone: '13800138000',
+      phone: '10000138000',
       code: '123456',
       expiresInMinutes: 5,
       challengeId: 'a'.repeat(64)
     });
 
     expect(request).to.deep.equal({
-      PhoneNumberSet: ['+8613800138000'],
+      PhoneNumberSet: ['+8610000138000'],
       SmsSdkAppId: '1400123456',
       SignName: '图语家',
       TemplateId: '123456',
@@ -128,7 +128,7 @@ describe('Phone verification provider', function() {
     let caught;
     try {
       await provider.sendCode({
-        phone: '13800138000',
+        phone: '10000138000',
         code: '123456',
         expiresInMinutes: 5,
         challengeId: 'a'.repeat(64)

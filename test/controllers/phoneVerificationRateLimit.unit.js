@@ -52,13 +52,13 @@ describe('Phone verification rate limits', function() {
         phoneDaily: limiter,
         ipHourly: limiter
       },
-      phone: '13800138000',
+      phone: '10000138000',
       ip: '203.0.113.8'
     });
 
     expect(keys).to.have.length(3);
     keys.forEach(key => expect(key).to.match(/^[a-f0-9]{64}$/));
-    expect(keys.join(' ')).not.to.contain('13800138000');
+    expect(keys.join(' ')).not.to.contain('10000138000');
     expect(keys.join(' ')).not.to.contain('203.0.113.8');
   });
 
@@ -76,7 +76,7 @@ describe('Phone verification rate limits', function() {
             }
           }
         },
-        phone: '13800138000',
+        phone: '10000138000',
         ip: '203.0.113.8'
       });
     } catch (error) {

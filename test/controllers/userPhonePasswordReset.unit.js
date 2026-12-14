@@ -41,7 +41,7 @@ describe('user phone password reset controller', function() {
     user = {
       _id: 'user-id',
       email: 'care@example.test',
-      phone: '13800138000',
+      phone: '10000138000',
       role: 'user'
     };
 
@@ -50,7 +50,7 @@ describe('user phone password reset controller', function() {
         return {
           async exec() {
             if (lookupError) throw lookupError;
-            return query.phone === '13800138000' ? user : null;
+            return query.phone === '10000138000' ? user : null;
           }
         };
       },
@@ -157,7 +157,7 @@ describe('user phone password reset controller', function() {
   function request(overrides = {}) {
     return {
       body: {
-        phone: '13800138000',
+        phone: '10000138000',
         phoneVerificationToken: 'a'.repeat(64),
         password: 'new-password',
         ...overrides
@@ -170,7 +170,7 @@ describe('user phone password reset controller', function() {
     await controller.resetPasswordWithPhone(request(), res);
 
     expect(consumed).to.deep.equal({
-      phone: '13800138000',
+      phone: '10000138000',
       token: 'a'.repeat(64)
     });
     expect(res.statusCode).to.equal(200);
@@ -180,7 +180,7 @@ describe('user phone password reset controller', function() {
     });
     expect(userUpdate.filter).to.deep.equal({
       _id: 'user-id',
-      phone: '13800138000',
+      phone: '10000138000',
       role: { $ne: 'admin' }
     });
     expect(userUpdate.update.$inc).to.deep.equal({ authVersion: 1 });
@@ -207,7 +207,7 @@ describe('user phone password reset controller', function() {
     expect(userUpdateOptions.session).to.equal(lifecycleSession);
     expect(userUpdate.filter).to.deep.equal({
       _id: 'user-id',
-      phone: '13800138000',
+      phone: '10000138000',
       role: { $ne: 'admin' }
     });
   });
@@ -225,7 +225,7 @@ describe('user phone password reset controller', function() {
       error: { code: 'PASSWORD_RESET_FAILED' }
     });
     expect(consumed).to.deep.equal({
-      phone: '13800138000',
+      phone: '10000138000',
       token: 'a'.repeat(64)
     });
     expect(invalidatedEmailReset).to.equal(null);
@@ -245,7 +245,7 @@ describe('user phone password reset controller', function() {
       error: { code: 'PASSWORD_RESET_FAILED' }
     });
     expect(consumed).to.deep.equal({
-      phone: '13800138000',
+      phone: '10000138000',
       token: 'a'.repeat(64)
     });
   });
@@ -270,7 +270,7 @@ describe('user phone password reset controller', function() {
     verificationError = null;
     const unknown = response();
     await controller.resetPasswordWithPhone(
-      request({ phone: '13900139000' }),
+      request({ phone: '10200139000' }),
       unknown
     );
 

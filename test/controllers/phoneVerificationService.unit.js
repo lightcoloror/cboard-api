@@ -111,19 +111,19 @@ describe('Phone verification service', function() {
     const harness = createHarness();
 
     const value = await harness.service.requestChallenge({
-      phone: '138 0013 8000',
+      phone: '100 0013 8000',
       ip: '203.0.113.8'
     });
     const record = harness.getRecord();
 
     expect(value).to.deep.include({
       challengeId: 'aa'.repeat(32),
-      phoneMasked: '138****8000',
+      phoneMasked: '100****8000',
       expiresInSeconds: 300,
       resendAfterSeconds: 60
     });
     expect(harness.sent[0]).to.deep.include({
-      phone: '13800138000',
+      phone: '10000138000',
       code: '123456',
       challengeId: 'aa'.repeat(32)
     });
@@ -137,7 +137,7 @@ describe('Phone verification service', function() {
   it('bounds wrong attempts and issues one short-lived token', async function() {
     const harness = createHarness();
     const challenge = await harness.service.requestChallenge({
-      phone: '13800138000',
+      phone: '10000138000',
       ip: '203.0.113.8'
     });
 
@@ -145,7 +145,7 @@ describe('Phone verification service', function() {
     try {
       await harness.service.confirmChallenge({
         challengeId: challenge.challengeId,
-        phone: '13800138000',
+        phone: '10000138000',
         code: '000000'
       });
     } catch (error) {
@@ -156,7 +156,7 @@ describe('Phone verification service', function() {
 
     const confirmed = await harness.service.confirmChallenge({
       challengeId: challenge.challengeId,
-      phone: '13800138000',
+      phone: '10000138000',
       code: '123456'
     });
     expect(confirmed).to.deep.equal({
@@ -169,18 +169,18 @@ describe('Phone verification service', function() {
   it('consumes a verified token once and binds it to the phone', async function() {
     const harness = createHarness();
     const challenge = await harness.service.requestChallenge({
-      phone: '13800138000',
+      phone: '10000138000',
       ip: '203.0.113.8'
     });
     const confirmed = await harness.service.confirmChallenge({
       challengeId: challenge.challengeId,
-      phone: '13800138000',
+      phone: '10000138000',
       code: '123456'
     });
 
     expect(
       await harness.service.consumeRegistrationVerification({
-        phone: '13800138000',
+        phone: '10000138000',
         token: confirmed.verificationToken
       })
     ).to.deep.equal({ required: true, verified: true });
@@ -188,7 +188,7 @@ describe('Phone verification service', function() {
     let reused;
     try {
       await harness.service.consumeRegistrationVerification({
-        phone: '13800138000',
+        phone: '10000138000',
         token: confirmed.verificationToken
       });
     } catch (error) {
@@ -201,13 +201,13 @@ describe('Phone verification service', function() {
   it('binds a verification token to registration, login or password-reset purpose', async function() {
     const harness = createHarness();
     const challenge = await harness.service.requestChallenge({
-      phone: '13800138000',
+      phone: '10000138000',
       purpose: 'login',
       ip: '203.0.113.8'
     });
     const confirmed = await harness.service.confirmChallenge({
       challengeId: challenge.challengeId,
-      phone: '13800138000',
+      phone: '10000138000',
       purpose: 'login',
       code: '123456'
     });
@@ -215,7 +215,7 @@ describe('Phone verification service', function() {
     let registrationError;
     try {
       await harness.service.consumeRegistrationVerification({
-        phone: '13800138000',
+        phone: '10000138000',
         token: confirmed.verificationToken
       });
     } catch (error) {
@@ -224,26 +224,26 @@ describe('Phone verification service', function() {
     expect(registrationError.code).to.equal('PHONE_VERIFICATION_REQUIRED');
     expect(
       await harness.service.consumeLoginVerification({
-        phone: '13800138000',
+        phone: '10000138000',
         token: confirmed.verificationToken
       })
     ).to.deep.equal({ verified: true });
 
     const resetHarness = createHarness();
     const resetChallenge = await resetHarness.service.requestChallenge({
-      phone: '13800138000',
+      phone: '10000138000',
       purpose: 'password-reset',
       ip: '203.0.113.8'
     });
     const resetConfirmation = await resetHarness.service.confirmChallenge({
       challengeId: resetChallenge.challengeId,
-      phone: '13800138000',
+      phone: '10000138000',
       purpose: 'password-reset',
       code: '123456'
     });
     expect(
       await resetHarness.service.consumePasswordResetVerification({
-        phone: '13800138000',
+        phone: '10000138000',
         token: resetConfirmation.verificationToken
       })
     ).to.deep.equal({ verified: true });
@@ -254,7 +254,7 @@ describe('Phone verification service', function() {
     let caught;
     try {
       await harness.service.consumeRegistrationVerification({
-        phone: '13800138000',
+        phone: '10000138000',
         token: 'b'.repeat(64)
       });
     } catch (error) {
@@ -280,7 +280,7 @@ describe('Phone verification service', function() {
     let caught;
     try {
       await harness.service.consumeRegistrationVerification({
-        phone: '13800138000',
+        phone: '10000138000',
         token: 'b'.repeat(64)
       });
     } catch (error) {

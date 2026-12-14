@@ -40,7 +40,7 @@ module.exports = async function userProfileLifecycleFixture({ mongoose, passed }
     await users.insertMany(ids.map((_id, index) => ({ _id,
       email: `profile-${_id}@example.test`, name: 'Synthetic profile user',
       role: index === 0 ? 'admin' : 'user', authVersion: 0, password: syntheticPassword,
-      ...(index === 3 ? { phone: '13900139000' } : {})
+      ...(index === 3 ? { phone: '10200139000' } : {})
     })));
     for (const _id of ids) {
       await accounts.insertOne({ _id: String(_id), status: 'open', lifecycleRev: 0 });
@@ -96,7 +96,7 @@ module.exports = async function userProfileLifecycleFixture({ mongoose, passed }
     // are synthetic, while sessions, User, Settings and lifecycle use Mongo.
     const login = async () => {
       const res = response();
-      await controller.loginUserWithPhone({ body: { phone: '13900139000', phoneVerificationToken: 'synthetic' },
+      await controller.loginUserWithPhone({ body: { phone: '10200139000', phoneVerificationToken: 'synthetic' },
         session: {}, ip: '203.0.113.9', get() { return 'synthetic-device'; } }, res);
       return res;
     };

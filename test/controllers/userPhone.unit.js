@@ -14,12 +14,12 @@ const {
 
 describe('user phone privacy helpers', function() {
   it('reuses the PicInterpreter normalization, validation and masking rules', function() {
-    expect(normalizeMainlandChinaPhone('138 0013 8000')).to.equal(
-      '13800138000'
+    expect(normalizeMainlandChinaPhone('100 0013 8000')).to.equal(
+      '10000138000'
     );
-    expect(isValidMainlandChinaPhone('138 0013 8000')).to.equal(true);
+    expect(isValidMainlandChinaPhone('100 0013 8000')).to.equal(true);
     expect(isValidMainlandChinaPhone('2800138000')).to.equal(false);
-    expect(maskMainlandChinaPhone('13800138000')).to.equal('138****8000');
+    expect(maskMainlandChinaPhone('10000138000')).to.equal('100****8000');
   });
 
   it('keeps the global CBoard registration path compatible when phone is omitted', function() {
@@ -64,12 +64,12 @@ describe('user phone privacy helpers', function() {
       name: 'Caregiver',
       email: 'care@example.test',
       password: 'secret',
-      phone: '138 0013 8000'
+      phone: '100 0013 8000'
     });
 
-    expect(user.phone).to.equal('13800138000');
+    expect(user.phone).to.equal('10000138000');
     expect(user.authVersion).to.equal(0);
-    expect(user.toJSON()).to.include({ phoneMasked: '138****8000' });
+    expect(user.toJSON()).to.include({ phoneMasked: '100****8000' });
     expect(user.toJSON()).not.to.have.property('phone');
     expect(user.toJSON()).not.to.have.property('authVersion');
     const phoneIndex = User.schema

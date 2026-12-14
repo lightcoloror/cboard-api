@@ -5,7 +5,7 @@ module.exports = {
     return res.status(200).json({
       id: '507f1f77bcf86cd799439011',
       email: 'care@example.test',
-      phoneMasked: '138****8000',
+      phoneMasked: '100****8000',
       authToken: 'test-auth-token'
     });
   },

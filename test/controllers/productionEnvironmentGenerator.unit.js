@@ -35,13 +35,13 @@ describe('Production environment generator', function() {
     const environment = buildProductionEnvironment({
       template,
       domain: 'api.picinterpreter.cn',
-      email: 'admin@picinterpreter.cn',
+      email: 'admin@example.test',
       secretFactory: name => values[name]
     });
     const parsed = parseEnv(environment);
 
     expect(parsed.API_DOMAIN).to.equal('api.picinterpreter.cn');
-    expect(parsed.ACME_EMAIL).to.equal('admin@picinterpreter.cn');
+    expect(parsed.ACME_EMAIL).to.equal('admin@example.test');
     expect(parsed.MONGO_URL).to.include(parsed.MONGO_PASSWORD);
     expect(parsed.API_SESSION_SECRET).not.to.equal(parsed.JWT_SECRET);
     expect(parsed.PHONE_VERIFICATION_REQUIRED).to.equal('false');
@@ -57,7 +57,7 @@ describe('Production environment generator', function() {
     const environment = buildProductionEnvironment({
       template,
       domain: 'api.picinterpreter.cn',
-      email: 'admin@picinterpreter.cn',
+      email: 'admin@example.test',
       secretFactory: () =>
         `generated-${++counter}-secret-1234567890-abcdefghijklmnop`
     });
@@ -119,12 +119,12 @@ describe('Production environment generator', function() {
     expect(
       parseArguments([
         'api.picinterpreter.cn',
-        'admin@picinterpreter.cn',
+        'admin@example.test',
         'deploy/custom.env'
       ])
     ).to.deep.equal({
       domain: 'api.picinterpreter.cn',
-      email: 'admin@picinterpreter.cn',
+      email: 'admin@example.test',
       outputPath: 'deploy/custom.env'
     });
   });
@@ -146,7 +146,7 @@ describe('Production environment generator', function() {
       buildProductionEnvironment({
         template,
         domain: 'api.picinterpreter.cn',
-        email: 'admin@picinterpreter.cn',
+        email: 'admin@example.test',
         secretFactory: () =>
           'duplicate-secret-1234567890-abcdefghijklmnopqrstuvwxyz'
       })

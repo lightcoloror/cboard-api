@@ -47,7 +47,7 @@ const summary = {
           [
             { 
               $match: {
-                email: "target@email.com"
+                email: "target@example.test"
               }
             },
             { 

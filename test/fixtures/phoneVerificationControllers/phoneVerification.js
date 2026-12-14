@@ -16,7 +16,7 @@ module.exports = {
   requestPhoneVerification(req, res) {
     return res.status(200).json({
       challengeId: 'a'.repeat(64),
-      phoneMasked: '138****8000',
+      phoneMasked: '100****8000',
       expiresInSeconds: 300,
       resendAfterSeconds: 60
     });

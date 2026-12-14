@@ -28,7 +28,7 @@ describe('user phone login controller', function() {
         return {
           id: 'user-id',
           email: this.email,
-          phoneMasked: '138****8000',
+          phoneMasked: '100****8000',
           boards: []
         };
       }
@@ -42,7 +42,7 @@ describe('user phone login controller', function() {
           },
           async exec() {
             if (lookupError) throw lookupError;
-            return query.phone === '13800138000' ? user : null;
+            return query.phone === '10000138000' ? user : null;
           }
         };
         return chain;
@@ -113,7 +113,7 @@ describe('user phone login controller', function() {
     };
   }
 
-  function request(phone = '13800138000', token = 'a'.repeat(64)) {
+  function request(phone = '10000138000', token = 'a'.repeat(64)) {
     return {
       get: () => 'test-device',
       body: { phone, phoneVerificationToken: token },
@@ -129,7 +129,7 @@ describe('user phone login controller', function() {
     await controller.loginUserWithPhone(req, res);
 
     expect(consumed).to.deep.equal({
-      phone: '13800138000',
+      phone: '10000138000',
       token: 'a'.repeat(64)
     });
     expect(req.session.userId).to.equal('user-id');
@@ -137,7 +137,7 @@ describe('user phone login controller', function() {
     expect(res.body).to.include({
       id: 'user-id',
       email: 'care@example.test',
-      phoneMasked: '138****8000',
+      phoneMasked: '100****8000',
       authToken: 'token:user-id:care@example.test'
     });
     expect(res.body).not.to.have.property('phone');
@@ -162,7 +162,7 @@ describe('user phone login controller', function() {
     verificationError = null;
     const unknownResponse = response();
     await controller.loginUserWithPhone(
-      request('13900139000'),
+      request('10200139000'),
       unknownResponse
     );
     expect(unknownResponse.statusCode).to.equal(401);

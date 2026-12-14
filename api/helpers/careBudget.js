@@ -47,7 +47,7 @@ function createCareBudget({ store, encryption, now = Date.now }) {
     const w = week(state);
     return [
       ...(now() >= state.startsAt && now() < state.expiresAt ? [{ id: `week:${w.key}`, remaining: Math.max(0, state.weeklyLimit - (state.weekUsed[w.key] || 0)), expiresAt: Math.min(w.resetAt, state.expiresAt) }] : []),
-      ...state.packs.filter(p => p.startsAt <= now() && now() < p.expiresAt).map(p => ({ id: `pack:${p.id}`, remaining: Math.max(0, p.amount - p.used), expiresAt: p.expiresAt }))
+      ...state.packs.filter(p => p.revokedAt == null && p.startsAt <= now() && now() < p.expiresAt).map(p => ({ id: `pack:${p.id}`, remaining: Math.max(0, p.amount - p.used), expiresAt: p.expiresAt }))
     ].sort((a, b) => a.expiresAt - b.expiresAt || a.id.localeCompare(b.id));
   }
   function apply(state, allocation, amount) {
@@ -117,6 +117,19 @@ function createCareBudget({ store, encryption, now = Date.now }) {
         state.packs.push(value); return { value: { ok: true } };
       }, {});
     },
+    async reversePurchasedPack(id, packId, { at, activePeriod, checkOnly = false }) {
+      if (!valid(packId) || !Number.isSafeInteger(at)) fail(400, 'INVALID_CREDIT_PACK');
+      return mutate(id, state => {
+        const pack = state.packs.find(item => item.id === packId && item.type === 'purchased');
+        if (!pack || pack.used || at >= pack.expiresAt ||
+          (activePeriod && Object.values(state.receipts).some(receipt => receipt.status === 'reserved'))) {
+          fail(409, 'COMMERCE_REFUND_REVIEW');
+        }
+        if (checkOnly || pack.revokedAt != null) return { noWrite: true, value: { reversedPoints: pack.amount } };
+        pack.revokedAt = at;
+        return { value: { reversedPoints: pack.amount } };
+      }, {});
+    },
     async delegate(id, actor, body) {
       if (!valid(body.member) || !positive(body.limit) || !Array.isArray(body.profileIds) || !body.profileIds.length || body.profileIds.some(p => !valid(p))) fail(400, 'INVALID_DELEGATION');
       return mutate(id, state => {
@@ -132,7 +145,8 @@ function createCareBudget({ store, encryption, now = Date.now }) {
         available: state.trialPending ? 0 : buckets(state).reduce((n, b) => n + b.remaining, 0),
         delegatedLimit: g.limit, delegatedUsed: state.delegateUsed[`${actor}:${w.key}`] || 0,
         pendingRequests: Object.values(state.receipts).filter(r => r.status === 'reserved' && r.profileId === profileId && (actor === state.owner || r.actor === actor)).map(r => ({ requestId: r.requestId, actor: r.actor, reserved: r.reserved, createdAt: r.createdAt })),
-        packs: state.packs.map(({ id, type, amount, used, startsAt, expiresAt }) => ({ id, type, amount, used, startsAt, expiresAt })) };
+        packs: state.packs.map(({ id, type, amount, used, startsAt, expiresAt, revokedAt }) => ({ id, type, amount, used, startsAt, expiresAt,
+          ...(revokedAt == null ? {} : { revokedAt }) })) };
     },
     async reserve(id, { actor, profileId, requestId, units, fingerprint }) {
       if (!valid(requestId) || !positive(units) || !/^[a-f0-9]{64}$/.test(fingerprint || '')) fail(400, 'INVALID_USAGE_REQUEST');

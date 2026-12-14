@@ -10,7 +10,7 @@ const { createCareTrialClaim } = require('../../api/helpers/careTrialClaim');
 const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 const policy = { version: 'public-v1', trialUnits: 12, weeklyLimit: 4, trialDurationMs: 3 * 86400000, subscriptionDurationMs: 7 * 86400000 };
 
-function fixture() {
+function fixture(overrides = {}) {
   const accounts = {}, families = {}, fundings = {};
   const encryption = createCareCrypto({ test: crypto.randomBytes(32).toString('hex') }, 'test');
   const accountStore = {
@@ -29,12 +29,47 @@ function fixture() {
   };
   const budget = createCareBudget({ store: fundingStore, encryption, now: () => 1000 });
   const subscription = createCareSubscription({ store: { getFamily: familyStore.get, casFamily: familyStore.cas }, encryption });
-  const claim = createCareTrialClaim({ accountStore, familyStore, fundingStore, encryption, subscription, budget, accountEligibility: { isVerified: async () => true }, policy, now: () => 1000 });
+  const claim = createCareTrialClaim({ accountStore, familyStore, fundingStore, encryption, subscription, budget, accountEligibility: { isVerified: async () => true }, policy, now: () => 1000, ...overrides });
   const addFamily = (id, owner) => { families[id] = { _id: id, owner, rev: 0, sealed: encryption.seal({ name: id, subscription: null }, `family:${id}`) }; };
   return { accounts, families, fundings, encryption, budget, claim, addFamily };
 }
 
 describe('care trial claim', function() {
+  it('reserves the approval only for the actual family owner and uses the durable binding time', async function() {
+    const calls = [];
+    const f = fixture({ requireApproval: true, approvalStore: { async bind(...args) { calls.push(args); return 990; } } });
+    f.addFamily('family-a', 'user-a');
+    await assert.rejects(f.claim.claim('user-b', 'family-a'), error => error.code === 'FAMILY_OWNER_REQUIRED');
+    assert.equal(calls.length, 0);
+    const receipt = await f.claim.claim('user-a', 'family-a');
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0], ['user-a', 'family-a', receipt.claimId, 1000]);
+    const saved = f.encryption.open(f.accounts['user-a'].sealed, 'account:user-a');
+    assert.equal(saved.trialClaim.startedAt, 990);
+  });
+  it('requires a live approval for the exact owner and family before reserving a closed trial', async function() {
+    let now = 1000;
+    const f = fixture({ requireApproval: true, now: () => now, policy: { ...policy, approvedClaims: [
+      { accountId: 'user-a', familyId: 'family-a', claimUntil: 2000 },
+      { accountId: 'user-c', familyId: 'family-c', claimUntil: 1000 }
+    ] } });
+    f.addFamily('family-a', 'user-a'); f.addFamily('family-b', 'user-a'); f.addFamily('family-c', 'user-c');
+    await assert.rejects(f.claim.claim('user-a', 'family-b'), error => error.code === 'TRIAL_APPROVAL_REQUIRED');
+    await assert.rejects(f.claim.claim('user-c', 'family-c'), error => error.code === 'TRIAL_APPROVAL_REQUIRED');
+    assert.equal(Object.keys(f.accounts).length, 0);
+    const addPack = f.budget.addPack;
+    f.budget.addPack = async () => { throw new Error('synthetic interruption'); };
+    await assert.rejects(f.claim.claim('user-a', 'family-a'), /synthetic interruption/);
+    now = 3000;
+    f.budget.addPack = addPack;
+    const result = await f.claim.claim('user-a', 'family-a');
+    assert.equal(result.status, 'complete');
+    assert.deepEqual(await f.claim.claim('user-a', 'family-a'), result);
+    const saved = f.encryption.open(f.accounts['user-a'].sealed, 'account:user-a');
+    assert.equal(saved.trialClaim.policy.approvedClaims, undefined);
+    assert.equal(Object.keys(f.fundings).length, 1);
+  });
+
   it('only grants server-configured trial once per account and once per family', async function() {
     const f = fixture(); f.addFamily('family-a', 'user-a'); f.addFamily('family-b', 'user-a');
     const [first, replay] = await Promise.all([

@@ -200,7 +200,7 @@ const subscriber = {
 
   transactionData: {
     className: 'Transaction',
-    transactionId: 'GPA.3332-8799-5619-52658',
+    transactionId: 'fixture-play-order',
     state: 'approved',
     products: [
       {
@@ -209,7 +209,7 @@ const subscriber = {
     ],
     platform: 'android-playstore',
     nativePurchase: {
-      orderId: 'GPA.3332-8799-5619-52658',
+      orderId: 'fixture-play-order',
       packageName: 'com.unicef.cboard',
       productId: 'premium_full',
       purchaseTime: 1668093831727,
@@ -225,12 +225,12 @@ const subscriber = {
       accountId: '',
       profileId: '',
       signature:
-        'XJcrs+pE1dCKERFuioZ2PtatZL1EWFd8Wb4CqGQctspuIJ7n9f/ohrGnABiP8HANyudNDcsoEd2+5l5vh5rNnsUIkePUzsoiFvm1M55Ag57hmdnElYyEBYUn+SSnOQcTzCM2rm2tlpedj1xRklwjH0oxFXj1QOQOsW0n/Vj2Gty5I0+Fp5XxbeMdruYB0TaToaLoRBCn4vATHVJca7M3QxZg9hT7p+aCOZoaCQ4/xBv+vD/VrdygaeGckWrMnTifX00H2fAvAoaC4OZ682dOQeVLHhYHO4RWDPlwinI/b+t8x1vQ/mKDQ4GxfFckrg/RRJco/9wGIxGd7257aF739w==',
+        'fixture-play-signature',
       receipt:
-        '{"orderId":"GPA.3332-8799-5619-52658","packageName":"com.unicef.cboard","productId":"premium_full","purchaseTime":1668093831727,"purchaseState":0,"purchaseToken":"afalfjihkckgdngikhkhnpfa.AO-J1OyLtExOfZpoOORV9WKUcsyfdJMfo08iEtBuHE0ovZwNK5yl3lP5bS2Wi7CN2QvBj0AvSt-1jlkwmmY8q2KxGzakuFtzIg","quantity":1,"autoRenewing":true,"acknowledged":false}',
+        '{"orderId":"fixture-play-order","packageName":"com.unicef.cboard","productId":"premium_full","purchaseTime":1668093831727,"purchaseState":0,"purchaseToken":"fixture-play-purchase-token","quantity":1,"autoRenewing":true,"acknowledged":false}',
     },
     purchaseId:
-      'afalfjihkckgdngikhkhnpfa.AO-J1OyLtExOfZpoOORV9WKUcsyfdJMfo08iEtBuHE0ovZwNK5yl3lP5bS2Wi7CN2QvBj0AvSt-1jlkwmmY8q2KxGzakuFtzIg',
+      'fixture-play-purchase-token',
     purchaseDate: '2022-11-10T15:23:51.727Z',
     isPending: false,
     isAcknowledged: false,

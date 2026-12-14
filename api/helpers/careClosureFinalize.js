@@ -78,6 +78,7 @@ function createCareClosureFinalize({ connection = mongoose.connection,
       if (job.status !== 'account_cleanup_pending' || job.cleanupClaim !== cleanupClaim) fail(409, 'CLOSURE_FINALIZE_RETRY_REQUIRED');
       await assertNoAccess(owner, session);
       if (await accounts.findOne({ _id: owner }, { session })) fail(503, 'CLOSURE_ACCOUNT_DATA_REMAINS');
+      await connection.collection('caretrialapprovals').deleteOne({ _id: owner }, { session });
       if (!deleted(await users.deleteOne({ _id: userId, email: prepared.email }, { session }))) fail(409, 'CLOSURE_USER_CHANGED');
       if (!changed(await lifecycles.updateOne({ _id: owner, status: 'closing', 'closure.operationId': operationId }, {
         $set: { status: 'closed', 'closure.status': 'closed', 'closure.completedAt': now() }, $inc: { lifecycleRev: 1 }

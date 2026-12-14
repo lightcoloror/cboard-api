@@ -64,7 +64,7 @@ async function clearRateLimitState() {
 describeWithMongo('Phone verification HTTP with Mongo', function() {
   this.timeout(30000);
 
-  const phone = '13800138000';
+  const phone = '10000138000';
   let app;
   let capturedProviderBody;
   let firstEmail;
@@ -101,7 +101,7 @@ describeWithMongo('Phone verification HTTP with Mongo', function() {
     }
     if (PhoneVerificationChallenge) {
       await PhoneVerificationChallenge.deleteMany({
-        phoneMasked: { $in: ['138****8000', '139****9000'] }
+        phoneMasked: { $in: ['100****8000', '102****9000'] }
       });
     }
     if (mongoose.connection.readyState === 1) {
@@ -160,7 +160,7 @@ describeWithMongo('Phone verification HTTP with Mongo', function() {
       .expect(200);
 
     expect(challenge.body).to.include({
-      phoneMasked: '138****8000',
+      phoneMasked: '100****8000',
       expiresInSeconds: 300,
       resendAfterSeconds: 60
     });
@@ -239,7 +239,7 @@ describeWithMongo('Phone verification HTTP with Mongo', function() {
     expect(storedChallenge).to.include({
       provider: 'tencentcloud-sms',
       providerRequestId: 'integration-request-id',
-      phoneMasked: '138****8000',
+      phoneMasked: '100****8000',
       purpose: 'registration',
       attempts: 1
     });
@@ -271,7 +271,7 @@ describeWithMongo('Phone verification HTTP with Mongo', function() {
   });
 
   it('uses purpose-bound provider challenges for phone login and password reset', async function() {
-    const authenticationPhone = '13900139000';
+    const authenticationPhone = '10200139000';
     const oldPassword = 'old-password-123';
     const newPassword = 'new-password-456';
 
@@ -372,7 +372,7 @@ describeWithMongo('Phone verification HTTP with Mongo', function() {
 
     expect(phoneLogin.body).to.include({
       email: authenticationEmail,
-      phoneMasked: '139****9000'
+      phoneMasked: '102****9000'
     });
     expect(phoneLogin.body.authToken).to.be.a('string').and.not.empty;
     expect(phoneLogin.body).not.to.have.property('phone');

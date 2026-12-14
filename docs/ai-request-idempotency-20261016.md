@@ -52,7 +52,7 @@
 
 浏览器包含桌面 Chrome 和桌面模拟的移动 Chrome，各 9 场景；实际使用构建产物完成超时、刷新、重试取回原结果、确认分词。Service Worker 在该套件中关闭，不能将其称为 Service Worker 断网缓存或手机真机验收。API 套件另行以真正的 HTTP caller.abort 验证控制器、加密账本和单次结算路径。
 
-证据目录：`D:/used-by-codex/outputs/tuyujia-ai-idempotency-20261016/`。API 使用真实 Swagger、SDK、HTTP 和加密实现，供应商由 nock 替代，存储由合成 CAS 适配；小程序采用实际端口/Taro 拦截器和合成网络。Web 浏览器使用构建产物，接口以合成账本响应代替真实服务。
+证据目录：`outputs/tuyujia-ai-idempotency-20261016/`。API 使用真实 Swagger、SDK、HTTP 和加密实现，供应商由 nock 替代，存储由合成 CAS 适配；小程序采用实际端口/Taro 拦截器和合成网络。Web 浏览器使用构建产物，接口以合成账本响应代替真实服务。
 
 未运行隔离 Mongo 集成（没有明确的测试 URI/本机 mongod），相关脚本仅语法检查；没有付费模型调用、服务器部署、手机真机、微信上传、Git 推送或 Obsidian 写入。自动化通过不能替代这些未完成项。
 

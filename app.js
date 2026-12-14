@@ -80,6 +80,12 @@ swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
   registerHttpLoggerTokens(morgan);
   app.use(morgan(createHttpLogFormat()));
 
+  // Public intake, not account deletion. Default off until separately deployed.
+  app.use('/support', require('./api/helpers/supportRequests').createSupportRouter({
+    model: require('./api/models/SupportRequest'), storeClient: db, authenticate: authenticateBearer,
+    enabled: () => process.env.SUPPORT_REQUESTS_ENABLED === 'true'
+  }));
+
   app.use(bodyParser.json({ limit: '10mb' }));
   app.use(bodyParser.urlencoded({ extended: true, limit: '10mb' }));
   app.use(middleware.swaggerMetadata()); // needs to go BEFORE swaggerSecurity
@@ -209,8 +215,12 @@ async function startServer(app) {
   }
 
   const port = process.env.PORT || 10010;
-  server.listen(port, function () {
+  const listener = server.listen(port, function () {
     console.log('Started server on port ' + port);
+    if (process.env.CARE_NATIVE_SIMULATED_ENABLED === 'true') {
+      const stop = require('./api/helpers/careNativeSandbox').startNativeReconciliation();
+      listener.once('close', stop);
+    }
   });
 }
 

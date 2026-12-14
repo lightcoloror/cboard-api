@@ -159,11 +159,11 @@ describe('registration privacy response', function() {
   it('uses the same accepted response for duplicate phones even when verification is optional', async function() {
     phoneState = 'persistent';
     const persistent = response();
-    await controller.createUser(request('13800138000'), persistent);
+    await controller.createUser(request('10000138000'), persistent);
 
     phoneState = 'temporary';
     const temporary = response();
-    await controller.createUser(request('13800138000'), temporary);
+    await controller.createUser(request('10000138000'), temporary);
 
     expect(persistent.statusCode).to.equal(200);
     expect(temporary.statusCode).to.equal(200);
@@ -174,7 +174,7 @@ describe('registration privacy response', function() {
     });
     expect(temporary.body).to.deep.equal(persistent.body);
     expect(consumedPhoneVerification).to.deep.equal({
-      phone: '13800138000',
+      phone: '10000138000',
       token: undefined
     });
     expect(createTempUserCalls).to.equal(0);
@@ -184,7 +184,7 @@ describe('registration privacy response', function() {
   it('maps a raced duplicate phone to the same accepted response', async function() {
     accountState = 'duplicate-phone';
     const res = response();
-    await controller.createUser(request('13800138000'), res);
+    await controller.createUser(request('10000138000'), res);
 
     expect(res.statusCode).to.equal(200);
     expect(res.body.success).to.equal(1);

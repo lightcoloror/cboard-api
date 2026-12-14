@@ -199,7 +199,7 @@ describe('user phone registration controller', function() {
     emailTransportConfigured = false;
     const response = createResponse();
 
-    await controller.createUser(createRequest('13800138000'), response);
+    await controller.createUser(createRequest('10000138000'), response);
 
     expect(response.statusCode).to.equal(503);
     expect(response.body).to.deep.equal({
@@ -217,7 +217,7 @@ describe('user phone registration controller', function() {
     emailLinkConfigured = false;
     const response = createResponse();
 
-    await controller.createUser(createRequest('13800138000'), response);
+    await controller.createUser(createRequest('10000138000'), response);
 
     expect(response.statusCode).to.equal(503);
     expect(response.body.error.code).to.equal('MAIL_LINK_CONFIG_UNAVAILABLE');
@@ -232,7 +232,7 @@ describe('user phone registration controller', function() {
       retryAfter: 17
     });
     const response = createResponse();
-    await controller.createUser(createRequest('13800138000'), response);
+    await controller.createUser(createRequest('10000138000'), response);
     expect(response.statusCode).to.equal(429);
     expect(response.body.message).to.equal('Too many authentication requests.');
     expect(response.body.error.code).to.equal('USER_REGISTRATION_RATE_LIMITED');
@@ -248,7 +248,7 @@ describe('user phone registration controller', function() {
       code: 'USER_REGISTRATION_RATE_LIMIT_UNAVAILABLE'
     });
     const response = createResponse();
-    await controller.createUser(createRequest('13800138000'), response);
+    await controller.createUser(createRequest('10000138000'), response);
     expect(response.statusCode).to.equal(503);
     expect(response.body.message).to.equal(
       'Authentication requests are temporarily unavailable.'
@@ -265,13 +265,13 @@ describe('user phone registration controller', function() {
   it('normalizes a valid phone, sends verification email, and keeps its token out of the response', async function() {
     const response = createResponse();
 
-    await controller.createUser(createRequest('138 0013 8000'), response);
+    await controller.createUser(createRequest('100 0013 8000'), response);
 
     expect(response.statusCode).to.equal(200);
-    expect(capturedUser.phone).to.equal('13800138000');
+    expect(capturedUser.phone).to.equal('10000138000');
     expect(phoneLookupCount).to.equal(2);
     expect(consumedPhoneVerification).to.deep.equal({
-      phone: '13800138000',
+      phone: '10000138000',
       token: undefined
     });
     expect(sentVerification).to.deep.equal({
@@ -344,11 +344,11 @@ describe('user phone registration controller', function() {
     const response = createResponse();
     const token = 'a'.repeat(64);
 
-    await controller.createUser(createRequest('13800138000', token), response);
+    await controller.createUser(createRequest('10000138000', token), response);
 
     expect(response.statusCode).to.equal(200);
     expect(consumedPhoneVerification).to.deep.equal({
-      phone: '13800138000',
+      phone: '10000138000',
       token
     });
     expect(capturedUser).not.to.have.property('phoneVerificationToken');
@@ -364,7 +364,7 @@ describe('user phone registration controller', function() {
     );
     const response = createResponse();
 
-    await controller.createUser(createRequest('13800138000'), response);
+    await controller.createUser(createRequest('10000138000'), response);
 
     expect(response.statusCode).to.equal(403);
     expect(response.body).to.deep.equal({
@@ -383,7 +383,7 @@ describe('user phone registration controller', function() {
     });
     const response = createResponse();
 
-    await controller.createUser(createRequest('13800138000'), response);
+    await controller.createUser(createRequest('10000138000'), response);
 
     expect(response.statusCode).to.equal(200);
     expect(response.body).to.deep.equal({
@@ -398,7 +398,7 @@ describe('user phone registration controller', function() {
     createTempUserError = new Error('mongo connection secret');
     const response = createResponse();
 
-    await controller.createUser(createRequest('13800138000'), response);
+    await controller.createUser(createRequest('10000138000'), response);
 
     expect(response.statusCode).to.equal(500);
     expect(response.body).to.deep.equal({
@@ -411,7 +411,7 @@ describe('user phone registration controller', function() {
     verificationMailError = new Error('smtp delivery failed');
     const response = createResponse();
 
-    await controller.createUser(createRequest('13800138000'), response);
+    await controller.createUser(createRequest('10000138000'), response);
 
     expect(response.statusCode).to.equal(200);
     expect(response.body).to.deep.equal({

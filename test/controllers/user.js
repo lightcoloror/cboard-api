@@ -260,7 +260,7 @@ describe('User API calls', function() {
 
   describe('POST /user/forgot', function() {
     it('it should return the same generic response for a wrong email', async function() {
-      const wrongUserEmail = 'wrong_email@wrong.com';
+      const wrongUserEmail = 'wrong_email@example.test';
       const res = await request(server)
         .post('/user/forgot')
         .send({ email: wrongUserEmail })

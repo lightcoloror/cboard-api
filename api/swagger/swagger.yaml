@@ -533,6 +533,253 @@ paths:
           description: Trial claim rate limit reached
         '503':
           description: Trial feature, policy, limiter, or storage unavailable
+  /care/commerce:
+    x-swagger-router-controller: careCommerce
+    get:
+      operationId: getCareCommerce
+      security:
+        - Bearer: []
+      parameters:
+        - in: query
+          name: familyId
+          type: string
+          required: true
+      responses:
+        '200':
+          description: Sandbox plan, family balance, subscription and orders
+  /care/commerce/orders:
+    x-swagger-router-controller: careCommerce
+    post:
+      operationId: createCareCommerceOrder
+      security:
+        - Bearer: []
+      parameters:
+        - in: body
+          name: order
+          required: true
+          schema:
+            type: object
+            additionalProperties: false
+            required: [familyId, requestId]
+            properties:
+              familyId:
+                type: string
+              requestId:
+                type: string
+      responses:
+        '200':
+          description: Pending or previously recorded sandbox order
+  /care/commerce/pay:
+    x-swagger-router-controller: careCommerce
+    post:
+      operationId: payCareCommerceOrder
+      security:
+        - Bearer: []
+      parameters:
+        - &CareCommerceOrderId
+          in: body
+          name: order
+          required: true
+          schema:
+            type: object
+            additionalProperties: false
+            required: [orderId]
+            properties:
+              orderId:
+                type: string
+      responses:
+        '200':
+          description: Simulated payment, subscription and points committed together
+  /care/commerce/admin/orders:
+    x-swagger-router-controller: careCommerce
+    get:
+      operationId: listCareCommerceOrders
+      security:
+        - Bearer: []
+      responses:
+        '200':
+          description: Recent sandbox orders for administrators
+  /care/commerce/admin/refund:
+    x-swagger-router-controller: careCommerce
+    post:
+      operationId: refundCareCommerceOrder
+      security:
+        - Bearer: []
+      parameters:
+        - *CareCommerceOrderId
+      responses:
+        '200':
+          description: Simulated refund and entitlement reversals committed together
+  /care/commerce/native:
+    x-swagger-router-controller: careCommerce
+    post:
+      operationId: runCareNativeCheckout
+      security:
+        - Bearer: []
+      parameters:
+        - in: body
+          name: order
+          required: true
+          schema:
+            type: object
+            additionalProperties: false
+            required: [orderId, action]
+            properties:
+              orderId:
+                type: string
+              action:
+                type: string
+                enum: [checkout, pay]
+      responses:
+        '200':
+          description: Isolated Native checkout or payment notification receipt
+  /care/commerce/admin/native/refund:
+    x-swagger-router-controller: careCommerce
+    post:
+      operationId: runCareNativeRefund
+      security:
+        - Bearer: []
+      parameters:
+        - in: body
+          name: order
+          required: true
+          schema:
+            type: object
+            additionalProperties: false
+            required: [orderId, action]
+            properties:
+              orderId:
+                type: string
+              action:
+                type: string
+                enum: [request, succeed]
+      responses:
+        '200':
+          description: Isolated Native refund request or result
+  /care/commerce/native/notify:
+    x-swagger-router-controller: careCommerce
+    post:
+      operationId: receiveCareNativeNotice
+      security: []
+      parameters:
+        - in: body
+          name: notice
+          required: true
+          schema:
+            type: object
+            additionalProperties: false
+            required: [event, orderId, reference, signature]
+            properties:
+              event:
+                type: string
+                enum: [payment, refund]
+              orderId:
+                type: string
+              reference:
+                type: string
+              signature:
+                type: string
+      responses:
+        '200':
+          description: Authenticated notification from the synthetic Native provider
+  /care/trial-requests:
+    x-swagger-router-controller: careTrial
+    get:
+      operationId: getCareTrialRequest
+      security:
+        - Bearer: []
+      responses:
+        '200':
+          description: Status of the authenticated account's own trial request
+        '401':
+          description: Authentication required
+        '503':
+          description: Trial feature or storage unavailable
+    post:
+      operationId: submitCareTrialRequest
+      security:
+        - Bearer: []
+      parameters:
+        - in: body
+          name: request
+          schema:
+            type: object
+            additionalProperties: false
+            properties: {}
+      responses:
+        '200':
+          description: Current status of the idempotent trial request
+        '401':
+          description: Authentication required
+        '503':
+          description: Trial feature or storage unavailable
+  /care/trial-approvals:
+    x-swagger-router-controller: careTrial
+    get:
+      operationId: listCareTrialApprovals
+      security:
+        - Bearer: []
+      responses:
+        '200':
+          description: Up to 100 records with pending requests first and masked account hints
+        '401':
+          description: Authentication required
+        '403':
+          description: Administrator required
+        '503':
+          description: Trial feature or storage unavailable
+    post:
+      operationId: manageCareTrialApproval
+      security:
+        - Bearer: []
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            type: object
+            additionalProperties: false
+            required: [action]
+            properties:
+              action:
+                type: string
+                enum: [approve, revoke, approve-request, reject-request]
+              accountId:
+                type: string
+                pattern: '^[A-Za-z0-9_-]{1,80}$'
+              email:
+                type: string
+                maxLength: 254
+              phone:
+                type: string
+                maxLength: 20
+              validDays:
+                type: integer
+                minimum: 1
+              requestedAt:
+                type: integer
+                format: int64
+              familyId:
+                type: string
+                pattern: '^[A-Za-z0-9_-]{1,80}$'
+              claimUntil:
+                type: integer
+                format: int64
+      responses:
+        '200':
+          description: Recorded approval or revocation
+        '400':
+          description: Invalid approval parameters
+        '401':
+          description: Authentication required
+        '403':
+          description: Administrator required
+        '404':
+          description: Approval not found
+        '409':
+          description: Approval already bound or changed concurrently
+        '503':
+          description: Trial feature or storage unavailable
   /care/profiles/{profileId}/favorites:
     x-swagger-router-controller: care
     get:

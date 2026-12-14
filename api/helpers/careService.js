@@ -149,6 +149,8 @@ function createCareService({ store, encryption, media, mediaQuota = null, now = 
           return { ok: true };
         }
         if (family.owner !== user || !state.grants[body.member]) fail(403, 'OWNER_REQUIRED');
+        // Trial reservation and transfer both compare the same family revision.
+        if (familyState.trialClaim) fail(409, 'TRIAL_ADMIN_TRANSFER_RESTRICTED');
         await checkEntitlement(doc.familyId, 'write');
         familyState.adminReceipts[key] = body.member;
         familyState.audit = [...(familyState.audit || []), { actor: user, action: 'administrator.transfer', target: body.member, at: now() }];

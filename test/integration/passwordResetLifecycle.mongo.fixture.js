@@ -97,7 +97,7 @@ module.exports = async function passwordResetLifecycleMongoFixture({
       _id: id,
       name: 'Synthetic password reset user',
       email,
-      phone: '13800138000',
+      phone: '10000138000',
       role: 'user',
       password: 'old-password',
       authVersion: 0,
@@ -220,7 +220,7 @@ module.exports = async function passwordResetLifecycleMongoFixture({
     await accounts.updateOne({ _id: id.toString() }, { $set: { status: 'closed' } });
     const phoneResponse = response();
     await controller.resetPasswordWithPhone({ body: {
-      phone: '13800138000', phoneVerificationToken: 'b'.repeat(64), password: 'phone-password-strong'
+      phone: '10000138000', phoneVerificationToken: 'b'.repeat(64), password: 'phone-password-strong'
     } }, phoneResponse);
     assert.equal(phoneResponse.statusCode, 400);
     assert.equal(phoneVerificationCalls, 1);
@@ -237,7 +237,7 @@ module.exports = async function passwordResetLifecycleMongoFixture({
     };
     const failedPhone = response();
     await controller.resetPasswordWithPhone({ body: {
-      phone: '13800138000', phoneVerificationToken: 'c'.repeat(64), password: 'phone-password-strong'
+      phone: '10000138000', phoneVerificationToken: 'c'.repeat(64), password: 'phone-password-strong'
     } }, failedPhone);
     User.findOneAndUpdate = originalUserFindOneAndUpdate;
     ResetPassword.findOneAndUpdate = originalResetFindOneAndUpdate;

@@ -58,4 +58,4 @@ SDK 的 JavaScript 调用使用原生顶层参数；没有照搬 Python SDK 的 
 | 已知用量的失败结算 | 修复返回 usage 后业务校验失败仍占用预留 | 复用既有 reserve/settle 和价格策略 | 先复现，再验证 502/零值/缺失值/重复请求 | 共用 AI 计量中间件覆盖的操作 |
 | 受限文字 AI 开关与明确提示 | 补齐实际产品入口和额度选择 | 默认关闭，按当前账号读取已有上下文 | CareHome/组件与 Axios、Taro 传输测试 | Web UI；mini 测试 |
 
-详细日志、变更前副本、精确差异与本地构建记录：`D:/used-by-codex/outputs/tuyujia-ai-product-trial-20261016/`。Mongo 集成、真实供应商调用、生产发布和手机验收不在本批已完成证据内。
+详细日志、变更前副本、精确差异与本地构建记录：`outputs/tuyujia-ai-product-trial-20261016/`。Mongo 集成、真实供应商调用、生产发布和手机验收不在本批已完成证据内。

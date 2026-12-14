@@ -64,7 +64,7 @@ describe('registration input boundary', function() {
         name: '  Local User  ',
         email: ' Local@Example.COM ',
         password: 'secret',
-        phone: '138 0013 8000',
+        phone: '100 0013 8000',
         birthdate: '2001-10-17',
         locale: ' zh-CN '
       },
@@ -75,7 +75,7 @@ describe('registration input boundary', function() {
     expect(user.name).to.equal('  Local User  ');
     expect(user.email).to.equal('local@example.com');
     expect(user.password).to.equal('secret');
-    expect(user.phone).to.equal('13800138000');
+    expect(user.phone).to.equal('10000138000');
     expect(user.birthdate).to.deep.equal(new Date('2001-10-17'));
     expect(user.locale).to.equal('zh-CN');
     expect(user.location.countryCode).to.equal('CN');

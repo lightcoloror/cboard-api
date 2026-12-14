@@ -18,7 +18,7 @@
   "license": "GPL-3.0-only",
   "author": "Martin Bedouret",
   "contributors": [
-    "Martin Bedouret <martinbedouret@gmail.com>"
+    "Martin Bedouret"
   ],
   "main": "app.js",
   "dependencies": {

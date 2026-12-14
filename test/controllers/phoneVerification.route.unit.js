@@ -59,7 +59,7 @@ describe('Phone verification routes', function() {
   it('accepts a valid phone and rejects malformed challenge requests', async function() {
     await request(app)
       .post('/user/phone-verification')
-      .send({ phone: '13800138000', purpose: 'login' })
+      .send({ phone: '10000138000', purpose: 'login' })
       .expect(200);
     await request(app)
       .post('/user/phone-verification')
@@ -67,15 +67,15 @@ describe('Phone verification routes', function() {
       .expect(400);
     await request(app)
       .post('/user/phone-verification')
-      .send({ phone: '13800138000', secret: 'not-allowed' })
+      .send({ phone: '10000138000', secret: 'not-allowed' })
       .expect(400);
     await request(app)
       .post('/user/phone-verification')
-      .send({ phone: '13800138000', purpose: 'password-reset' })
+      .send({ phone: '10000138000', purpose: 'password-reset' })
       .expect(200);
     await request(app)
       .post('/user/phone-verification')
-      .send({ phone: '13800138000', purpose: 'unknown' })
+      .send({ phone: '10000138000', purpose: 'unknown' })
       .expect(400);
   });
 
@@ -84,7 +84,7 @@ describe('Phone verification routes', function() {
       .post('/user/phone-verification/confirm')
       .send({
         challengeId: 'a'.repeat(64),
-        phone: '13800138000',
+        phone: '10000138000',
         purpose: 'login',
         code: '123456'
       })
@@ -93,7 +93,7 @@ describe('Phone verification routes', function() {
       .post('/user/phone-verification/confirm')
       .send({
         challengeId: 'short',
-        phone: '13800138000',
+        phone: '10000138000',
         code: '12345'
       })
       .expect(400);
@@ -103,14 +103,14 @@ describe('Phone verification routes', function() {
     await request(app)
       .post('/user/login/phone')
       .send({
-        phone: '13800138000',
+        phone: '10000138000',
         phoneVerificationToken: 'b'.repeat(64)
       })
       .expect(200);
     await request(app)
       .post('/user/login/phone')
       .send({
-        phone: '13800138000',
+        phone: '10000138000',
         phoneVerificationToken: 'short'
       })
       .expect(400);
@@ -120,7 +120,7 @@ describe('Phone verification routes', function() {
     await request(app)
       .post('/user/store-password/phone')
       .send({
-        phone: '13800138000',
+        phone: '10000138000',
         phoneVerificationToken: 'b'.repeat(64),
         password: 'new-password'
       })
@@ -128,7 +128,7 @@ describe('Phone verification routes', function() {
     await request(app)
       .post('/user/store-password/phone')
       .send({
-        phone: '13800138000',
+        phone: '10000138000',
         phoneVerificationToken: 'short',
         password: '123'
       })
