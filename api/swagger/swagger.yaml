@@ -2033,6 +2033,10 @@ paths:
           required: true
           type: string
           pattern: '^[0-9]{1,12}$'
+        - name: sha256
+          in: query
+          type: string
+          pattern: '^[a-f0-9]{64}$'
       responses:
         "200":
           description: ARASAAC pictogram image
@@ -2075,6 +2079,10 @@ paths:
           required: true
           type: string
           pattern: '^[A-Za-z0-9_-]{1,4096}\.[a-f0-9]{32}$'
+        - name: sha256
+          in: query
+          type: string
+          pattern: '^[a-f0-9]{64}$'
       responses:
         "200":
           description: Global Symbols pictogram normalized as PNG
@@ -2097,6 +2105,10 @@ paths:
           required: true
           type: string
           pattern: '^[A-Za-z0-9_-]{1,4096}\.[a-f0-9]{32}$'
+        - name: sha256
+          in: query
+          type: string
+          pattern: '^[a-f0-9]{64}$'
       responses:
         "200":
           description: OpenSymbols pictogram normalized as PNG
@@ -4066,6 +4078,20 @@ definitions:
         type: array
         items:
           $ref: "#/definitions/PictogramSearchResult"
+      composition:
+        type: object
+        required: [decision]
+        properties:
+          decision:
+            type: string
+            enum: [abstain, approved_equivalent]
+          reason:
+            type: string
+            enum: [reviewed_template_missing, composition_conflict, composition_unchecked]
+          fallbackText:
+            type: string
+          reviewVersion:
+            type: string
   PictogramSearchResult:
     type: object
     description: One traceable public pictogram candidate. Candidate order follows the upstream provider response.
@@ -4087,6 +4113,47 @@ definitions:
       - synonyms
       - source
     properties:
+      assetIdentity:
+        type: object
+        required: [sourceRef, sourceLicense, reviewStatus, abstainEligibility]
+        properties:
+          assetId:
+            type: string
+            x-nullable: true
+          sha256:
+            type: string
+            x-nullable: true
+          phash:
+            type: object
+            x-nullable: true
+            required: [algorithm, version, preprocessVersion, bits]
+            properties:
+              algorithm:
+                type: string
+              version:
+                type: string
+              preprocessVersion:
+                type: string
+              bits:
+                type: string
+          sourceRef:
+            type: string
+          sourceLicense:
+            type: string
+          reviewVersion:
+            type: string
+            x-nullable: true
+          reviewStatus:
+            type: string
+            enum: [unchecked, approved_equivalent, conflict, drift_pending_review]
+          abstainEligibility:
+            type: boolean
+            description: Whether this asset has equivalent visual evidence eligible for a composition review.
+      sourceAttributions:
+        type: array
+        items:
+          type: object
+          required: [provider, originalId, license, sourceRef, driftPendingReview]
       label:
         type: string
         description: Source label, reviewed concept label, or neutral image identifier. Never an inferred translation of the query.
@@ -5331,6 +5398,14 @@ definitions:
         type: string
       isOfflineFallback:
         type: boolean
+      guardStatus:
+        type: string
+        enum: [blocked_reverted]
+      violations:
+        type: array
+        items:
+          type: string
+          enum: [NEGATION_SCOPE_CHANGED, MEDICATION_SPAN_CHANGED, QUANTITY_OR_UNIT_CHANGED]
   CommunicationResegmentRequest:
     type: object
     required:
@@ -5452,6 +5527,14 @@ definitions:
         type: string
       sourceStored:
         type: boolean
+      guardStatus:
+        type: string
+        enum: [blocked_reverted]
+      violations:
+        type: array
+        items:
+          type: string
+          enum: [NEGATION_SCOPE_CHANGED, MEDICATION_SPAN_CHANGED, QUANTITY_OR_UNIT_CHANGED]
   CommunicationDialectAsrResponse:
     type: object
     additionalProperties: false

@@ -14,6 +14,11 @@ const { normalizePublicPictogramImage } = require('./pictogramImage');
 const { createGlobalSymbolsProvider } = require('./globalSymbols');
 const { buildArasaacSemanticFields, buildPictogramSemantics, rankPictogramCandidates, getSemanticCandidateQueries, assessPictogramCandidate } = require('./pictogramSemantics');
 
+const {
+  assertPictogramDigest, createAssetSourceRegistry, createPictogramAssetIdentity, normalizePerceptualHash
+} = require('./pictogramAssetIdentity');
+const { assessCompositionRelease } = require('./compositionReleaseGate');
+
 const ARASAAC_API = 'https://api.arasaac.org/v1';
 const ARASAAC_STATIC = 'https://static.arasaac.org/pictograms';
 const OPENSYMBOLS_API = 'https://www.opensymbols.org';
@@ -275,7 +280,33 @@ function buildOpenSymbolsPictogram(
   };
 }
 
-function createPictogramSearch(options) {
+async function boundedAttempt(action, timeoutMs) {
+  const controller = new AbortController();
+  let timeout;
+  try {
+    return await Promise.race([
+      new Promise(resolve => {
+        timeout = setTimeout(() => {
+          controller.abort();
+          resolve(null);
+        }, timeoutMs);
+      }),
+      Promise.resolve().then(() => action(controller.signal)).catch(() => null)
+    ]);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function createPictogramSearch(options = {}) {
+  const assetSources = options.assetSources || createAssetSourceRegistry();
+  const reviewAsset = options.reviewAsset;
+  const approvedTemplates = options.approvedTemplates || [];
+  const imageBudget = normalizePositiveInteger(options.imageBudget, 12);
+  const visualBudget = Number.isInteger(options.visualBudget) && options.visualBudget >= 0
+    ? options.visualBudget : 4;
+  const imageTimeoutMs = normalizePositiveInteger(options.imageTimeoutMs, 1500);
+  const visualTimeoutMs = normalizePositiveInteger(options.visualTimeoutMs, 1500);
   const http = (options && options.http) || axios;
   const timeoutMs = (options && options.timeoutMs) || REQUEST_TIMEOUT_MS;
   const now =
@@ -323,6 +354,7 @@ function createPictogramSearch(options) {
   let opensymbolsAccessTokenPromise = null;
   const searchCache = new Map();
   const inFlightSearches = new Map();
+  const inFlightImages = new Map();
 
   function readCachedSearch(token) {
     const cached = searchCache.get(token);
@@ -606,6 +638,135 @@ function createPictogramSearch(options) {
     return pending;
   }
 
+  async function loadCandidateBytes(pictogram, request) {
+    const { provider, originalId } = pictogram.source;
+    if (provider === 'arasaac') return loadArasaacImage(originalId, request);
+    const token = pictogram.imageUrl.split('/')[3];
+    if (provider === 'opensymbols') return loadOpenSymbolsImage(token, { ...request, raw: true });
+    if (provider === 'globalsymbols') return globalSymbols.loadImage(token, { ...request, raw: true });
+    return null;
+  }
+
+  function loadCandidateImage(pictogram) {
+    const url = pictogram.imageUrl;
+    if (inFlightImages.has(url)) return inFlightImages.get(url);
+    const pending = boundedAttempt(signal => loadCandidateBytes(pictogram, { signal }), imageTimeoutMs)
+      .finally(() => inFlightImages.delete(url));
+    inFlightImages.set(url, pending);
+    return pending;
+  }
+
+  async function inspectCandidates(results) {
+    // Fetch a bounded pool of original bytes before spending visual reviews.
+    const byToken = new Map();
+    for (const { token, pictogram } of results) {
+      if (!byToken.has(token)) byToken.set(token, []);
+      byToken.get(token).push(pictogram);
+    }
+    const byUrl = new Map();
+    for (let rank = 0; rank < MAX_PICTOGRAM_CANDIDATES_PER_TOKEN; rank += 1) {
+      for (const pictograms of byToken.values()) {
+        const pictogram = pictograms[rank];
+        if (pictogram && !byUrl.has(pictogram.imageUrl)) byUrl.set(pictogram.imageUrl, pictogram);
+      }
+    }
+    const urls = [...byUrl.values()];
+    const imageLoads = new Map();
+    const images = await Promise.all(urls.slice(0, imageBudget).map(loadCandidateImage));
+    images.forEach((image, index) => {
+      if (Buffer.isBuffer(image?.buffer) && image.buffer.length) {
+        imageLoads.set(urls[index].imageUrl, image);
+      }
+    });
+
+    const groups = new Map();
+    const entries = results.map(({ token, pictogram }, index) => {
+      const image = imageLoads.get(pictogram.imageUrl);
+      const identity = createPictogramAssetIdentity(pictogram.source, image?.buffer);
+      const tracked = identity.sha256 && assetSources.observe(identity.sourceRef, identity.sha256);
+      const key = JSON.stringify([token, identity.sha256 || index]);
+      const entry = { token, pictogram, image, identity, tracked };
+      const group = groups.get(key) || [];
+      group.push(entry);
+      groups.set(key, group);
+      return entry;
+    });
+
+    const reviews = new Map();
+    if (reviewAsset) {
+      const reviewable = [...groups.entries()].filter(([, group]) =>
+        group.some(entry => entry.tracked && !assetSources.hasDrift(entry.identity.sourceRef))
+      ).slice(0, visualBudget);
+      await Promise.all(reviewable.map(async ([key, group]) => {
+        const entry = group.find(item => item.tracked && !assetSources.hasDrift(item.identity.sourceRef));
+        if (!entry) return;
+        const { token, image, identity } = entry;
+        const review = await boundedAttempt(signal => reviewAsset({
+          token, bytes: Buffer.from(image.buffer), contentType: image.contentType, sha256: identity.sha256, signal
+        }), visualTimeoutMs);
+        if (review?.sha256 === identity.sha256 && review.token === token &&
+          typeof review.reviewVersion === 'string' && review.reviewVersion.trim()) {
+          reviews.set(key, review);
+        }
+      }));
+    }
+
+    const attributionByDigest = new Map();
+    for (const { pictogram, identity } of entries) {
+      if (!identity.sha256) continue;
+      const attributions = attributionByDigest.get(identity.sha256) || new Map();
+      attributions.set(identity.sourceRef, {
+        ...pictogram.source,
+        sourceRef: identity.sourceRef,
+        driftPendingReview: assetSources.hasDrift(identity.sourceRef)
+      });
+      attributionByDigest.set(identity.sha256, attributions);
+    }
+
+    return [...groups.entries()].map(([key, group]) => {
+      const preferred = group.find(entry => entry.tracked && !assetSources.hasDrift(entry.identity.sourceRef));
+      const { token, pictogram, identity } = preferred || group[0];
+      const review = reviews.get(key);
+      if (assetSources.hasDrift(identity.sourceRef)) {
+        identity.reviewStatus = 'drift_pending_review';
+      } else if (preferred && review) {
+        identity.phash = normalizePerceptualHash(review.phash);
+        if (review.decision === 'approved_equivalent' || review.decision === 'conflict') {
+          identity.reviewStatus = review.decision;
+          identity.reviewVersion = review.reviewVersion;
+          identity.abstainEligibility = review.decision === 'approved_equivalent';
+        }
+      }
+      return {
+        token,
+        pictogram: {
+          ...pictogram,
+          ...(identity.sha256 ? {
+            imageUrl: pictogram.imageUrl + '?sha256=' + identity.sha256,
+            sourceAttributions: [...attributionByDigest.get(identity.sha256).values()]
+          } : {}),
+          semantics: {
+            ...pictogram.semantics,
+            requiresReview: !identity.abstainEligibility
+          },
+          assetIdentity: identity
+        }
+      };
+    });
+  }
+
+  function getCompositionDecision(tokens, results) {
+    const sequence = (Array.isArray(tokens) ? tokens : []).slice(0, MAX_QUERY_TOKENS)
+      .filter(token => typeof token === 'string')
+      .map(token => token.slice(0, MAX_TOKEN_LENGTH));
+    const sourceText = sequence.join('');
+    const candidates = sequence.map(normalizeToken).filter(Boolean).map(token => {
+      const options = results.filter(result => result.token === token).map(result => result.pictogram);
+      return options.find(card => card.assetIdentity?.abstainEligibility) || options[0];
+    });
+    return assessCompositionRelease({ sourceText, candidates, approvedTemplates });
+  }
+
   async function searchRuntimePictograms(tokens) {
     const results = [];
 
@@ -614,10 +775,10 @@ function createPictogramSearch(options) {
       pictograms.forEach(pictogram => results.push({ token, pictogram }));
     }
 
-    return results;
+    return inspectCandidates(results);
   }
 
-  async function loadArasaacImage(id) {
+  async function loadArasaacImage(id, { signal, expectedSha256 } = {}) {
     const normalizedId = String(id || '').trim();
     if (!/^\d{1,12}$/.test(normalizedId)) {
       throw createHttpError(400, 'Invalid ARASAAC pictogram id');
@@ -630,6 +791,8 @@ function createPictogramSearch(options) {
       response = await http.get(url, {
         timeout: timeoutMs,
         responseType: 'arraybuffer',
+        signal,
+        ...(signal || expectedSha256 !== undefined ? { maxRedirects: 0 } : {}),
         maxContentLength: MAX_IMAGE_BYTES,
         maxBodyLength: MAX_IMAGE_BYTES,
         headers: { Accept: 'image/png' }
@@ -641,16 +804,19 @@ function createPictogramSearch(options) {
     const contentType = String(
       (response.headers && response.headers['content-type']) || 'image/png'
     ).split(';')[0];
-    const buffer = Buffer.from(response.data || []);
+    const buffer = Buffer.isBuffer(response.data) ||
+      response.data instanceof ArrayBuffer || ArrayBuffer.isView(response.data)
+      ? Buffer.from(response.data) : Buffer.alloc(0);
 
-    if (!contentType.startsWith('image/') || buffer.length > MAX_IMAGE_BYTES) {
+    if (!contentType.startsWith('image/') || !buffer.length || buffer.length > MAX_IMAGE_BYTES) {
       throw createHttpError(502, 'Invalid ARASAAC pictogram response');
     }
 
+    assertPictogramDigest(buffer, expectedSha256);
     return { buffer, contentType };
   }
 
-  async function loadOpenSymbolsImage(token) {
+  async function loadOpenSymbolsImage(token, { signal, raw = false, expectedSha256 } = {}) {
     if (!opensymbolsSecret) {
       throw createHttpError(503, 'OpenSymbols search is not configured');
     }
@@ -665,6 +831,8 @@ function createPictogramSearch(options) {
       response = await http.get(url, {
         timeout: timeoutMs,
         responseType: 'arraybuffer',
+        signal,
+        ...(signal || expectedSha256 !== undefined ? { maxRedirects: 0 } : {}),
         maxContentLength: MAX_IMAGE_BYTES,
         maxBodyLength: MAX_IMAGE_BYTES,
         headers: { Accept: 'image/*' }
@@ -676,7 +844,9 @@ function createPictogramSearch(options) {
     const contentType = String(
       (response.headers && response.headers['content-type']) || ''
     ).split(';')[0];
-    const buffer = Buffer.from(response.data || []);
+    const buffer = Buffer.isBuffer(response.data) ||
+      response.data instanceof ArrayBuffer || ArrayBuffer.isView(response.data)
+      ? Buffer.from(response.data) : Buffer.alloc(0);
     if (
       !contentType.startsWith('image/') ||
       !buffer.length ||
@@ -685,6 +855,8 @@ function createPictogramSearch(options) {
       throw createHttpError(502, 'Invalid OpenSymbols pictogram response');
     }
 
+    assertPictogramDigest(buffer, expectedSha256);
+    if (raw) return { buffer, contentType };
     try {
       return await normalizePublicPictogramImage(buffer);
     } catch (error) {
@@ -697,7 +869,8 @@ function createPictogramSearch(options) {
     loadGlobalSymbolsImage: globalSymbols.loadImage,
     loadOpenSymbolsImage,
     searchGlobalSymbolsLabels: globalSymbols.searchLabels,
-    searchRuntimePictograms
+    searchRuntimePictograms,
+    getCompositionDecision
   };
 }
 
@@ -713,5 +886,6 @@ module.exports = {
   loadGlobalSymbolsImage: defaultSearch.loadGlobalSymbolsImage,
   loadOpenSymbolsImage: defaultSearch.loadOpenSymbolsImage,
   searchGlobalSymbolsLabels: defaultSearch.searchGlobalSymbolsLabels,
+  getCompositionDecision: defaultSearch.getCompositionDecision,
   searchRuntimePictograms: defaultSearch.searchRuntimePictograms
 };

@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { MAX_CHUNK_BYTES } = require('../helpers/audioUploadSessionStore');
+const { MAX_CHUNK_BYTES, isRecognitionRevoked, hideRevokedRecognition } = require('../helpers/audioUploadSessionStore');
 const { turnError } = require('../helpers/turnInterruptControl');
 
 const UPLOAD = '/audio-uploads/:audioId';
@@ -89,7 +89,8 @@ function createAudioUploadRouter({
 
   const uploadKey = req => ({ accountScope: accountScope(req), audioId: req.params.audioId });
   const sendStatus = (res, key, status, head = false) => {
-    turnControl.assertTurnStillActive({ accountScope: key.accountScope, turnId: status.turnId, generation: status.generation });
+    const turn = { accountScope: key.accountScope, turnId: status.turnId, generation: status.generation };
+    if (isRecognitionRevoked(turnControl, turn)) status = hideRevokedRecognition(status);
     res.set('Upload-Offset', String(status.uploadOffset));
     res.set('Upload-Length', String(status.totalBytes));
     res.set('Upload-Status', status.status);
@@ -158,7 +159,11 @@ function createAudioUploadRouter({
         }
 
         const turn = { ...key, turnId: job.turnId, generation: job.generation };
-        turnControl.assertTurnStillActive(turn);
+        if (isRecognitionRevoked(turnControl, turn)) {
+          if (req.careUsage) await req.careUsage.releaseUnexecuted();
+          if (!res.destroyed) return sendStatus(res, key, await store.getSessionStatus(key));
+          return;
+        }
         const provider = getAsrProvider();
         if (!provider) throw turnError(503, 'ASR_NOT_CONFIGURED');
         if (req.careUsage) req.careUsage.markProviderStarted();
@@ -168,9 +173,11 @@ function createAudioUploadRouter({
           const completed = await store.finishRecognition(key, { result });
           if (!res.destroyed) return sendStatus(res, key, completed);
         } catch (error) {
-          // A revoked generation cannot write even a terminal result record.
-          await store.finishRecognition(key, { errorCode: error.code || 'ASR_RECOGNITION_FAILED' });
-          if (!res.destroyed) return sendError(res, error);
+          const failed = await store.finishRecognition(key, { errorCode: error.code || 'ASR_RECOGNITION_FAILED' });
+          if (!res.destroyed) {
+            if (isRecognitionRevoked(turnControl, turn)) return sendStatus(res, key, failed);
+            return sendError(res, error);
+          }
         }
       });
     } finally {

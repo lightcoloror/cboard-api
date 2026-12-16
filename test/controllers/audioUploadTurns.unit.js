@@ -221,6 +221,79 @@ describe('Resumable communication audio uploads', () => {
     await asAlice(client.post(upload + '/commit')).expect(200);
   });
 
+  it('resumes and seals an existing upload after an offline interrupt without starting ASR', async () => {
+    let recognized = 0;
+    let metered = 0;
+    const { client } = fixture({
+      recognize: async () => { recognized += 1; },
+      meterRecognition: (req, res, next) => { metered += 1; return next(); }
+    });
+    await asAlice(client.post(upload)).send(init).expect(200);
+    await put(client, 0, audio.subarray(0, 3)).expect(200);
+    await asAlice(client.post(interrupt)).send({ generation: 1, opId: 'offline-stop' }).expect(200);
+    await asAlice(client.post(base + '/audio-uploads/new-id')).send(init)
+      .expect(409, { code: 'TURN_REVOKED', activeFloorGeneration: 2 });
+
+    await asAlice(client.post(upload)).send(init).expect(200);
+    await asAlice(client.head(upload)).expect('Upload-Offset', '3')
+      .expect('Recognition-Status', 'revoked').expect(200);
+    const status = await asAlice(client.get(upload)).expect(200);
+    assert.equal(status.body.recognitionStatus, 'revoked');
+    await put(client, status.body.uploadOffset, audio.subarray(3)).expect(200);
+
+    const sealed = await asAlice(client.post(upload + '/commit'))
+      .expect('Recognition-Status', 'revoked').expect(200);
+    assert.equal(sealed.body.status, 'sealed');
+    assert.match(sealed.body.audioReceipt, /^audio_/);
+    assert.equal(sealed.body.recognitionResult, undefined);
+    await asAlice(client.post(upload + '/commit')).expect(200, sealed.body);
+    await asAlice(client.get(upload)).expect(200, sealed.body);
+    await asAlice(client.post(upload)).send(init).expect(200, sealed.body);
+    assert.equal(recognized, 0);
+    assert.equal(metered, 0);
+  });
+
+  it('releases an ASR claim when an interrupt arrives during metering', async () => {
+    const metering = deferred();
+    const resume = deferred();
+    let released = 0;
+    const { client } = fixture({
+      recognize: () => assert.fail('revoked audio must not reach the provider'),
+      meterRecognition: async (req, res, next) => {
+        req.careUsage = { releaseUnexecuted: async () => { released += 1; } };
+        metering.resolve();
+        await resume.promise;
+        return next();
+      }
+    });
+    await uploadAll(client);
+    const commit = asAlice(client.post(upload + '/commit')).then(response => response);
+    await metering.promise;
+    try {
+      await asAlice(client.post(interrupt)).send({ generation: 1, opId: 'during-metering' }).expect(200);
+    } finally {
+      resume.resolve();
+    }
+    const sealed = await commit;
+    assert.equal(sealed.status, 200);
+    assert.equal(sealed.body.recognitionStatus, 'revoked');
+    assert.match(sealed.body.audioReceipt, /^audio_/);
+    assert.equal(released, 1);
+    await asAlice(client.post(upload + '/commit')).expect(200, sealed.body);
+  });
+
+  it('removes a completed transcript from subsequent status reads after an interrupt', async () => {
+    const { client } = fixture();
+    await uploadAll(client);
+    const completed = await asAlice(client.post(upload + '/commit')).expect(200);
+    assert(completed.body.recognitionResult);
+    await asAlice(client.post(interrupt)).send({ generation: 1, opId: 'after-completion' }).expect(200);
+    const revoked = await asAlice(client.get(upload)).expect(200);
+    assert.equal(revoked.body.audioReceipt, completed.body.audioReceipt);
+    assert.equal(revoked.body.recognitionStatus, 'revoked');
+    assert.equal(revoked.body.recognitionResult, undefined);
+  });
+
   it('does not submit or deliver ASR that finishes after an interrupt', async () => {
     const ready = deferred();
     const result = deferred();
@@ -238,10 +311,12 @@ describe('Resumable communication audio uploads', () => {
       result.resolve({ text: 'late synthetic transcript' });
     }
     const stale = await commit;
-    assert.equal(stale.status, 409);
-    assert.deepEqual(stale.body, { code: 'TURN_REVOKED', activeFloorGeneration: 2 });
+    assert.equal(stale.status, 200);
+    assert.equal(stale.body.recognitionStatus, 'revoked');
+    assert.equal(stale.body.recognitionResult, undefined);
+    assert.match(stale.body.audioReceipt, /^audio_/);
     assert(!writes.includes('completed'));
-    await asAlice(client.get(upload)).expect(409);
+    await asAlice(client.get(upload)).expect(200, stale.body);
   });
 
   it('ignores a repeated old interrupt and rejects use of its opId for a different generation', async () => {

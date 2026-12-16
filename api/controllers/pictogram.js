@@ -17,7 +17,8 @@ async function searchPictograms(req, res) {
   }
 
   const results = await pictogramSearch.searchRuntimePictograms(tokens);
-  return res.status(200).json({ results });
+  const composition = pictogramSearch.getCompositionDecision(tokens, results);
+  return res.status(200).json({ results, ...(composition ? { composition } : {}) });
 }
 
 async function searchGlobalSymbols(req, res) {
@@ -37,7 +38,7 @@ async function getArasaacImage(req, res) {
       : req.params.id;
 
   try {
-    const image = await pictogramSearch.loadArasaacImage(id);
+    const image = await pictogramSearch.loadArasaacImage(id, { expectedSha256: req.query.sha256 });
     res.set('Content-Type', image.contentType);
     res.set('Cache-Control', 'public, max-age=86400, immutable');
     return res.status(200).send(image.buffer);
@@ -54,7 +55,7 @@ async function getOpenSymbolsImage(req, res) {
       : req.params.token;
 
   try {
-    const image = await pictogramSearch.loadOpenSymbolsImage(token);
+    const image = await pictogramSearch.loadOpenSymbolsImage(token, { expectedSha256: req.query.sha256 });
     res.set('Content-Type', image.contentType);
     res.set('Cache-Control', 'public, max-age=86400, immutable');
     return res.status(200).send(image.buffer);
@@ -71,7 +72,7 @@ async function getGlobalSymbolsImage(req, res) {
       : req.params.token;
 
   try {
-    const image = await pictogramSearch.loadGlobalSymbolsImage(token);
+    const image = await pictogramSearch.loadGlobalSymbolsImage(token, { expectedSha256: req.query.sha256 });
     res.set('Content-Type', image.contentType);
     res.set('Cache-Control', 'public, max-age=86400, immutable');
     return res.status(200).send(image.buffer);

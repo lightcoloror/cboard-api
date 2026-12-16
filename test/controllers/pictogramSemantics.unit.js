@@ -9,7 +9,8 @@ const { buildArasaacSemanticFields } = require('../../api/helpers/pictogramSeman
 describe('Pictogram semantic provenance', function() {
   it('reuses the untimed dining scene, rejects timed dinners and caches the result', async function() {
     let calls=0;
-    const search=createPictogramSearch({opensymbolsSecret:'',globalSymbolsApiKey:'',http:{get:async url=>{
+    const search=createPictogramSearch({opensymbolsSecret:'',globalSymbolsApiKey:'',http:{get:async (url, options)=>{
+      if (options?.responseType==='arraybuffer') return {data:null};
       calls++;
       return {data:url.endsWith('/dine')?[4593,6970,28675,38057].map(_id=>({_id,keywords:[{keyword:'dine'},{keyword:'dinner'}]})):[]};
     }}});
@@ -43,7 +44,7 @@ describe('Pictogram semantic provenance', function() {
     ];
     let calls=0;
     const search=createPictogramSearch({opensymbolsSecret:'',globalSymbolsApiKey:'',
-      http:{get:async()=>{calls++;return {data:items};}}});
+      http:{get:async(url,options)=>{if(options?.responseType==='arraybuffer')return {data:null};calls++;return {data:items};}}});
     const result=await search.searchRuntimePictograms(['请帮忙']);
     expect(result.map(r=>r.pictogram.source.originalId)).to.deep.equal(['4570','10141','9046']);
     expect(result.every(r=>r.pictogram.semantics.requiresReview)).to.equal(true);
@@ -62,7 +63,8 @@ describe('Pictogram semantic provenance', function() {
   });
   it('expands home retrieval by audited image meaning, ranks and caches both choices', async function() {
     const urls=[];
-    const search=createPictogramSearch({opensymbolsSecret:'',globalSymbolsApiKey:'',http:{get:async url=>{
+    const search=createPictogramSearch({opensymbolsSecret:'',globalSymbolsApiKey:'',http:{get:async (url, options)=>{
+      if(options?.responseType==='arraybuffer')return {data:null};
       urls.push(url);
       const query=decodeURIComponent(url.split('/').pop());
       if(query==='come back') return {data:[{_id:999,keywords:[{keyword:'come back'}]}, {_id:29714,keywords:[{keyword:'return'},{keyword:'come back'}]}]};
@@ -119,7 +121,8 @@ describe('Pictogram semantic provenance', function() {
   });
   it('skips unrelated top hits and continues the existing fallback before limiting results', async function() {
     const requests=[];
-    const search=createPictogramSearch({http:{get:async url=>{
+    const search=createPictogramSearch({http:{get:async (url, options)=>{
+      if(options?.responseType==='arraybuffer')return {data:null};
       requests.push(url);
       const unrelated=['New Year\'s Eve','interview','cream','body cream'].map((keyword,i)=>({_id:90000+i,keywords:[{keyword}]}));
       return {data: url.includes('/en/search/')

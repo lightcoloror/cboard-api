@@ -8,6 +8,8 @@ const {
 } = require('./resegmentationContract');
 const { filterFaithfulExpressionCandidates } = require('./phraseSuggestions');
 
+const { guardHighRiskSpans } = require('./highRiskSpanGuard');
+
 const MAX_LABELS = 12;
 const MAX_LABEL_LENGTH = 24;
 const MAX_CANDIDATES = 5;
@@ -355,7 +357,12 @@ function createCommunicationAi({ client, model, onUsage, resegmentRequestOptions
       throw error;
     }
 
-    const faithful = filterFaithfulExpressionCandidates(labels, candidates);
+    const sourceText = labels.join('');
+    const checks = candidates.map(candidate => guardHighRiskSpans(sourceText, candidate));
+    const violations = [...new Set(checks.flatMap(check => check.violations))];
+    const checked = checks.filter(check => check.passed).map(check => check.safeText);
+    const faithful = filterFaithfulExpressionCandidates(labels, violations.length
+      ? [...checked, sourceText] : checked);
     if (!faithful.length) {
       const error = createHttpError('AI candidates did not preserve the selected expression', 502);
       error.code = 'AI_SENTENCE_MEANING_MISMATCH';
@@ -363,6 +370,7 @@ function createCommunicationAi({ client, model, onUsage, resegmentRequestOptions
     }
     return {
       candidates: faithful,
+      ...(violations.length ? { guardStatus: 'blocked_reverted', violations } : {}),
       provider: 'cboard-api-ai',
       isOfflineFallback: false
     };
@@ -492,9 +500,11 @@ function createCommunicationAi({ client, model, onUsage, resegmentRequestOptions
       throw createHttpError('AI returned no dialect normalization', 502);
     }
 
+    const check = guardHighRiskSpans(input.text, normalizedText);
     return {
       sourceText,
-      normalizedText,
+      normalizedText: check.safeText,
+      ...(check.passed ? {} : { guardStatus: check.guardStatus, violations: check.violations }),
       dialect,
       provider: 'cboard-api-ai',
       sourceStored: false

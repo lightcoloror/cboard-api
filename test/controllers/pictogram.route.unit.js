@@ -66,6 +66,33 @@ describe('Pictogram routes', function() {
     expect(response.body.results[0].token).to.equal('苹果');
   });
 
+  it('returns the original token sequence when a risky composition abstains', async function() {
+    pictogramSearch.searchRuntimePictograms = async () => [];
+    const response = await request(app)
+      .post('/pictograms/search')
+      .send({ tokens: ['你', '递给', '我'] })
+      .expect(200);
+    expect(response.body).to.deep.equal({
+      results: [],
+      composition: {
+        decision: 'abstain',
+        reason: 'reviewed_template_missing',
+        fallbackText: '你递给我'
+      }
+    });
+  });
+
+  it('passes the requested digest to the image proxy', async function() {
+    const sha256 = 'a'.repeat(64);
+    pictogramSearch.loadArasaacImage = async (id, options) => {
+      expect(id).to.equal('123');
+      expect(options.expectedSha256).to.equal(sha256);
+      throw Object.assign(new Error('Pictogram bytes changed'), { status: 409 });
+    };
+    await request(app).get('/pictograms/arasaac/123/image').query({ sha256 }).expect(409);
+    await request(app).get('/pictograms/arasaac/123/image').query({ sha256: 'invalid' }).expect(400);
+  });
+
   it('rejects unsafe proxy ids at the public contract boundary', async function() {
     await request(app)
       .get('/pictograms/arasaac/not-a-number/image')

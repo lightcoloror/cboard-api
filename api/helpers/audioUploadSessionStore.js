@@ -84,6 +84,21 @@ function publicSession(session) {
   };
 }
 
+function isRecognitionRevoked(turnControl, turn) {
+  try {
+    turnControl.assertTurnStillActive(turn);
+    return false;
+  } catch (error) {
+    if (error.code !== 'TURN_REVOKED') throw error;
+    return true;
+  }
+}
+
+function hideRevokedRecognition(status) {
+  const { recognitionResult, recognitionError, ...transport } = status;
+  return { ...transport, recognitionStatus: 'revoked' };
+}
+
 function createAudioUploadSessionStore({ turnControl, storage, now = Date.now } = {}) {
   const adapter = storage || createMemoryAudioUploadStorage({ now });
 
@@ -93,9 +108,13 @@ function createAudioUploadSessionStore({ turnControl, storage, now = Date.now } 
     }
     return adapter.transact(input, session => {
       if (!session && requireSession) throw turnError(404, 'UPLOAD_NOT_FOUND');
-      if (session) turnControl.assertTurnStillActive(session);
       return update(session);
     });
+  }
+
+  function statusOf(session) {
+    const status = publicSession(session);
+    return isRecognitionRevoked(turnControl, session) ? hideRevokedRecognition(status) : status;
   }
 
   function initSession(input) {
@@ -121,7 +140,7 @@ function createAudioUploadSessionStore({ turnControl, storage, now = Date.now } 
             uploadOffset: existing.uploadOffset
           });
         }
-        return { value: publicSession(existing) };
+        return { value: statusOf(existing) };
       }
 
       turnControl.assertTurnStillActive(input);
@@ -130,12 +149,12 @@ function createAudioUploadSessionStore({ turnControl, storage, now = Date.now } 
         status: 'uploading', uploadOffset: 0, bufferedBytes: 0, chunks: [],
         expiresAt: now() + UPLOAD_IDLE_MS
       };
-      return { session, value: publicSession(session) };
+      return { session, value: statusOf(session) };
     }, false);
   }
 
   function getSessionStatus(input) {
-    return transact(input, session => ({ value: publicSession(session) }));
+    return transact(input, session => ({ value: statusOf(session) }));
   }
 
   function appendChunk(input) {
@@ -180,7 +199,7 @@ function createAudioUploadSessionStore({ turnControl, storage, now = Date.now } 
 
   function commitUpload(input) {
     return transact(input, session => {
-      if (session.status === 'sealed') return { value: publicSession(session) };
+      if (session.status === 'sealed') return { value: statusOf(session) };
       if (session.uploadOffset !== session.totalBytes) {
         throw Object.assign(turnError(409, 'UPLOAD_INCOMPLETE'), { uploadOffset: session.uploadOffset });
       }
@@ -193,7 +212,8 @@ function createAudioUploadSessionStore({ turnControl, storage, now = Date.now } 
       const identity = sha256(JSON.stringify([session.accountScope, session.audioId, session.sha256]));
       const sealed = {
         ...session, status: 'sealed', audioReceipt: 'audio_' + identity,
-        recognitionId: 'asr_' + identity, recognitionStatus: 'queued',
+        recognitionId: 'asr_' + identity,
+        recognitionStatus: isRecognitionRevoked(turnControl, session) ? 'revoked' : 'queued',
         expiresAt: now() + SEALED_RETENTION_MS
       };
       return { session: sealed, value: publicSession(sealed) };
@@ -202,7 +222,7 @@ function createAudioUploadSessionStore({ turnControl, storage, now = Date.now } 
 
   function takeRecognition(input) {
     return transact(input, session => {
-      if (session.recognitionStatus !== 'queued') return { value: null };
+      if (session.recognitionStatus !== 'queued' || isRecognitionRevoked(turnControl, session)) return { value: null };
       const buffer = Buffer.concat(session.chunks.map(chunk => chunk.bytes), session.totalBytes);
       const running = { ...session, recognitionStatus: 'running' };
       return {
@@ -218,13 +238,18 @@ function createAudioUploadSessionStore({ turnControl, storage, now = Date.now } 
   function releaseUnstartedRecognition(input) {
     return transact(input, session => {
       if (session.recognitionStatus !== 'running') return {};
-      return { session: { ...session, recognitionStatus: 'queued' } };
+      const recognitionStatus = isRecognitionRevoked(turnControl, session) ? 'revoked' : 'queued';
+      return { session: { ...session, recognitionStatus } };
     });
   }
 
   function finishRecognition(input, { result, errorCode }) {
     return transact(input, session => {
-      if (session.recognitionStatus !== 'running') return { value: publicSession(session) };
+      if (session.recognitionStatus !== 'running') return { value: statusOf(session) };
+      if (isRecognitionRevoked(turnControl, session)) {
+        const revoked = { ...session, recognitionStatus: 'revoked' };
+        return { session: revoked, value: publicSession(revoked) };
+      }
       const completed = {
         ...session,
         recognitionStatus: result ? 'completed' : 'failed',
@@ -243,4 +268,7 @@ function createAudioUploadSessionStore({ turnControl, storage, now = Date.now } 
   };
 }
 
-module.exports = { createAudioUploadSessionStore, createMemoryAudioUploadStorage, MAX_CHUNK_BYTES };
+module.exports = {
+  createAudioUploadSessionStore, createMemoryAudioUploadStorage,
+  isRecognitionRevoked, hideRevokedRecognition, MAX_CHUNK_BYTES
+};
