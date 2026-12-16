@@ -56,6 +56,9 @@ function createCareAiMetering({ env = process.env, runtimeFactory, authorizeProf
   return async (req, res, next) => {
     const operation = req.swagger && req.swagger.operation && req.swagger.operation.operationId;
     if (!OPERATIONS.has(operation)) return next();
+    // A generation-bound reply must pass the live floor check before sending.
+    // The ledger still settles usage without retaining its response content.
+    const replayable = REPLAYABLE_OPERATIONS.has(operation) && !req.assertCommunicationTurnActive;
     // Public trial must never silently fall back to legacy account billing.
     if (env.CARE_PUBLIC_TRIAL_ENABLED === 'true' && env.CARE_NEXT_ENABLED !== 'true') {
       res.set('Cache-Control', 'no-store');
@@ -98,7 +101,7 @@ function createCareAiMetering({ env = process.env, runtimeFactory, authorizeProf
       res.set('Cache-Control', 'no-store, private');
       res.set('X-Care-Usage-Request', requestId);
       if (reservation.duplicate) {
-        if (REPLAYABLE_OPERATIONS.has(operation) && reservation.response && reservation.status !== 'reserved') {
+        if (replayable && reservation.response && reservation.status !== 'reserved') {
           // Authorization above and reserve's grant check still run on every replay.
           res.set('X-Care-Idempotency-Replayed', 'true');
           res.set('X-Care-Usage-State', 'completed');
@@ -110,7 +113,6 @@ function createCareAiMetering({ env = process.env, runtimeFactory, authorizeProf
       let observedUnits = null;
       let providerStarted = false;
       let responseBeingSaved = false;
-      const replayable = REPLAYABLE_OPERATIONS.has(operation);
       req.careUsage = {
         markProviderStarted() { providerStarted = true; },
         async observe(usage) {

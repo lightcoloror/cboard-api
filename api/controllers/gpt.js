@@ -177,6 +177,7 @@ module.exports = {
   editPhrase,
   getCommunicationAiHealth,
   getCommunicationAiUsage,
+  getCommunicationDialectAsrProvider,
   generateCommunicationPictogram,
   generateCommunicationSentences,
   normalizeCommunicationDialectText,
@@ -262,6 +263,8 @@ function sendCommunicationAiError(res, error) {
   return res.status(status).json({
     error: {
       ...(error && error.code ? { code: error.code } : {}),
+      ...(error && error.activeFloorGeneration !== undefined
+        ? { activeFloorGeneration: error.activeFloorGeneration } : {}),
       message: (error && error.message) || 'Communication AI request failed'
     }
   });
@@ -285,11 +288,12 @@ async function generateCommunicationSentences(req, res) {
         message: 'Communication AI is not configured'
       });
     }
+    req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
-    return res
-      .status(200)
-      .json(await communicationAi.generateSentenceCandidates(process.env.CARE_NEXT_ENABLED === 'true'
-        ? { ...req.body, context: { scene: req.body && req.body.context && req.body.context.scene } } : req.body));
+    const result = await communicationAi.generateSentenceCandidates(process.env.CARE_NEXT_ENABLED === 'true'
+      ? { ...req.body, context: { scene: req.body && req.body.context && req.body.context.scene } } : req.body);
+    req.assertCommunicationTurnActive?.();
+    return res.status(200).json(result);
   } catch (error) {
     return sendCommunicationAiError(res, error);
   }
@@ -347,8 +351,11 @@ async function resegmentCommunicationText(req, res) {
         message: 'Communication AI is not configured'
       });
     }
+    req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
-    return res.status(200).json(await communicationAi.resegmentText(req.body));
+    const result = await communicationAi.resegmentText(req.body);
+    req.assertCommunicationTurnActive?.();
+    return res.status(200).json(result);
   } catch (error) {
     return sendCommunicationAiError(res, error);
   }
@@ -364,10 +371,11 @@ async function normalizeCommunicationDialectText(req, res) {
   }
 
   try {
+    req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
-    return res
-      .status(200)
-      .json(await communicationAi.normalizeDialectText(req.body));
+    const result = await communicationAi.normalizeDialectText(req.body);
+    req.assertCommunicationTurnActive?.();
+    return res.status(200).json(result);
   } catch (error) {
     return sendCommunicationAiError(res, error);
   }
@@ -384,8 +392,10 @@ async function recognizeCommunicationDialectAudio(req, res) {
 
   try {
     const audio = req && req.files && req.files.audio && req.files.audio[0];
+    req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await provider.recognize(audio);
+    req.assertCommunicationTurnActive?.();
     setCommunicationPrivateResponseHeaders(res);
     return res.status(200).json(result);
   } catch (error) {
@@ -463,8 +473,10 @@ async function synthesizeCommunicationSpeech(req, res) {
   }
 
   try {
+    req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await provider.synthesize(req.body);
+    req.assertCommunicationTurnActive?.();
     res.set('Content-Type', result.contentType);
     setCommunicationPrivateResponseHeaders(res);
     return res.status(200).send(result.data);
@@ -488,6 +500,7 @@ async function editPhrase(req, res) {
   }
 
   try {
+    req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     const response = await provider.client.chat.completions.create({
       model: provider.model,
@@ -507,6 +520,7 @@ async function editPhrase(req, res) {
       usage: response.usage || null
     });
 
+    req.assertCommunicationTurnActive?.();
     const editedPhrase = response.choices[0]?.message?.content;
     if (editedPhrase) return res.status(200).json({ phrase: editedPhrase });
     return sendCommunicationAiError(res, {
