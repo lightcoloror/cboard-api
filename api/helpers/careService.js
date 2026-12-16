@@ -1,6 +1,7 @@
 'use strict';
 const crypto = require('crypto');
 const policy = require('./carePolicy');
+const { createCorrectionGovernanceStore } = require('./correctionGovernanceStore');
 const id = () => crypto.randomBytes(16).toString('hex');
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -79,7 +80,9 @@ function createCareService({ store, encryption, media, mediaQuota = null, now = 
     return { doc, state };
   }
   async function save(doc, state, actor) {
-    if (Buffer.byteLength(JSON.stringify(state)) > 5 * 1024 * 1024) fail(413, 'PROFILE_CAPACITY_REACHED');
+    // Leave room for each active correction's tombstone and revocation audit.
+    const revokeReserve = state.corrections ? Object.keys(state.corrections.rules).length * 512 : 0;
+    if (Buffer.byteLength(JSON.stringify(state)) + revokeReserve > 5 * 1024 * 1024) fail(413, 'PROFILE_CAPACITY_REACHED');
     const sealed = encryption.seal(state, `profile:${doc._id}`);
     return store.casProfile(doc._id, doc.rev, { sealed, rev: doc.rev + 1, members: Object.keys(state.grants) }, { expectedOwner: doc.owner, actor });
   }
@@ -122,6 +125,37 @@ function createCareService({ store, encryption, media, mediaQuota = null, now = 
     fail(409, 'RETRY_CONCURRENT_CHANGE');
   }
   return {
+    async corrections(user, profileId, operation, body, proposalId) {
+      const openCorrections = (state, doc) => createCorrectionGovernanceStore(state.corrections, {
+        workspaceId: doc.familyId, profileId: doc._id, now
+      });
+      if (['list', 'snapshot', 'confirmSnapshot'].includes(operation)) {
+        const { doc, state } = await load(profileId, user);
+        await checkEntitlement(doc.familyId, 'download');
+        const corrections = openCorrections(state, doc);
+        if (operation === 'list') return { proposals: corrections.list(user, state.grants[user].includes('members.manage')) };
+        if (operation === 'confirmSnapshot') return corrections.confirmSnapshot(body).value;
+        return corrections.snapshot();
+      }
+
+      const adminOperation = operation === 'review' || operation === 'revoke';
+      return mutate(profileId, user, adminOperation ? 'members.manage' : 'library.edit', (state, doc) => {
+        const corrections = openCorrections(state, doc);
+        let result;
+        switch (operation) {
+          case 'create': result = corrections.create(user, body); break;
+          case 'submit': result = corrections.submit(user, proposalId, body); break;
+          case 'withdraw': result = corrections.withdraw(user, proposalId, body); break;
+          case 'review': result = corrections.review(user, proposalId, body); break;
+          case 'revoke': result = corrections.revoke(proposalId, body); break;
+          default: fail(400, 'UNKNOWN_CORRECTION_OPERATION');
+        }
+        if (result.noWrite) return result;
+        state.corrections = result.state;
+        audit(state, user, `correction.${operation}`, proposalId || body.proposalId, doc.rev + 1);
+        return { value: result.value };
+      }, operation === 'revoke' || operation === 'withdraw');
+    },
     async transferAdmin(user, profileId, body) {
       if (!validId(body.member) || !validId(body.operationId)) fail(400, 'INVALID_ADMINISTRATOR');
       for (let attempt = 0; attempt < 8; attempt++) {
