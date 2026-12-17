@@ -17,6 +17,19 @@ const normalizeDigest = value => {
   return value.toLowerCase();
 };
 
+function releaseAudioBytes(session) {
+  return {
+    ...session,
+    bufferedBytes: 0,
+    chunks: session.chunks.map(({ bytes, ...ack }) => ack)
+  };
+}
+
+function revokeRecognition(session) {
+  const { recognitionResult, recognitionError, ...metadata } = releaseAudioBytes(session);
+  return { ...metadata, recognitionStatus: 'revoked' };
+}
+
 // Adapters must serialize transact() per accountScope/audioId, applying the
 // returned session and exposing its value atomically. A read returns only value.
 // Returning or throwing without a session change must leave stored data untouched.
@@ -65,7 +78,17 @@ function createMemoryAudioUploadStorage({
     return value;
   }
 
-  return { transact };
+  function revokeSealedRecognitions({ accountScope, turnId, activeFloorGeneration }) {
+    for (const [key, session] of entries) {
+      if (session.accountScope === accountScope && session.turnId === turnId &&
+        session.status === 'sealed' && session.generation < activeFloorGeneration &&
+        session.recognitionStatus !== 'revoked') {
+        store(key, accountScope, session, revokeRecognition(session));
+      }
+    }
+  }
+
+  return { transact, revokeSealedRecognitions };
 }
 
 function publicSession(session) {
@@ -108,6 +131,12 @@ function createAudioUploadSessionStore({ turnControl, storage, now = Date.now } 
     }
     return adapter.transact(input, session => {
       if (!session && requireSession) throw turnError(404, 'UPLOAD_NOT_FOUND');
+      if (session?.status === 'sealed' && session.recognitionStatus !== 'revoked' &&
+        isRecognitionRevoked(turnControl, session)) {
+        const revoked = revokeRecognition(session);
+        const change = update(revoked);
+        return { ...change, session: change.session || revoked };
+      }
       return update(session);
     });
   }
@@ -213,23 +242,25 @@ function createAudioUploadSessionStore({ turnControl, storage, now = Date.now } 
       const sealed = {
         ...session, status: 'sealed', audioReceipt: 'audio_' + identity,
         recognitionId: 'asr_' + identity,
-        recognitionStatus: isRecognitionRevoked(turnControl, session) ? 'revoked' : 'queued',
+        recognitionStatus: 'queued',
         expiresAt: now() + SEALED_RETENTION_MS
       };
-      return { session: sealed, value: publicSession(sealed) };
+      const committed = isRecognitionRevoked(turnControl, session) ? revokeRecognition(sealed) : sealed;
+      return { session: committed, value: publicSession(committed) };
     });
   }
 
   function takeRecognition(input) {
     return transact(input, session => {
-      if (session.recognitionStatus !== 'queued' || isRecognitionRevoked(turnControl, session)) return { value: null };
+      if (session.recognitionStatus !== 'queued') return { value: null };
       const buffer = Buffer.concat(session.chunks.map(chunk => chunk.bytes), session.totalBytes);
       const running = { ...session, recognitionStatus: 'running' };
       return {
         session: running,
         value: {
           audio: { buffer, mimetype: session.contentType },
-          turnId: session.turnId, generation: session.generation
+          turnId: session.turnId, generation: session.generation,
+          attempt: session.recognitionAttempt || 0
         }
       };
     });
@@ -238,23 +269,23 @@ function createAudioUploadSessionStore({ turnControl, storage, now = Date.now } 
   function releaseUnstartedRecognition(input) {
     return transact(input, session => {
       if (session.recognitionStatus !== 'running') return {};
-      const recognitionStatus = isRecognitionRevoked(turnControl, session) ? 'revoked' : 'queued';
-      return { session: { ...session, recognitionStatus } };
+      return { session: { ...session, recognitionStatus: 'queued' } };
     });
   }
 
-  function finishRecognition(input, { result, errorCode }) {
+  function finishRecognition(input, { result, errorCode, retryable = false }) {
     return transact(input, session => {
       if (session.recognitionStatus !== 'running') return { value: statusOf(session) };
-      if (isRecognitionRevoked(turnControl, session)) {
-        const revoked = { ...session, recognitionStatus: 'revoked' };
-        return { session: revoked, value: publicSession(revoked) };
+      if (retryable) {
+        const queued = {
+          ...session, recognitionStatus: 'queued',
+          recognitionAttempt: (session.recognitionAttempt || 0) + 1
+        };
+        return { session: queued, value: publicSession(queued) };
       }
       const completed = {
-        ...session,
+        ...releaseAudioBytes(session),
         recognitionStatus: result ? 'completed' : 'failed',
-        bufferedBytes: 0,
-        chunks: session.chunks.map(({ bytes, ...ack }) => ack),
         recognitionResult: result,
         recognitionError: errorCode
       };
@@ -262,9 +293,13 @@ function createAudioUploadSessionStore({ turnControl, storage, now = Date.now } 
     });
   }
 
+  function revokeSealedRecognitions(turn) {
+    return adapter.revokeSealedRecognitions?.(turn);
+  }
+
   return {
     initSession, getSessionStatus, appendChunk, commitUpload, takeRecognition,
-    releaseUnstartedRecognition, finishRecognition
+    releaseUnstartedRecognition, finishRecognition, revokeSealedRecognitions
   };
 }
 

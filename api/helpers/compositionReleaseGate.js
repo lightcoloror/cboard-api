@@ -3,12 +3,13 @@
 const { extractHighRiskSpans } = require('./highRiskSpanGuard');
 
 function assessCompositionRelease({ sourceText, candidates, approvedTemplates = [] }) {
-  const { negations, quantities } = extractHighRiskSpans(sourceText);
+  const { negations, medication, quantities } = extractHighRiskSpans(sourceText);
   const roleText = sourceText.normalize('NFKC').replace(/\s+/g, '');
   const roles = /(?:(?:我|你|您|他|她|佢|我们|你们|他们).*?(?:給|给|畀|遞|递|送|递交|拿|还|還|交|借).*?(?:我|你|您|他|她|佢))|(?:給|给|畀|遞|递|送|递交|还|還|交|借)(?:我|你|您|他|她|佢)/.test(roleText);
   const risks = [
     ...(quantities.length ? ['quantity'] : []),
     ...(negations.length ? ['negation'] : []),
+    ...(medication.length ? ['medication'] : []),
     ...(roles ? ['role_direction'] : [])
   ];
   if (!risks.length) return null;

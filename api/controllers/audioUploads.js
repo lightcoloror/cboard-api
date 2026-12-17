@@ -1,11 +1,13 @@
 'use strict';
 
 const express = require('express');
+const { createHash } = require('crypto');
 const { MAX_CHUNK_BYTES, isRecognitionRevoked, hideRevokedRecognition } = require('../helpers/audioUploadSessionStore');
 const { turnError } = require('../helpers/turnInterruptControl');
 
 const UPLOAD = '/audio-uploads/:audioId';
 const ASR_OPERATION = 'recognizeCommunicationDialectAudio';
+const TERMINAL_ASR_STATUSES = new Set([400, 413, 415, 422]);
 const TURN_OPERATIONS = new Set([
   ASR_OPERATION, 'generateCommunicationSentences', 'resegmentCommunicationText',
   'normalizeCommunicationDialectText', 'editPhrase', 'synthesizeCommunicationSpeech',
@@ -150,6 +152,12 @@ function createAudioUploadRouter({
     // claimed the job. Replays and status reads never re-enter metering.
     req.swagger = { operation: { operationId: ASR_OPERATION } };
     req.body = { recognitionId: status.recognitionId };
+    const requestId = req.get('Idempotency-Key');
+    if (job.attempt && requestId) {
+      // Keep the original receipt for reconciliation and meter this new provider call separately.
+      req.headers['idempotency-key'] = 'asr_' + createHash('sha256')
+        .update(JSON.stringify([requestId, status.recognitionId, job.attempt])).digest('hex');
+    }
     let providerStarted = false;
     try {
       // Metering either awaits run or handles the rejection itself. A rejected
@@ -170,17 +178,22 @@ function createAudioUploadRouter({
         if (!provider) throw turnError(503, 'ASR_NOT_CONFIGURED');
         if (req.careUsage) req.careUsage.markProviderStarted();
         providerStarted = true;
+        let result;
         try {
-          const result = await provider.recognize(job.audio);
-          const completed = await store.finishRecognition(key, { result });
-          if (!res.destroyed) return sendStatus(res, key, completed);
+          result = await provider.recognize(job.audio);
         } catch (error) {
-          const failed = await store.finishRecognition(key, { errorCode: error.code || 'ASR_RECOGNITION_FAILED' });
+          const failed = await store.finishRecognition(key, {
+            errorCode: error.code || 'ASR_RECOGNITION_FAILED',
+            retryable: !TERMINAL_ASR_STATUSES.has(error.status)
+          });
           if (!res.destroyed) {
             if (isRecognitionRevoked(turnControl, turn)) return sendStatus(res, key, failed);
             return sendError(res, error);
           }
+          return;
         }
+        const completed = await store.finishRecognition(key, { result });
+        if (!res.destroyed) return sendStatus(res, key, completed);
       });
     } finally {
       try {
@@ -193,9 +206,12 @@ function createAudioUploadRouter({
 
   router.post('/turns/:turnId/interrupt', requireBearer, handle(async (req, res) => {
     const { generation, opId, playedPrefix } = req.body || {};
+    const account = accountScope(req);
+    const { turnId } = req.params;
     const result = turnControl.interruptTurn({
-      accountScope: accountScope(req), turnId: req.params.turnId, generation, opId, playedPrefix
+      accountScope: account, turnId, generation, opId, playedPrefix
     });
+    await store.revokeSealedRecognitions({ accountScope: account, turnId, activeFloorGeneration: result.activeFloorGeneration });
     res.status(200).json(result);
   }));
 

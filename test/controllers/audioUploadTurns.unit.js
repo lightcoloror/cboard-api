@@ -26,14 +26,15 @@ function deferred() {
   return { promise, resolve };
 }
 
-function fixture({ recognize = async () => ({ text: 'synthetic transcript' }), meterRecognition } = {}) {
+function fixture({ recognize = async () => ({ text: 'synthetic transcript' }), meterRecognition, maxAccountBytes } = {}) {
   const app = express();
   const turnControl = createTurnInterruptControl();
-  const storage = createMemoryAudioUploadStorage();
+  const storage = createMemoryAudioUploadStorage({ maxAccountBytes });
   const writes = [];
   const store = createAudioUploadSessionStore({
     turnControl,
     storage: {
+      ...storage,
       transact(input, update) {
         return storage.transact(input, session => {
           const change = update(session);
@@ -196,6 +197,86 @@ describe('Resumable communication audio uploads', () => {
     assert.equal(completed.body.recognitionId, queued.body.recognitionId);
     assert.equal(completed.body.audioReceipt, queued.body.audioReceipt);
     assert.equal(called, 1);
+  });
+
+  for (const [errorProperties, status] of [
+    [{ status: 503 }, 503],
+    [{ status: 429 }, 429],
+    [{ status: 408 }, 408],
+    [{ name: 'TimeoutError' }, 500],
+    [{ code: 'ECONNRESET' }, 500]
+  ]) {
+    it('retries the same sealed audio after ' + (errorProperties.code || errorProperties.name || status), async () => {
+      let attempts = 0;
+      const billedAttempts = new Set();
+      const { client } = fixture({
+        meterRecognition(req, res, next) {
+          const requestId = req.get('Idempotency-Key');
+          assert.ok(requestId);
+          assert.ok(!billedAttempts.has(requestId));
+          billedAttempts.add(requestId);
+          return next();
+        },
+        recognize: async file => {
+          assert.deepEqual(file.buffer, audio);
+          if (++attempts === 1) throw Object.assign(new Error('synthetic failure'), errorProperties);
+          return { text: 'synthetic transcript' };
+        }
+      });
+      const commit = () => asAlice(client.post(upload + '/commit')).set('Idempotency-Key', 'original-key');
+
+      await uploadAll(client);
+      await commit().expect(status);
+      const queued = await asAlice(client.get(upload)).expect(200);
+      assert.equal(queued.body.recognitionStatus, 'queued');
+      assert.equal(queued.body.recognitionError, undefined);
+      const completed = await commit().expect(200);
+      assert.equal(completed.body.recognitionStatus, 'completed');
+      assert.equal(completed.body.recognitionId, queued.body.recognitionId);
+      assert.equal(completed.body.audioReceipt, queued.body.audioReceipt);
+      await commit().expect(200, completed.body);
+      assert.equal(attempts, 2);
+      assert.equal(billedAttempts.size, 2);
+    });
+  }
+
+  for (const status of [413, 415, 422]) {
+    it('finalizes a deterministic ASR rejection and frees bytes after HTTP ' + status, async () => {
+      let attempts = 0;
+      const { client } = fixture({
+        maxAccountBytes: audio.length,
+        recognize: async () => {
+          attempts += 1;
+          throw Object.assign(new Error('invalid audio'), { status });
+        }
+      });
+      await uploadAll(client);
+      await asAlice(client.post(upload + '/commit')).expect(status);
+      await asAlice(client.post(upload + '/commit')).expect('Recognition-Status', 'failed').expect(200);
+      assert.equal(attempts, 1);
+      await asAlice(client.post(upload + '-next')).send(init).expect(200);
+      const nextChunk = asAlice(client.put(upload + '-next')).set('Content-Type', 'application/octet-stream')
+        .set('Upload-Offset', '0').set('X-Chunk-Sha256', digest(audio)).send(audio);
+      await nextChunk.expect(200);
+    });
+  }
+
+  it('frees sealed revoked audio immediately and keeps its checksum and chunk acknowledgments', async () => {
+    const { client, store } = fixture({ maxAccountBytes: audio.length });
+    await uploadAll(client);
+    const sealed = store.commitUpload(key);
+    await asAlice(client.post(interrupt)).send({ generation: 1, opId: 'stop-sealed' }).expect(200);
+    const nextKey = { ...key, audioId: 'audio-2' };
+    store.initSession({ ...init, ...nextKey, generation: 2 });
+    assert.deepEqual(store.appendChunk({
+      ...nextKey, expectedOffset: 0, chunkSha256: digest(audio), chunkBuffer: audio
+    }), { uploadOffset: audio.length });
+
+    const revoked = await asAlice(client.post(upload + '/commit')).expect(200);
+    assert.equal(revoked.body.recognitionStatus, 'revoked');
+    assert.equal(revoked.body.audioReceipt, sealed.audioReceipt);
+    await put(client, 0, audio).expect(200, { uploadOffset: audio.length });
+    await asAlice(client.post(upload)).send({ ...init, sha256: 'a'.repeat(64) }).expect(409);
   });
 
   it('rejects incorrect chunk and whole-file SHA-256 without running ASR', async () => {

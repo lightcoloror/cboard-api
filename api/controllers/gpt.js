@@ -1,5 +1,6 @@
 const { createPictogramAssetIdentity } = require('../helpers/pictogramAssetIdentity');
 const { assessCompositionRelease } = require('../helpers/compositionReleaseGate');
+const { guardHighRiskSpans } = require('../helpers/highRiskSpanGuard');
 const { createCommunicationAi } = require('../helpers/communicationAi');
 const { validateResegmentSource } = require('../helpers/resegmentationContract');
 const {
@@ -384,6 +385,9 @@ async function generateCommunicationPictogram(req, res) {
     }
     req.assertCommunicationTurnActive?.();
     setCommunicationPrivateResponseHeaders(res);
+    if (payload.visualReview === 'blocked') {
+      return res.status(422).json({ error: { code: 'PICTOGRAM_VISUAL_REVIEW_BLOCKED' } });
+    }
     return res.status(200).json(payload);
   } catch (error) {
     return sendCommunicationAiError(res, error);
@@ -619,7 +623,13 @@ async function editPhrase(req, res) {
 
     req.assertCommunicationTurnActive?.();
     const editedPhrase = response.choices[0]?.message?.content;
-    if (editedPhrase) return res.status(200).json({ phrase: editedPhrase });
+    if (editedPhrase) {
+      const { passed, safeText, guardStatus, violations } = guardHighRiskSpans(phraseToEdit, editedPhrase);
+      return res.status(200).json({
+        phrase: safeText,
+        ...(!passed ? { guardStatus, violations } : {})
+      });
+    }
     return sendCommunicationAiError(res, {
       status: 502,
       message: 'AI returned no edited phrase'

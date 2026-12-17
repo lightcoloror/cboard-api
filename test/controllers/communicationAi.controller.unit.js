@@ -1,8 +1,11 @@
 'use strict';
 
 const chai = require('chai');
+const nock = require('nock');
+const sharp = require('sharp');
 const gptController = require('../../api/controllers/gpt');
 const communicationAiUsage = require('../../api/helpers/communicationAiUsage');
+const visualReview = require('../../api/helpers/pictogramVisualReview');
 
 const expect = chai.expect;
 const AI_ENV_KEYS = [
@@ -12,6 +15,7 @@ const AI_ENV_KEYS = [
   'AI_MODEL',
   'AI_REQUEST_TIMEOUT_MS',
   'AI_IMAGE_MODEL',
+  'PICTOGRAM_REVIEW_GENERATED',
   'AI_IMAGE_REQUEST_TIMEOUT_MS',
   'AI_TTS_PROVIDER',
   'AI_TTS_API_KEY',
@@ -89,6 +93,7 @@ describe('Communication AI controller configuration', function() {
   const originalEnv = {};
   const originalFetch = global.fetch;
   const originalGetMonthlyUsage = communicationAiUsage.getMonthlyUsage;
+  const originalSettleUsage = communicationAiUsage.settleAndRecordCommunicationAiUsage;
 
   before(function() {
     AI_ENV_KEYS.forEach(key => {
@@ -116,6 +121,7 @@ describe('Communication AI controller configuration', function() {
 
   afterEach(function() {
     communicationAiUsage.getMonthlyUsage = originalGetMonthlyUsage;
+    communicationAiUsage.settleAndRecordCommunicationAiUsage = originalSettleUsage;
   });
 
   it('returns only the authenticated user current-month usage summary', async function() {
@@ -468,19 +474,70 @@ describe('Communication AI controller configuration', function() {
     const harness = createResponseHarness();
     let providerStarts = 0;
 
-    await gptController.generateCommunicationPictogram({
-      body: { label: '两杯水' },
-      careUsage: { markProviderStarted: () => { providerStarts += 1; } }
-    }, harness.response);
+    for (const label of ['两杯水', '阿司匹林']) {
+      await gptController.generateCommunicationPictogram({
+        body: { label },
+        careUsage: { markProviderStarted: () => { providerStarts += 1; } }
+      }, harness.response);
 
-    expect(providerStarts).to.equal(0);
-    expect(harness.value.statusCode).to.equal(422);
-    expect(harness.value.body).to.deep.equal({ error: {
-      code: 'PICTOGRAM_COMPOSITION_ABSTAINED',
-      decision: 'abstain',
-      reason: 'reviewed_template_missing',
-      fallbackText: '两杯水'
-    } });
+      expect(providerStarts).to.equal(0);
+      expect(harness.value.statusCode).to.equal(422);
+      expect(harness.value.body).to.deep.equal({ error: {
+        code: 'PICTOGRAM_COMPOSITION_ABSTAINED',
+        decision: 'abstain',
+        reason: 'reviewed_template_missing',
+        fallbackText: label
+      } });
+    }
+  });
+
+  it('returns 422 without image bytes when visual review blocks the draft', async function() {
+    const origin = 'https://visual-review-fixture.example.invalid';
+    process.env.AI_API_KEY = 'fixture';
+    process.env.AI_BASE_URL = origin + '/v1';
+    process.env.AI_IMAGE_MODEL = 'fixture-image';
+    process.env.PICTOGRAM_REVIEW_GENERATED = 'true';
+    communicationAiUsage.settleAndRecordCommunicationAiUsage = async () => {};
+    const image = await sharp({
+      create: { width: 128, height: 128, channels: 3, background: '#345678' }
+    }).png().toBuffer();
+    const scope = nock(origin).post('/v1/images/generations')
+      .reply(200, { data: [{ b64_json: image.toString('base64') }] });
+    const originalReviewer = visualReview.reviewer;
+    visualReview.reviewer = async () => 'blocked';
+    try {
+      const harness = createResponseHarness();
+      await gptController.generateCommunicationPictogram({ body: { label: '水' } }, harness.response);
+      expect(scope.isDone()).to.equal(true);
+      expect(harness.value.statusCode).to.equal(422);
+      expect(harness.value.body).to.deep.equal({ error: { code: 'PICTOGRAM_VISUAL_REVIEW_BLOCKED' } });
+    } finally {
+      visualReview.reviewer = originalReviewer;
+      nock.cleanAll();
+    }
+  });
+
+  it('returns the original phrase and reason codes when a proposed edit drops negation', async function() {
+    const origin = 'https://edit-phrase-fixture.example.invalid';
+    process.env.AI_API_KEY = 'fixture';
+    process.env.AI_BASE_URL = origin + '/v1';
+    process.env.AI_MODEL = 'fixture-chat';
+    communicationAiUsage.settleAndRecordCommunicationAiUsage = async () => {};
+    const scope = nock(origin).post('/v1/chat/completions')
+      .reply(200, { choices: [{ message: { content: '喝水' } }] });
+    try {
+      const harness = createResponseHarness();
+      await gptController.editPhrase({ body: { phrase: '不要喝水', language: 'zh' } }, harness.response);
+      expect(scope.isDone()).to.equal(true);
+      expect(harness.value.statusCode).to.equal(200);
+      expect(harness.value.body).to.deep.equal({
+        phrase: '不要喝水',
+        guardStatus: 'blocked_reverted',
+        violations: ['NEGATION_SCOPE_CHANGED']
+      });
+    } finally {
+      nock.cleanAll();
+    }
   });
 
   it('does not accept a background removal image when its provider is unconfigured', async function() {

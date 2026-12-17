@@ -31,11 +31,28 @@ describe('High-risk expression spans', () => {
 
       const ai = fakeAi(JSON.stringify({ normalizedText: candidateText }));
       const dialect = await ai.normalizeDialectText({ text: ' ' + sourceText + ' ', dialect: 'cantonese' });
-      assert.equal(dialect.normalizedText, ' ' + sourceText + ' ');
+      assert.equal(dialect.normalizedText, sourceText);
       assert.equal(dialect.guardStatus, 'blocked_reverted');
       assert(dialect.violations.includes(violation));
     });
   }
+
+  it('protects English negation and Chinese stop words', () => {
+    for (const word of ['not', 'no', "don't", 'don’t', 'never']) {
+      assert(guardHighRiskSpans(word + ' call', 'call').violations.includes('NEGATION_SCOPE_CHANGED'));
+    }
+    for (const word of ['停止', '禁止', '拒绝', '免', '非', '否', '咪']) {
+      assert(guardHighRiskSpans(word + '进食', '进食').violations.includes('NEGATION_SCOPE_CHANGED'));
+    }
+    assert.equal(guardHighRiskSpans('note the noise', 'notice the sound').passed, true);
+  });
+
+  it('matches a cleaned dialect source before deciding whether to revert', async () => {
+    const ai = fakeAi('{"normalizedText":"不要喝水"}');
+    const result = await ai.normalizeDialectText({ text: ' \u0000唔好飲水 ', dialect: 'cantonese' });
+    assert.equal(result.normalizedText, '不要喝水');
+    assert.equal(result.guardStatus, undefined);
+  });
 
   it('allows supported Cantonese negation and quantity forms with the same scope', () => {
     assert.equal(guardHighRiskSpans('唔好飲兩杯水', '不要喝2杯水。').passed, true);

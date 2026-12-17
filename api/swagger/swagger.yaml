@@ -3612,7 +3612,7 @@ paths:
           schema:
             $ref: "#/definitions/CommunicationPictogramGenerationResponse"
         "422":
-          description: A high-risk composition has no approved template. Retain the original text.
+          description: The composition requires an approved template or the generated image failed visual review.
         default:
           description: Error
           schema:
@@ -6268,6 +6268,13 @@ definitions:
         type: boolean
       needClarify:
         type: boolean
+      guardStatus:
+        type: string
+        enum: [blocked_reverted]
+      violations:
+        type: array
+        items:
+          type: string
       provider:
         type: string
       model:
@@ -6628,3 +6635,10 @@ definitions:
       properties:
         phrase:
           type: "string"
+        guardStatus:
+          type: string
+          enum: [blocked_reverted]
+        violations:
+          type: array
+          items:
+            type: string

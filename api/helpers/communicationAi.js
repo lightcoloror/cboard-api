@@ -548,7 +548,7 @@ function createCommunicationAi({ client, model, onUsage, onSentenceProviderStart
       throw createHttpError('AI returned no dialect normalization', 502);
     }
 
-    const check = guardHighRiskSpans(input.text, normalizedText);
+    const check = guardHighRiskSpans(sourceText, normalizedText);
     return {
       sourceText,
       normalizedText: check.safeText,

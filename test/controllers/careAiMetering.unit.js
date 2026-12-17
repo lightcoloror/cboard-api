@@ -3,21 +3,27 @@ const assert = require('assert').strict;
 const { EventEmitter } = require('events');
 const { createCareAiMetering, OPERATIONS } = require('../../api/helpers/careAiMetering');
 // Generic metering lifecycle stays compatible; replayable text is covered by HTTP tests.
-function fixture() {
+function fixture(operation = 'editPhrase') {
   const calls = []; let receipt = null;
   const service = {
     reserve: async () => receipt ? { ...receipt, duplicate: true } : (receipt = { status: 'reserved' }),
     settle: async (funding, actor, request, units) => { calls.push(units); receipt.status = units ? 'settled' : 'released'; }
   };
-  const middleware = createCareAiMetering({ env: { CARE_NEXT_ENABLED: 'true', CARE_AI_PRICE_POLICY: JSON.stringify({ editPhrase: { reservationUnits: 10, fixedUnits: 1, tokensPerUnit: 10 } }) },
+  const middleware = createCareAiMetering({ env: { CARE_NEXT_ENABLED: 'true', CARE_AI_PRICE_POLICY: JSON.stringify({ [operation]: { reservationUnits: 10, fixedUnits: 1, tokensPerUnit: 10 } }) },
     runtimeFactory: () => service, authorizeProfile: async () => {} });
   const req = { user: { id: 'actor' }, headers: { 'x-care-funding-id': 'fund', 'x-care-profile-id': 'patient', 'idempotency-key': 'request' },
-    swagger: { operation: { operationId: 'editPhrase' } }, body: { labels: ['合成'] } };
+    swagger: { operation: { operationId: operation } }, body: { labels: ['合成'] } };
   const res = new EventEmitter(); res.statusCode = 200; res.set = () => res;
   res.status = code => { res.statusCode = code; return res; }; res.json = value => { res.body = value; return res; };
   return { middleware, req, res, calls };
 }
 describe('AI quota request lifecycle', () => {
+  it('reserves and settles funding for Omni audio understanding', async () => {
+    const f = fixture('understandCommunicationOmniAudio');
+    await f.middleware(f.req, f.res, () => f.req.careUsage.markProviderStarted());
+    f.res.emit('finish');
+    assert.deepEqual(f.calls, [1]);
+  });
   it('refuses every online AI operation when trial and family billing flags disagree', async () => {
     for (const enabled of [undefined, 'false']) {
       const middleware = createCareAiMetering({ env: {

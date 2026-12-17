@@ -122,4 +122,22 @@ describe('Pictogram byte identity and composition release', () => {
     assert.equal(decide([assets[0], asset('sha256:drink', false)]).reason, 'composition_unchecked');
     assert.equal(decide([assets[0], { ...assets[1], semantics: { relation: 'conflict' } }]).reason, 'composition_conflict');
   });
+
+  it('requires the reviewed template to cover medication as well as negation', () => {
+    const sourceText = '不用阿司匹林';
+    const assetIdentity = {
+      assetId: 'sha256:reviewed', reviewVersion: 'image-v1',
+      reviewStatus: 'approved_equivalent', abstainEligibility: true
+    };
+    const candidates = [{ assetIdentity }];
+    const template = { sourceText, reviewVersion: 'template-v1', assets: [assetIdentity] };
+    const decide = risks => assessCompositionRelease({
+      sourceText, candidates, approvedTemplates: [{ ...template, risks }]
+    });
+
+    assert.equal(decide(['negation']).reason, 'reviewed_template_missing');
+    assert.deepEqual(decide(['negation', 'medication']), {
+      decision: 'approved_equivalent', reviewVersion: 'template-v1'
+    });
+  });
 });

@@ -55,7 +55,7 @@ function replayableResponse(operation, status, body, input) {
 const OPERATIONS = new Set([
   'editPhrase', 'generateCommunicationSentences', 'resegmentCommunicationText',
   'synthesizeCommunicationSpeech', 'normalizeCommunicationDialectText',
-  'recognizeCommunicationDialectAudio', 'recognizeCommunicationImageText',
+  'recognizeCommunicationDialectAudio', 'understandCommunicationOmniAudio', 'recognizeCommunicationImageText',
   'suggestCommunicationPictogramMetadata', 'generateCommunicationPictogram', 'removeCommunicationImageBackground'
 ]);
 

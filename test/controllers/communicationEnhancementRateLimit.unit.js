@@ -52,8 +52,9 @@ describe('Communication enhancement rate limit', function() {
       limiters: { minute: { consume: async () => { calls.push('minute'); return {}; } }, monthly: { consume: async () => { throw new Error('Old monthly billing must not execute'); } } }
     });
     const harness = createResponseHarness();
-    await middleware(createRequest('generateCommunicationSentences'), harness.response, () => calls.push('next'));
+    await middleware(createRequest('understandCommunicationOmniAudio'), harness.response, () => calls.push('next'));
     expect(calls).to.deep.equal(['minute', 'next']);
+    expect(OPERATION_COSTS.understandCommunicationOmniAudio).to.equal(4);
   });
   it('enables safe defaults in production and stays off in development', function() {
     expect(
