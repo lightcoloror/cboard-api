@@ -142,8 +142,8 @@ function getCommunicationAi(req, resegmentRequestOptions, sentenceRequestOptions
         model: provider.model,
         resegmentRequestOptions,
         sentenceRequestOptions,
-        onSentenceProviderStart: () => {
-          req.assertCommunicationTurnActive?.();
+        onSentenceProviderStart: async () => {
+          await req.assertCommunicationTurnActive?.();
           if (req.careUsage) req.careUsage.markProviderStarted();
         },
         onUsage: event => recordCommunicationAiUsage(req, provider, event)
@@ -324,7 +324,7 @@ async function generateCommunicationSentences(req, res) {
         message: 'Communication AI is not configured'
       });
     }
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     const result = await communicationAi.generateSentenceCandidates(process.env.CARE_NEXT_ENABLED === 'true'
         ? {
             ...req.body,
@@ -335,7 +335,7 @@ async function generateCommunicationSentences(req, res) {
             }
           }
         : req.body);
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     return res.status(200).json(result);
   } catch (error) {
     return sendCommunicationAiError(res, error);
@@ -352,7 +352,7 @@ async function generateCommunicationPictogram(req, res) {
   }
 
   try {
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     const label = req.body && req.body.label;
     const composition = typeof label === 'string'
       ? assessCompositionRelease({ sourceText: label.trim(), candidates: [] })
@@ -380,10 +380,10 @@ async function generateCommunicationPictogram(req, res) {
       license: 'provider-terms'
     }, bytes);
     if (reviewer && process.env.PICTOGRAM_REVIEW_GENERATED === 'true') {
-      req.assertCommunicationTurnActive?.();
+      await req.assertCommunicationTurnActive?.();
       payload.visualReview = await reviewer(label, bytes, { privateImage: true });
     }
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     setCommunicationPrivateResponseHeaders(res);
     if (payload.visualReview === 'blocked') {
       return res.status(422).json({ error: { code: 'PICTOGRAM_VISUAL_REVIEW_BLOCKED' } });
@@ -419,10 +419,10 @@ async function resegmentCommunicationText(req, res) {
         message: 'Communication AI is not configured'
       });
     }
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await communicationAi.resegmentText(req.body);
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     return res.status(200).json(result);
   } catch (error) {
     return sendCommunicationAiError(res, error);
@@ -439,10 +439,10 @@ async function normalizeCommunicationDialectText(req, res) {
   }
 
   try {
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await communicationAi.normalizeDialectText(req.body);
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     setCommunicationPrivateResponseHeaders(res);
     return res.status(200).json(result);
   } catch (error) {
@@ -461,10 +461,10 @@ async function recognizeCommunicationDialectAudio(req, res) {
 
   try {
     const audio = req && req.files && req.files.audio && req.files.audio[0];
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await provider.recognize(audio);
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     setCommunicationPrivateResponseHeaders(res);
     return res.status(200).json(result);
   } catch (error) {
@@ -484,13 +484,13 @@ async function understandCommunicationOmniAudio(req, res) {
   try {
     const audio = req && req.files && req.files.audio && req.files.audio[0];
     const body = (req && req.body) || {};
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await provider.understand(audio, {
       context: body.context,
       pictogramVocabulary: body.pictogramVocabulary
     });
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     setCommunicationPrivateResponseHeaders(res);
     return res.status(200).json(result);
   } catch (error) {
@@ -509,10 +509,10 @@ async function recognizeCommunicationImageText(req, res) {
 
   try {
     const image = req && req.files && req.files.image && req.files.image[0];
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await communicationAi.recognizeImageText(image);
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     setCommunicationPrivateResponseHeaders(res);
     return res.status(200).json(result);
   } catch (error) {
@@ -531,10 +531,10 @@ async function suggestCommunicationPictogramMetadata(req, res) {
 
   try {
     const image = req && req.files && req.files.image && req.files.image[0];
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await communicationAi.suggestPictogramMetadata(image);
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     setCommunicationPrivateResponseHeaders(res);
     return res.status(200).json(result);
   } catch (error) {
@@ -553,10 +553,10 @@ async function removeCommunicationImageBackground(req, res) {
 
   try {
     const image = req && req.files && req.files.image && req.files.image[0];
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await provider.removeBackground(image);
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     setCommunicationPrivateResponseHeaders(res);
     return res.status(200).json(result);
   } catch (error) {
@@ -574,10 +574,10 @@ async function synthesizeCommunicationSpeech(req, res) {
   }
 
   try {
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await provider.synthesize(req.body);
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     res.set('Content-Type', result.contentType);
     setCommunicationPrivateResponseHeaders(res);
     return res.status(200).send(result.data);
@@ -601,7 +601,7 @@ async function editPhrase(req, res) {
   }
 
   try {
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     const response = await provider.client.chat.completions.create({
       model: provider.model,
@@ -621,7 +621,7 @@ async function editPhrase(req, res) {
       usage: response.usage || null
     });
 
-    req.assertCommunicationTurnActive?.();
+    await req.assertCommunicationTurnActive?.();
     const editedPhrase = response.choices[0]?.message?.content;
     if (editedPhrase) {
       const { passed, safeText, guardStatus, violations } = guardHighRiskSpans(phraseToEdit, editedPhrase);

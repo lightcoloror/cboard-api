@@ -38,7 +38,7 @@ function parseOffset(value) {
 }
 
 function createCommunicationTurnMiddleware(turnControl) {
-  return (req, res, next) => {
+  return async (req, res, next) => {
     const operation = req.swagger && req.swagger.operation && req.swagger.operation.operationId;
     const turnId = req.get('X-Turn-Id');
     const generation = req.get('X-Turn-Generation');
@@ -48,7 +48,7 @@ function createCommunicationTurnMiddleware(turnControl) {
     try {
       const turn = { accountScope: accountScope(req), turnId, generation: parseOffset(generation) };
       req.assertCommunicationTurnActive = () => turnControl.assertTurnStillActive(turn);
-      req.assertCommunicationTurnActive();
+      await req.assertCommunicationTurnActive();
       return next();
     } catch (error) {
       return sendError(res, error);
@@ -92,9 +92,9 @@ function createAudioUploadRouter({
   };
 
   const uploadKey = req => ({ accountScope: accountScope(req), audioId: req.params.audioId });
-  const sendStatus = (res, key, status, head = false) => {
+  const sendStatus = async (res, key, status, head = false) => {
     const turn = { accountScope: key.accountScope, turnId: status.turnId, generation: status.generation };
-    if (isRecognitionRevoked(turnControl, turn)) status = hideRevokedRecognition(status);
+    if (await isRecognitionRevoked(turnControl, turn)) status = hideRevokedRecognition(status);
     res.set('Upload-Offset', String(status.uploadOffset));
     res.set('Upload-Length', String(status.totalBytes));
     res.set('Upload-Status', status.status);
@@ -107,12 +107,12 @@ function createAudioUploadRouter({
   router.post(UPLOAD, requireBearer, handle(async (req, res) => {
     const key = uploadKey(req);
     const status = await store.initSession({ ...req.body, ...key });
-    sendStatus(res, key, status);
+    await sendStatus(res, key, status);
   }));
 
   const getStatus = head => handle(async (req, res) => {
     const key = uploadKey(req);
-    sendStatus(res, key, await store.getSessionStatus(key), head);
+    await sendStatus(res, key, await store.getSessionStatus(key), head);
   });
   router.head(UPLOAD, requireBearer, getStatus(true));
   router.get(UPLOAD, requireBearer, getStatus(false));
@@ -159,6 +159,8 @@ function createAudioUploadRouter({
         .update(JSON.stringify([requestId, status.recognitionId, job.attempt])).digest('hex');
     }
     let providerStarted = false;
+    let heartbeat;
+    let renewal;
     try {
       // Metering either awaits run or handles the rejection itself. A rejected
       // or abandoned request can release its claim before calling the provider.
@@ -169,7 +171,12 @@ function createAudioUploadRouter({
         }
 
         const turn = { ...key, turnId: job.turnId, generation: job.generation };
-        if (isRecognitionRevoked(turnControl, turn)) {
+        if (await isRecognitionRevoked(turnControl, turn)) {
+          if (req.careUsage) await req.careUsage.releaseUnexecuted();
+          if (!res.destroyed) return sendStatus(res, key, await store.getSessionStatus(key));
+          return;
+        }
+        if (!await store.renewRecognition(key, job.attemptId)) {
           if (req.careUsage) await req.careUsage.releaseUnexecuted();
           if (!res.destroyed) return sendStatus(res, key, await store.getSessionStatus(key));
           return;
@@ -178,26 +185,34 @@ function createAudioUploadRouter({
         if (!provider) throw turnError(503, 'ASR_NOT_CONFIGURED');
         if (req.careUsage) req.careUsage.markProviderStarted();
         providerStarted = true;
+        heartbeat = setInterval(() => {
+          if (renewal) return;
+          renewal = store.renewRecognition(key, job.attemptId).catch(() => false).finally(() => { renewal = null; });
+        }, 30000);
+        heartbeat.unref();
         let result;
         try {
           result = await provider.recognize(job.audio);
         } catch (error) {
           const failed = await store.finishRecognition(key, {
+            attemptId: job.attemptId,
             errorCode: error.code || 'ASR_RECOGNITION_FAILED',
             retryable: !TERMINAL_ASR_STATUSES.has(error.status)
           });
           if (!res.destroyed) {
-            if (isRecognitionRevoked(turnControl, turn)) return sendStatus(res, key, failed);
+            if (await isRecognitionRevoked(turnControl, turn)) return sendStatus(res, key, failed);
             return sendError(res, error);
           }
           return;
         }
-        const completed = await store.finishRecognition(key, { result });
+        const completed = await store.finishRecognition(key, { attemptId: job.attemptId, result });
         if (!res.destroyed) return sendStatus(res, key, completed);
       });
     } finally {
       try {
-        if (!providerStarted) await store.releaseUnstartedRecognition(key);
+        clearInterval(heartbeat);
+        if (renewal) await renewal;
+        if (!providerStarted) await store.releaseUnstartedRecognition(key, job.attemptId);
       } finally {
         activeRecognitions -= 1;
       }
@@ -208,7 +223,7 @@ function createAudioUploadRouter({
     const { generation, opId, playedPrefix } = req.body || {};
     const account = accountScope(req);
     const { turnId } = req.params;
-    const result = turnControl.interruptTurn({
+    const result = await turnControl.interruptTurn({
       accountScope: account, turnId, generation, opId, playedPrefix
     });
     await store.revokeSealedRecognitions({ accountScope: account, turnId, activeFloorGeneration: result.activeFloorGeneration });

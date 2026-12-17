@@ -39,7 +39,11 @@ const { createHttpErrorHandler } = require('./api/helpers/httpErrorResponse');
 const webCorsOptions = require('./api/helpers/webCorsOptions');
 const { createAudioUploadRouter, createCommunicationTurnMiddleware } = require('./api/controllers/audioUploads');
 const { createAudioUploadSessionStore } = require('./api/helpers/audioUploadSessionStore');
-const { createTurnInterruptControl } = require('./api/helpers/turnInterruptControl');
+const { createTurnInterruptControl, createMongoTurnInterruptStorage } = require('./api/helpers/turnInterruptControl');
+const { createMongoAudioUploadStorage } = require('./api/helpers/mongoAudioUploadStorage');
+const { createMongoAssetBaselineStorage } = require('./api/helpers/pictogramAssetIdentity');
+const { createPictogramSearch } = require('./api/helpers/pictogramSearch');
+const { fromEnvironment: loadCareEncryption } = require('./api/helpers/careCrypto');
 const { getCommunicationDialectAsrProvider } = require('./api/controllers/gpt');
 
 const app = express();
@@ -49,8 +53,6 @@ app.set('trust proxy', createTrustedProxyTrust(process.env));
 const authenticateBearer = require('./api/helpers/authenticateBearer').createBearerAuthenticator({
   auth, users: User, sessions: require('./api/helpers/deviceSessions')
 });
-
-const turnControl = createTurnInterruptControl();
 
 async function authenticateCommunicationBearer(req, token) {
   if (!await authenticateBearer(req, token)) return false;
@@ -73,6 +75,18 @@ if (config.appInsightConnectionString && config.env === 'production') {
 }
 
 swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
+  // Mongoose buffers during the initial connection. Keep the selected
+  // backend through outages so acknowledged writes and revocations stay shared.
+  const mongoSetting = process.env.COMMUNICATION_MONGO_PERSISTENCE;
+  const persistence = [1, 2].includes(db.readyState) &&
+    (mongoSetting === 'true' || (mongoSetting !== 'false' && config.env !== 'test'));
+  const turnControl = createTurnInterruptControl({
+    storage: persistence ? createMongoTurnInterruptStorage(db) : undefined
+  });
+  const audioStorage = persistence ? createMongoAudioUploadStorage(db, { crypto: loadCareEncryption() }) : undefined;
+  if (persistence) app.locals.pictogramSearch = createPictogramSearch({
+    assetBaselineStorage: createMongoAssetBaselineStorage(db)
+  });
   const corsOptions = webCorsOptions();
   app.use(
     cors({
@@ -108,7 +122,7 @@ swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
   });
   const careAiMetering = require('./api/helpers/careAiMetering').createCareAiMetering();
   app.use('/gpt/communication', createAudioUploadRouter({
-    store: createAudioUploadSessionStore({ turnControl }),
+    store: createAudioUploadSessionStore({ turnControl, storage: audioStorage }),
     turnControl,
     authenticateBearer: authenticateCommunicationBearer,
     getAsrProvider: getCommunicationDialectAsrProvider,

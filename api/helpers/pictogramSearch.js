@@ -299,7 +299,7 @@ async function boundedAttempt(action, timeoutMs) {
 }
 
 function createPictogramSearch(options = {}) {
-  const assetSources = options.assetSources || createAssetSourceRegistry();
+  const assetSources = options.assetSources || createAssetSourceRegistry({ storage: options.assetBaselineStorage });
   const reviewAsset = options.reviewAsset;
   const approvedTemplates = options.approvedTemplates || [];
   const imageBudget = normalizePositiveInteger(options.imageBudget, 12);
@@ -670,16 +670,19 @@ function createPictogramSearch(options = {}) {
       else if (complete) completedTokens.push(token);
       for (const pictogram of pictures) {
         const { assetIdentity } = pictogram;
-        const drift = assetSources.hasDrift(assetIdentity.sourceRef);
+        const drift = await assetSources.hasDrift(assetIdentity.sourceRef, assetIdentity.sha256);
+        const sourceAttributions = pictogram.sourceAttributions && await Promise.all(
+          pictogram.sourceAttributions.map(async source => ({
+            ...source, driftPendingReview: await assetSources.hasDrift(source.sourceRef, assetIdentity.sha256)
+          }))
+        );
         results.push({ token, pictogram: drift ? {
           ...pictogram,
           visualReview: 'unchecked',
           semantics: { ...pictogram.semantics, requiresReview: true },
           assetIdentity: { ...assetIdentity, reviewStatus: 'drift_pending_review', abstainEligibility: false },
-          sourceAttributions: pictogram.sourceAttributions?.map(source => ({
-            ...source, driftPendingReview: assetSources.hasDrift(source.sourceRef)
-          }))
-        } : pictogram });
+          sourceAttributions
+        } : { ...pictogram, ...(sourceAttributions ? { sourceAttributions } : {}) } });
       }
     }
     return { results, completedTokens, moreTokens };
@@ -804,13 +807,17 @@ function createPictogramSearch(options = {}) {
       return entry;
     });
 
+    await Promise.all(entries.map(async entry => {
+      entry.drift = await assetSources.hasDrift(entry.identity.sourceRef, entry.identity.sha256);
+    }));
+
     const reviews = new Map();
     if (reviewAsset) {
       const reviewable = [...groups.entries()].filter(([, group]) =>
-        group.some(entry => entry.tracked && !assetSources.hasDrift(entry.identity.sourceRef))
+        group.some(entry => entry.tracked && !entry.drift)
       ).slice(0, visualBudget);
       await Promise.all(reviewable.map(async ([key, group]) => {
-        const entry = group.find(item => item.tracked && !assetSources.hasDrift(item.identity.sourceRef));
+        const entry = group.find(item => item.tracked && !item.drift);
         if (!entry) return;
         const { token, image, identity } = entry;
         const review = await boundedAttempt(signal => reviewAsset({
@@ -818,28 +825,33 @@ function createPictogramSearch(options = {}) {
         }), visualTimeoutMs);
         if (review?.sha256 === identity.sha256 && review.token === token &&
           typeof review.reviewVersion === 'string' && review.reviewVersion.trim()) {
+          if (review.decision === 'approved_equivalent' && assetSources.approve &&
+            !await assetSources.approve(identity.sourceRef, identity.sha256, review.reviewVersion)) {
+            entry.drift = true;
+            return;
+          }
           reviews.set(key, review);
         }
       }));
     }
 
     const attributionByDigest = new Map();
-    for (const { pictogram, identity } of entries) {
+    for (const { pictogram, identity, drift } of entries) {
       if (!identity.sha256) continue;
       const attributions = attributionByDigest.get(identity.sha256) || new Map();
       attributions.set(identity.sourceRef, {
         ...pictogram.source,
         sourceRef: identity.sourceRef,
-        driftPendingReview: assetSources.hasDrift(identity.sourceRef)
+        driftPendingReview: drift
       });
       attributionByDigest.set(identity.sha256, attributions);
     }
 
     return [...groups.entries()].map(([key, group]) => {
-      const preferred = group.find(entry => entry.tracked && !assetSources.hasDrift(entry.identity.sourceRef));
-      const { token, pictogram, identity } = preferred || group[0];
+      const preferred = group.find(entry => entry.tracked && !entry.drift);
+      const { token, pictogram, identity, drift } = preferred || group[0];
       const review = reviews.get(key);
-      if (assetSources.hasDrift(identity.sourceRef)) {
+      if (drift) {
         identity.reviewStatus = 'drift_pending_review';
       } else if (preferred && review) {
         identity.phash = normalizePerceptualHash(review.phash);
@@ -853,7 +865,7 @@ function createPictogramSearch(options = {}) {
         token,
         pictogram: {
           ...pictogram,
-          ...(assetSources.hasDrift(identity.sourceRef) && pictogram.visualReview ? { visualReview: 'unchecked' } : {}),
+          ...(drift && pictogram.visualReview ? { visualReview: 'unchecked' } : {}),
           ...(identity.sha256 ? {
             imageUrl: pictogram.imageUrl + '?sha256=' + identity.sha256,
             sourceAttributions: [...attributionByDigest.get(identity.sha256).values()]

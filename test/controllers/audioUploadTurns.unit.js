@@ -264,11 +264,11 @@ describe('Resumable communication audio uploads', () => {
   it('frees sealed revoked audio immediately and keeps its checksum and chunk acknowledgments', async () => {
     const { client, store } = fixture({ maxAccountBytes: audio.length });
     await uploadAll(client);
-    const sealed = store.commitUpload(key);
+    const sealed = await store.commitUpload(key);
     await asAlice(client.post(interrupt)).send({ generation: 1, opId: 'stop-sealed' }).expect(200);
     const nextKey = { ...key, audioId: 'audio-2' };
-    store.initSession({ ...init, ...nextKey, generation: 2 });
-    assert.deepEqual(store.appendChunk({
+    await store.initSession({ ...init, ...nextKey, generation: 2 });
+    assert.deepEqual(await store.appendChunk({
       ...nextKey, expectedOffset: 0, chunkSha256: digest(audio), chunkBuffer: audio
     }), { uploadOffset: audio.length });
 
@@ -408,7 +408,7 @@ describe('Resumable communication audio uploads', () => {
     await asAlice(client.post(interrupt)).send(old)
       .expect(200, { revoked: true, opId: 'stop-1', activeFloorGeneration: 2 });
     await asAlice(client.post(interrupt)).send({ ...old, generation: 2 }).expect(409);
-    assert.throws(() => turnControl.assertTurnStillActive({ ...key, ...turn, generation: 0 }),
+    await assert.rejects(() => turnControl.assertTurnStillActive({ ...key, ...turn, generation: 0 }),
       { code: 'TURN_REVOKED', activeFloorGeneration: 2 });
     await asAlice(client.post(upload + '/commit')).expect(200);
   });

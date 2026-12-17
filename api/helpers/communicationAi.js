@@ -340,7 +340,7 @@ function createCommunicationAi({ client, model, onUsage, onSentenceProviderStart
           ? `\n不符合样本：${unhelpfulCandidates.join('；')}`
           : '')
       : '';
-    if (typeof onSentenceProviderStart === 'function') onSentenceProviderStart();
+    if (typeof onSentenceProviderStart === 'function') await onSentenceProviderStart();
     const response = await client.chat.completions.create({
       ...(normalizedModel ? { model: normalizedModel } : {}),
       messages: [

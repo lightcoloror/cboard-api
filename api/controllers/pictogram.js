@@ -87,17 +87,22 @@ async function composePictogram(req, res) {
   }
 }
 
-async function searchPictograms(req, res) {
+async function searchPictograms(req, res, next) {
   const tokens = req.body && req.body.tokens;
   if (!Array.isArray(tokens)) {
     return res.status(400).json({ error: { message: 'tokens is required' } });
   }
 
-  const response = req.body.compareLibraries === true
-    ? await pictogramSearch.comparePictograms(tokens, req.body.pages)
-    : { results: await pictogramSearch.searchRuntimePictograms(tokens) };
-  const composition = pictogramSearch.getCompositionDecision(tokens, response.results);
-  return res.status(200).json({ ...response, ...(composition ? { composition } : {}) });
+  try {
+    const search = req.app?.locals.pictogramSearch || pictogramSearch;
+    const response = req.body.compareLibraries === true
+      ? await search.comparePictograms(tokens, req.body.pages)
+      : { results: await search.searchRuntimePictograms(tokens) };
+    const composition = search.getCompositionDecision(tokens, response.results);
+    return res.status(200).json({ ...response, ...(composition ? { composition } : {}) });
+  } catch (error) {
+    return next(error);
+  }
 }
 
 async function searchGlobalSymbols(req, res) {
