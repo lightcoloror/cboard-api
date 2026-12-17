@@ -1,5 +1,6 @@
 'use strict';
 
+const { createHash } = require('crypto');
 const bodyParser = require('body-parser');
 const chai = require('chai');
 const express = require('express');
@@ -13,6 +14,7 @@ const expect = chai.expect;
 
 describe('Pictogram routes', function() {
   let app;
+  let originalCompare;
   let originalSearch;
   let originalLoadImage;
   let originalLoadGlobalSymbolsImage;
@@ -20,6 +22,7 @@ describe('Pictogram routes', function() {
   let originalSearchGlobalSymbols;
 
   before(function(done) {
+    originalCompare = pictogramSearch.comparePictograms;
     originalSearch = pictogramSearch.searchRuntimePictograms;
     originalLoadImage = pictogramSearch.loadArasaacImage;
     originalLoadGlobalSymbolsImage = pictogramSearch.loadGlobalSymbolsImage;
@@ -44,7 +47,8 @@ describe('Pictogram routes', function() {
     );
   });
 
-  after(function() {
+  afterEach(function() {
+    pictogramSearch.comparePictograms = originalCompare;
     pictogramSearch.searchRuntimePictograms = originalSearch;
     pictogramSearch.loadArasaacImage = originalLoadImage;
     pictogramSearch.loadGlobalSymbolsImage = originalLoadGlobalSymbolsImage;
@@ -74,6 +78,59 @@ describe('Pictogram routes', function() {
         .send({ tokens: ['水'], compareLibraries: true }).expect(200);
       expect(response.body.completedTokens).to.deep.equal(['水']);
     } finally { pictogramSearch.comparePictograms = saved; }
+  });
+
+  it('returns the original token sequence when a risky composition abstains', async function() {
+    pictogramSearch.searchRuntimePictograms = async () => [];
+    const response = await request(app)
+      .post('/pictograms/search')
+      .send({ tokens: ['你', '递给', '我'] })
+      .expect(200);
+    expect(response.body).to.deep.equal({
+      results: [],
+      composition: {
+        decision: 'abstain',
+        reason: 'reviewed_template_missing',
+        fallbackText: '你递给我'
+      }
+    });
+  });
+
+  it('passes the requested digest to the image proxy', async function() {
+    const sha256 = 'a'.repeat(64);
+    pictogramSearch.loadArasaacImage = async (id, options) => {
+      expect(id).to.equal('123');
+      expect(options.expectedSha256).to.equal(sha256);
+      throw Object.assign(new Error('Pictogram bytes changed'), { status: 409 });
+    };
+    await request(app).get('/pictograms/arasaac/123/image').query({ sha256 }).expect(409);
+    await request(app).get('/pictograms/arasaac/123/image').query({ sha256: 'invalid' }).expect(400);
+  });
+
+  it('returns digest-bound comparison results and rejects changed proxy bytes', async function() {
+    const asset = Buffer.from('comparison image fixture');
+    let proxyBytes = asset;
+    const search = pictogramSearch.createPictogramSearch({
+      reviewer: null,
+      opensymbolsSecret: '',
+      globalSymbolsApiKey: '',
+      http: { get: async url => url.includes('static.arasaac.org')
+        ? { data: proxyBytes, headers: { 'content-type': 'image/png' } }
+        : { data: [{ _id: 37828, keywords: [{ keyword: '安静' }] }] } }
+    });
+    pictogramSearch.comparePictograms = search.comparePictograms;
+    pictogramSearch.loadArasaacImage = search.loadArasaacImage;
+    const response = await request(app).post('/pictograms/search')
+      .send({ tokens: ['安静'], compareLibraries: true }).expect(200);
+    const card = response.body.results.find(row => row.pictogram.source.originalId === '37828').pictogram;
+    const digest = createHash('sha256').update(asset).digest('hex');
+    expect(card.assetIdentity.sha256).to.equal(digest);
+    expect(card.assetIdentity.abstainEligibility).to.equal(false);
+    expect(card.imageUrl).to.equal('/pictograms/arasaac/37828/image?sha256=' + digest);
+    const imageResponse = await request(app).get(card.imageUrl).expect(200);
+    expect(imageResponse.body).to.deep.equal(asset);
+    proxyBytes = Buffer.from('updated comparison image fixture');
+    await request(app).get(card.imageUrl).expect(409);
   });
 
   it('rejects unsafe proxy ids at the public contract boundary', async function() {

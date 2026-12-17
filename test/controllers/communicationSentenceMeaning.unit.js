@@ -45,7 +45,7 @@ describe('Sentence meaning boundary with actual provider adapter', function() {
     assert(!f.calls[0].body.messages[0].content.includes('我的意思是'));
   });
 
-  it('supports partner clarification choices for negation-medicine and directional transfer with context', async function() {
+  it('reverts changed medication or negation spans and still supports directional clarification', async function() {
     const f1 = fixture('我不想吃药。\n那不是我的药。');
     const result1 = await f1.ai.generateSentenceCandidates({
       pictogramLabels: ['我', '不', '药'],
@@ -53,7 +53,10 @@ describe('Sentence meaning boundary with actual provider adapter', function() {
       candidateCount: 2,
       context: { scene: 'hospital', recentSentences: ['该吃药了'] }
     });
-    assert.deepEqual(result1.candidates, ['我不想吃药。', '那不是我的药。']);
+    assert.deepEqual(result1.candidates, ['我不药']);
+    assert.equal(result1.guardStatus, 'blocked_reverted');
+    assert(result1.violations.includes('NEGATION_SCOPE_CHANGED'));
+    assert(result1.violations.includes('MEDICATION_SPAN_CHANGED'));
     assert.deepEqual(JSON.parse(f1.calls[0].body.messages[1].content).recentSentences, ['该吃药了']);
 
     const f2 = fixture('妈妈把水杯递给我。\n我把水杯递给妈妈。');

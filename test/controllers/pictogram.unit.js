@@ -66,7 +66,8 @@ describe('Pictogram search helper', function() {
     let requestCount = 0;
     const search = createPictogramSearch({
       http: {
-        get: async function get() {
+        get: async function get(url, options) {
+          if (options?.responseType === 'arraybuffer') return { data: null };
           requestCount += 1;
           return {
             data: [999, 2248, 888, 777].map(_id => ({ _id, keywords: [{ keyword: '水' }] }))
@@ -87,7 +88,8 @@ describe('Pictogram search helper', function() {
     let requestCount = 0;
     const search = createPictogramSearch({
       http: {
-        get: async function get() {
+        get: async function get(url, options) {
+          if (options?.responseType === 'arraybuffer') return { data: null };
           requestCount += 1;
           throw new Error('offline');
         }
@@ -118,7 +120,8 @@ describe('Pictogram search helper', function() {
     const urls = [];
     const search = createPictogramSearch({
       http: {
-        get: async function get(url) {
+        get: async function get(url, options) {
+          if (options?.responseType === 'arraybuffer') return { data: null };
           urls.push(url);
           if (url.includes('/zh/')) return { data: [] };
           if (url.includes('/en/bestsearch/banana')) {
@@ -146,7 +149,8 @@ describe('Pictogram search helper', function() {
     const urls = [];
     const search = createPictogramSearch({
       http: {
-        get: async function get(url) {
+        get: async function get(url, options) {
+          if (options?.responseType === 'arraybuffer') return { data: null };
           urls.push(url);
           if (url.includes('/zh/')) return { data: [] };
           if (url.includes('/en/bestsearch/')) {
@@ -178,7 +182,8 @@ describe('Pictogram search helper', function() {
     const urls = [];
     const search = createPictogramSearch({
       http: {
-        get: async function get(url) {
+        get: async function get(url, options) {
+          if (options?.responseType === 'arraybuffer') return { data: null };
           urls.push(url);
           if (url.includes('/zh/')) return { data: [] };
           return { data: [{ _id: urls.length, keywords: [{ keyword: decodeURIComponent(url.split('/').pop()) }] }] };
@@ -218,7 +223,8 @@ describe('Pictogram search helper', function() {
     const urls = [];
     const search = createPictogramSearch({
       http: {
-        get: async function get(url) {
+        get: async function get(url, options) {
+          if (options?.responseType === 'arraybuffer') return { data: null };
           urls.push(url);
           return url.includes('/bestsearch/')
             ? { data: [] }
@@ -274,6 +280,9 @@ describe('Pictogram search helper', function() {
               ]
             };
           }
+          if (url === 'https://globalsymbols.com/uploads/cup.svg') {
+            return { data: Buffer.from('synthetic raw SVG'), headers: { 'content-type': 'image/svg+xml' } };
+          }
           throw new Error(`Unexpected URL: ${url}`);
         }
       }
@@ -289,7 +298,7 @@ describe('Pictogram search helper', function() {
       repoKey: 'mulberry'
     });
     expect(results[0].pictogram.imageUrl).to.match(
-      /^\/pictograms\/globalsymbols\/[A-Za-z0-9_-]+\.[a-f0-9]{32}\/image$/
+      /^\/pictograms\/globalsymbols\/[A-Za-z0-9_-]+\.[a-f0-9]{32}\/image\?sha256=[a-f0-9]{64}$/
     );
     expect(urls.some(url => url.endsWith('/api/v2/labels/search'))).to.equal(
       true
@@ -329,7 +338,8 @@ describe('Pictogram search helper', function() {
     const search = createPictogramSearch({
       maxSearchCacheEntries: 1,
       http: {
-        get: async function get(url) {
+        get: async function get(url, options) {
+          if (options?.responseType === 'arraybuffer') return { data: null };
           requestCount += 1;
           return { data: [{ _id: requestCount, keywords: [{ keyword: decodeURIComponent(url.split('/').pop()) }] }] };
         }
@@ -351,7 +361,8 @@ describe('Pictogram search helper', function() {
     let requestCount = 0;
     const search = createPictogramSearch({
       http: {
-        get: async function get() {
+        get: async function get(url, options) {
+          if (options?.responseType === 'arraybuffer') return { data: null };
           requestCount += 1;
           await new Promise(resolve => setImmediate(resolve));
           return { data: [{ _id: 123 }] };
@@ -375,7 +386,8 @@ describe('Pictogram search helper', function() {
       now: () => currentTime,
       negativeCacheTtlMs: 10,
       http: {
-        get: async function get() {
+        get: async function get(url, options) {
+          if (options?.responseType === 'arraybuffer') return { data: null };
           requestCount += 1;
           return { data: [] };
         }
@@ -465,13 +477,15 @@ describe('Pictogram search helper', function() {
       author: 'Paxtoncrafts Charitable Trust'
     });
     expect(results[0].pictogram.imageUrl).to.match(
-      /^\/pictograms\/opensymbols\/[A-Za-z0-9_-]+\.[a-f0-9]{32}\/image$/
+      /^\/pictograms\/opensymbols\/[A-Za-z0-9_-]+\.[a-f0-9]{32}\/image\?sha256=[a-f0-9]{64}$/
     );
     expect(JSON.stringify(results)).not.to.include('server-only-secret');
     expect(JSON.stringify(results)).not.to.include('short-lived-token');
 
     const proxyToken = results[0].pictogram.imageUrl.split('/')[3];
-    const image = await search.loadOpenSymbolsImage(proxyToken);
+    const { sha256 } = results[0].pictogram.assetIdentity;
+    const image = await search.loadOpenSymbolsImage(proxyToken, { expectedSha256: sha256 });
+    expect(sha256).not.to.equal(require('crypto').createHash('sha256').update(image.buffer).digest('hex'));
     expect(image.contentType).to.equal('image/png');
     expect(image.buffer.subarray(0, 8)).to.deep.equal(
       Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])

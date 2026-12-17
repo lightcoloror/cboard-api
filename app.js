@@ -37,6 +37,10 @@ const {
 const { createTrustedProxyTrust } = require('./api/helpers/trustedProxy');
 const { createHttpErrorHandler } = require('./api/helpers/httpErrorResponse');
 const webCorsOptions = require('./api/helpers/webCorsOptions');
+const { createAudioUploadRouter, createCommunicationTurnMiddleware } = require('./api/controllers/audioUploads');
+const { createAudioUploadSessionStore } = require('./api/helpers/audioUploadSessionStore');
+const { createTurnInterruptControl } = require('./api/helpers/turnInterruptControl');
+const { getCommunicationDialectAsrProvider } = require('./api/controllers/gpt');
 
 const app = express();
 // Trust only explicitly configured proxy addresses. The default is false so
@@ -45,6 +49,19 @@ app.set('trust proxy', createTrustedProxyTrust(process.env));
 const authenticateBearer = require('./api/helpers/authenticateBearer').createBearerAuthenticator({
   auth, users: User, sessions: require('./api/helpers/deviceSessions')
 });
+
+const turnControl = createTurnInterruptControl();
+
+async function authenticateCommunicationBearer(req, token) {
+  if (!await authenticateBearer(req, token)) return false;
+  if (!req.user.role) {
+    // Older users can still select a role via the existing migration path.
+    const refreshedUser = await User.ensureBearerRole(req.user);
+    if (!refreshedUser) throw new Error('Authentication storage unavailable');
+    req.user = refreshedUser.toJSON ? refreshedUser.toJSON() : refreshedUser;
+  }
+  return true;
+}
 
 if (config.appInsightConnectionString && config.env === 'production') {
   configureApplicationInsights(appInsights);
@@ -56,8 +73,21 @@ if (config.appInsightConnectionString && config.env === 'production') {
 }
 
 swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
-  //Serves the Swagger UI on /docs
-  app.use(cors(webCorsOptions()));
+  const corsOptions = webCorsOptions();
+  app.use(
+    cors({
+      ...corsOptions,
+      exposedHeaders: [
+        ...corsOptions.exposedHeaders,
+        'Upload-Offset',
+        'Upload-Length',
+        'Upload-Status',
+        'Audio-Receipt',
+        'Recognition-Id',
+        'Recognition-Status'
+      ]
+    })
+  );
 
   // Log only request method, fixed route metadata, status, and duration.
   registerHttpLoggerTokens(morgan);
@@ -71,6 +101,20 @@ swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
 
   app.use(bodyParser.json({ limit: '10mb' }));
   app.use(bodyParser.urlencoded({ extended: true, limit: '10mb' }));
+  const enhancementRateLimit = createCommunicationEnhancementRateLimitMiddleware({
+    storeClient: db,
+    env: process.env,
+    environment: config.env
+  });
+  const careAiMetering = require('./api/helpers/careAiMetering').createCareAiMetering();
+  app.use('/gpt/communication', createAudioUploadRouter({
+    store: createAudioUploadSessionStore({ turnControl }),
+    turnControl,
+    authenticateBearer: authenticateCommunicationBearer,
+    getAsrProvider: getCommunicationDialectAsrProvider,
+    meterRecognition: (req, res, next) =>
+      enhancementRateLimit(req, res, () => careAiMetering(req, res, next))
+  }));
   app.use(middleware.swaggerMetadata()); // needs to go BEFORE swaggerSecurity
   app.use('/docs', middleware.swaggerUi());
   app.use(
@@ -80,28 +124,10 @@ swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
         let isRequestValid = false;
         let errorMessage = 'Not valid token';
         try {
-        if (await authenticateBearer(req, token)) {
-          const user = req.user;
-            // For previous users that doesn't have any role selected.
-            if (!user.role) {
-              const refreshedUser = await User.ensureBearerRole(user);
-              if (!refreshedUser) {
-                const unavailable = new Error('Authentication storage unavailable');
-                unavailable.statusCode = 503;
-                unavailable.code = 'SESSION_STORAGE_UNAVAILABLE';
-                return cb(unavailable);
-              }
-              req.user = refreshedUser.toJSON
-                ? refreshedUser.toJSON()
-                : refreshedUser;
-            }
-
-            const authorizedUser = req.user;
-
+          if (await authenticateCommunicationBearer(req, token)) {
             errorMessage = 'Not authorized';
-            isRequestValid = auth.authorizeRequest(req, authorizedUser);
-        }
-
+            isRequestValid = auth.authorizeRequest(req, req.user);
+          }
         } catch (_) {
           const unavailable = new Error('Authentication storage unavailable');
           unavailable.statusCode = 503;
@@ -120,14 +146,9 @@ swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
       }
     })
   );
-  app.use(
-    createCommunicationEnhancementRateLimitMiddleware({
-      storeClient: db,
-      env: process.env,
-      environment: config.env
-    })
-  );
-  app.use(require('./api/helpers/careAiMetering').createCareAiMetering());
+  app.use(createCommunicationTurnMiddleware(turnControl));
+  app.use(enhancementRateLimit);
+  app.use(careAiMetering);
   app.use(
     createCommunicationAiTokenQuotaMiddleware({
       storeClient: db,

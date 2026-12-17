@@ -9,7 +9,7 @@ describe('Context candidate repairs through the existing search and cache', func
     { token:'刹车', items:[item(37920,['刹车'])], ids:['37920'] }
   ]) it(`filters and ranks ${scenario.token} before response/cache`, async function() {
     let calls=0;
-    const search=createPictogramSearch({opensymbolsSecret:'',globalSymbolsApiKey:'',http:{get:async()=>{calls++;return {data:scenario.items};}}});
+    const search=createPictogramSearch({opensymbolsSecret:'',globalSymbolsApiKey:'',http:{get:async(url,options)=>{if(options?.responseType==='arraybuffer')return {data:null};calls++;return {data:scenario.items};}}});
     const result=await search.searchRuntimePictograms([scenario.token]);
     expect(result.map(row=>row.pictogram.source.originalId)).to.deep.equal(scenario.ids);
     expect(result.every(row=>row.pictogram.semantics.requiresReview)).to.equal(true);

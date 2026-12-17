@@ -1,6 +1,8 @@
 'use strict';
 const crypto = require('crypto');
 const { fail } = require('./carePolicy');
+const { normalizeSentenceLabels } = require('./communicationAi');
+const { guardHighRiskSpans } = require('./highRiskSpanGuard');
 const { normalizeResegmentResponse } = require('./resegmentationContract');
 const REPLAYABLE_OPERATIONS = new Set(['generateCommunicationSentences', 'resegmentCommunicationText']);
 
@@ -13,7 +15,7 @@ function canonical(value) {
   return value;
 }
 
-function replayableResponse(operation, status, body) {
+function replayableResponse(operation, status, body, input) {
   if (status >= 400) {
     const code = body && (body.code || body.error && body.error.code);
     return { status, body: { error: {
@@ -26,9 +28,29 @@ function replayableResponse(operation, status, body) {
     if (!normalized) fail(503, 'AI_RESPONSE_NOT_PERSISTABLE');
     return { status, body: { ...normalized, provider: 'cboard-api-ai' } };
   }
-  if (!body || !Array.isArray(body.candidates) || !body.candidates.length || body.candidates.length > 5 ||
-      body.candidates.some(text => typeof text !== 'string' || !text.length || Array.from(text).length > 120)) fail(503, 'AI_RESPONSE_NOT_PERSISTABLE');
-  return { status, body: { candidates: body.candidates.slice(), provider: 'cboard-api-ai', isOfflineFallback: false } };
+  const sourceText = normalizeSentenceLabels(input).join('');
+  if (!sourceText || !body || !Array.isArray(body.candidates) || !body.candidates.length || body.candidates.length > 5 ||
+      body.candidates.some(text => typeof text !== 'string' || !text.length ||
+        (text !== sourceText && Array.from(text).length > 120))) fail(503, 'AI_RESPONSE_NOT_PERSISTABLE');
+
+  // Receipts written before the span guard are checked against the original request on replay.
+  const checks = body.candidates.map(candidate => guardHighRiskSpans(sourceText, candidate));
+  const violations = new Set(checks.flatMap(check => check.violations));
+  if (body.guardStatus === 'blocked_reverted' && Array.isArray(body.violations)) {
+    for (const code of ['NEGATION_SCOPE_CHANGED', 'MEDICATION_SPAN_CHANGED', 'QUANTITY_OR_UNIT_CHANGED']) {
+      if (body.violations.includes(code)) violations.add(code);
+    }
+  }
+  const safe = checks.filter(check => check.passed).map(check => check.safeText);
+  const candidates = violations.size
+    ? [...safe.filter(text => text !== sourceText).slice(0, body.candidates.length - 1), sourceText]
+    : safe;
+  return { status, body: {
+    candidates,
+    ...(violations.size ? { guardStatus: 'blocked_reverted', violations: [...violations] } : {}),
+    provider: 'cboard-api-ai',
+    isOfflineFallback: false
+  } };
 }
 const OPERATIONS = new Set([
   'editPhrase', 'generateCommunicationSentences', 'resegmentCommunicationText',
@@ -56,6 +78,9 @@ function createCareAiMetering({ env = process.env, runtimeFactory, authorizeProf
   return async (req, res, next) => {
     const operation = req.swagger && req.swagger.operation && req.swagger.operation.operationId;
     if (!OPERATIONS.has(operation)) return next();
+    // A generation-bound reply must pass the live floor check before sending.
+    // The ledger still settles usage without retaining its response content.
+    const replayable = REPLAYABLE_OPERATIONS.has(operation) && !req.assertCommunicationTurnActive;
     // Public trial must never silently fall back to legacy account billing.
     if (env.CARE_PUBLIC_TRIAL_ENABLED === 'true' && env.CARE_NEXT_ENABLED !== 'true') {
       res.set('Cache-Control', 'no-store');
@@ -98,11 +123,14 @@ function createCareAiMetering({ env = process.env, runtimeFactory, authorizeProf
       res.set('Cache-Control', 'no-store, private');
       res.set('X-Care-Usage-Request', requestId);
       if (reservation.duplicate) {
-        if (REPLAYABLE_OPERATIONS.has(operation) && reservation.response && reservation.status !== 'reserved') {
+        if (replayable && reservation.response && reservation.status !== 'reserved') {
           // Authorization above and reserve's grant check still run on every replay.
           res.set('X-Care-Idempotency-Replayed', 'true');
           res.set('X-Care-Usage-State', 'completed');
-          return res.status(reservation.response.status).json(reservation.response.body);
+          const response = operation === 'generateCommunicationSentences'
+            ? replayableResponse(operation, reservation.response.status, reservation.response.body, req.body)
+            : reservation.response;
+          return res.status(response.status).json(response.body);
         }
         res.set('X-Care-Usage-State', reservation.status === 'reserved' ? 'pending' : 'completed');
         fail(409, reservation.status === 'reserved' ? 'AI_REQUEST_PENDING_RECONCILIATION' : 'AI_REQUEST_ALREADY_COMPLETED');
@@ -110,7 +138,6 @@ function createCareAiMetering({ env = process.env, runtimeFactory, authorizeProf
       let observedUnits = null;
       let providerStarted = false;
       let responseBeingSaved = false;
-      const replayable = REPLAYABLE_OPERATIONS.has(operation);
       req.careUsage = {
         markProviderStarted() { providerStarted = true; },
         async observe(usage) {
@@ -143,7 +170,7 @@ function createCareAiMetering({ env = process.env, runtimeFactory, authorizeProf
             return res;
           }
           Promise.resolve().then(async () => {
-            const response = replayableResponse(operation, status, body);
+            const response = replayableResponse(operation, status, body, req.body);
             await service.complete(fundingId, actor, requestId, actual, response);
             if (!res.destroyed) {
               res.set('X-Care-Usage-State', 'completed');

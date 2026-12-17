@@ -13,6 +13,8 @@ const {
   filterFaithfulExpressionCandidates
 } = require('./phraseSuggestions');
 
+const { guardHighRiskSpans } = require('./highRiskSpanGuard');
+
 const MAX_LABELS = 12;
 const MAX_LABEL_LENGTH = 24;
 const MAX_CANDIDATES = 5;
@@ -86,6 +88,10 @@ function createHttpError(message, status) {
   const error = new Error(message);
   error.status = status;
   return error;
+}
+
+function normalizeSentenceLabels(input) {
+  return normalizeStringList(input && input.pictogramLabels, MAX_LABELS, MAX_LABEL_LENGTH, true);
 }
 
 function normalizeStringList(values, maxItems, maxLength, preserveOccurrences = false) {
@@ -280,12 +286,7 @@ function createCommunicationAi({ client, model, onUsage, onSentenceProviderStart
   }
 
   async function generateSentenceCandidates(input) {
-    const labels = normalizeStringList(
-      input && input.pictogramLabels,
-      MAX_LABELS,
-      MAX_LABEL_LENGTH,
-      true
-    );
+    const labels = normalizeSentenceLabels(input);
     if (!labels.length) {
       throw createHttpError('pictogramLabels is required', 400);
     }
@@ -396,18 +397,28 @@ function createCommunicationAi({ client, model, onUsage, onSentenceProviderStart
       throw error;
     }
 
+    const sourceText = labels.join('');
+    const checks = candidates.map(candidate => guardHighRiskSpans(sourceText, candidate));
+    const allowedChecks = allowed.map(candidate => guardHighRiskSpans(sourceText, candidate));
+    const violations = [...new Set([...checks, ...allowedChecks].flatMap(check => check.violations))];
+    const checked = checks.filter(check => check.passed).map(check => check.safeText);
+    const safeAllowed = allowedChecks.filter(check => check.passed).map(check => check.safeText);
     const faithful = clarification
-      ? filterExpressionClarificationCandidates(allowed, candidates)
-      : filterFaithfulExpressionCandidates(labels, candidates);
-    if (!faithful.length) {
+      ? filterExpressionClarificationCandidates(safeAllowed, checked)
+      : filterFaithfulExpressionCandidates(labels, checked);
+    const safeCandidates = clarification
+      ? [...new Set([...faithful, ...safeAllowed])].slice(0, candidateCount)
+      : faithful;
+    if (!faithful.length && !violations.length) {
       const error = createHttpError('AI candidates did not preserve the selected expression', 502);
       error.code = 'AI_SENTENCE_MEANING_MISMATCH';
       throw error;
     }
     return {
-      candidates: clarification
-        ? [...new Set([...faithful, ...allowed])].slice(0, candidateCount)
-        : faithful,
+      candidates: violations.length
+        ? [...safeCandidates.filter(candidate => candidate !== sourceText).slice(0, candidateCount - 1), sourceText]
+        : safeCandidates,
+      ...(violations.length ? { guardStatus: 'blocked_reverted', violations } : {}),
       provider: 'cboard-api-ai',
       isOfflineFallback: false
     };
@@ -537,9 +548,11 @@ function createCommunicationAi({ client, model, onUsage, onSentenceProviderStart
       throw createHttpError('AI returned no dialect normalization', 502);
     }
 
+    const check = guardHighRiskSpans(input.text, normalizedText);
     return {
       sourceText,
-      normalizedText,
+      normalizedText: check.safeText,
+      ...(check.passed ? {} : { guardStatus: check.guardStatus, violations: check.violations }),
       dialect,
       provider: 'cboard-api-ai',
       sourceStored: false
@@ -682,6 +695,7 @@ module.exports = {
   normalizeDialectSourceText,
   normalizeOcrText,
   normalizePictogramMetadataSuggestion,
+  normalizeSentenceLabels,
   normalizeStringList,
   parseDialectNormalization,
   parseResegmentTokens,

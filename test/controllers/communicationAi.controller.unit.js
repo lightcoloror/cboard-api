@@ -460,6 +460,29 @@ describe('Communication AI controller configuration', function() {
     );
   });
 
+  it('abstains from generating an unreviewed high-risk composition before starting the provider', async function() {
+    process.env.AI_API_KEY = 'fixture';
+    process.env.AI_BASE_URL = 'https://images.example/v1';
+    process.env.AI_MODEL = 'fixture-chat';
+    process.env.AI_IMAGE_MODEL = 'fixture-image';
+    const harness = createResponseHarness();
+    let providerStarts = 0;
+
+    await gptController.generateCommunicationPictogram({
+      body: { label: '两杯水' },
+      careUsage: { markProviderStarted: () => { providerStarts += 1; } }
+    }, harness.response);
+
+    expect(providerStarts).to.equal(0);
+    expect(harness.value.statusCode).to.equal(422);
+    expect(harness.value.body).to.deep.equal({ error: {
+      code: 'PICTOGRAM_COMPOSITION_ABSTAINED',
+      decision: 'abstain',
+      reason: 'reviewed_template_missing',
+      fallbackText: '两杯水'
+    } });
+  });
+
   it('does not accept a background removal image when its provider is unconfigured', async function() {
     const harness = createResponseHarness();
 

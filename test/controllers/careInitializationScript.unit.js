@@ -47,6 +47,7 @@ function fixture(options = {}) {
   // BASH_ENV makes the Linux permission metadata shim apply even when Git
   // Bash resolves its own stat.exe before the fixture PATH entry.
   fs.writeFileSync(bashEnv, `export PATH="$FAKE_BIN:$PATH"
+${process.platform === 'win32' ? 'python3() { python "$@"; }' : ''}
 stat() {
   case "$*" in
     *"%a"*) echo 400 ;;
@@ -81,7 +82,13 @@ if [[ "\${1:-}" == *readDeploymentEnvironment.js ]]; then
       DEPLOYMENT_PROJECT_NAME) printf '%s\\n' \"DEPLOYMENT_PROJECT_NAME=\${FAKE_PROJECT_NAME}\" ;;
       CARE_MONGO_KEY_FILE) printf '%s\\n' \"CARE_MONGO_KEY_FILE=\${FAKE_KEY_FILE}\" ;;
       CARE_COLLABORATION_ENABLED|CARE_NEXT_ENABLED|CARE_LIFECYCLE_TRANSACTIONS_ENABLED) printf '%s\\n' \"\${field}=true\" ;;
-      MONGO_URL) printf '%s\\n' 'MONGO_URL=mongodb://root:password@mongo:27017/care?replicaSet=care-rs' ;;
+      MONGO_URL)
+        if [[ "\${FAKE_REPLICA_VALID:-true}" == true ]]; then
+          printf '%s\\n' 'MONGO_URL=mongodb://root:password@mongo:27017/care?replicaSet=care-rs'
+        else
+          printf '%s\\n' 'MONGO_URL=mongodb://root:password@mongo:27017/care?replicaSet=wrong'
+        fi
+        ;;
       *) exit 1 ;;
     esac
   done

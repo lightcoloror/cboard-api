@@ -234,7 +234,11 @@ describe('Resegmentation HTTP family-budget settlement', function() {
     // Discard the first body, then recreate the service over the same store.
     budget = createCareBudget(budgetOptions);
     const retry = await submitSentence('sentence-person-recovery', body).expect(200);
-    assert.deepEqual(retry.body.candidates, ['⟦P1⟧今晚不回家吃饭。', '我的意思是：⟦P1⟧今晚不回家吃饭。']);
+    assert.deepEqual(retry.body.candidates, [
+      '⟦P1⟧今晚不回家吃饭。', '我的意思是：⟦P1⟧今晚不回家吃饭。', '⟦P1⟧今晚不回家吃饭'
+    ]);
+    assert.equal(retry.body.guardStatus, 'blocked_reverted');
+    assert(retry.body.violations.includes('NEGATION_SCOPE_CHANGED'));
     assert.equal(retry.headers['x-care-idempotency-replayed'], 'true');
     assert.equal(recorded.length, 1); assert.equal(completionWrites, 1);
     assert.equal((await snapshot()).weeklyUsed, 3); assert(upstream.isDone());

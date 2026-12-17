@@ -1,0 +1,274 @@
+'use strict';
+
+const { createHash } = require('crypto');
+const { turnError, validId, validateTurn } = require('./turnInterruptControl');
+
+const MAX_AUDIO_BYTES = 3 * 1024 * 1024;
+const MAX_CHUNK_BYTES = 512 * 1024;
+const MAX_CHUNKS = 256;
+const UPLOAD_IDLE_MS = 30 * 60 * 1000;
+const SEALED_RETENTION_MS = 24 * 60 * 60 * 1000;
+
+const sha256 = value => createHash('sha256').update(value).digest('hex');
+const normalizeDigest = value => {
+  if (typeof value !== 'string' || !/^[a-f0-9]{64}$/i.test(value)) {
+    throw turnError(400, 'INVALID_SHA256');
+  }
+  return value.toLowerCase();
+};
+
+// Adapters must serialize transact() per accountScope/audioId, applying the
+// returned session and exposing its value atomically. A read returns only value.
+// Returning or throwing without a session change must leave stored data untouched.
+function createMemoryAudioUploadStorage({
+  now = Date.now, maxSessions = 2048, maxSessionsPerAccount = 128,
+  maxBufferedBytes = 96 * 1024 * 1024, maxAccountBytes = 12 * 1024 * 1024
+} = {}) {
+  const entries = new Map();
+  const accounts = new Map();
+  let bufferedBytes = 0;
+  let nextCleanup = 0;
+
+  function store(key, accountScope, previous, session) {
+    const account = accounts.get(accountScope) || { count: 0, bytes: 0 };
+    const count = account.count + Number(Boolean(session)) - Number(Boolean(previous));
+    const byteChange = (session ? session.bufferedBytes : 0) - (previous ? previous.bufferedBytes : 0);
+    if (entries.size + Number(!previous) > maxSessions || count > maxSessionsPerAccount ||
+      bufferedBytes + byteChange > maxBufferedBytes || account.bytes + byteChange > maxAccountBytes) {
+      throw turnError(429, 'UPLOAD_CAPACITY_EXCEEDED');
+    }
+
+    bufferedBytes += byteChange;
+    if (count) accounts.set(accountScope, { count, bytes: account.bytes + byteChange });
+    else accounts.delete(accountScope);
+    if (session) entries.set(key, session);
+    else entries.delete(key);
+  }
+
+  function transact({ accountScope, audioId }, update) {
+    const time = now();
+    const key = JSON.stringify([accountScope, audioId]);
+    if (time >= nextCleanup) {
+      for (const [entryKey, entry] of entries) {
+        if (entry.expiresAt <= time) store(entryKey, entry.accountScope, entry, null);
+      }
+      nextCleanup = time + 60000;
+    }
+
+    let previous = entries.get(key);
+    if (previous && previous.expiresAt <= time) {
+      store(key, accountScope, previous, null);
+      previous = undefined;
+    }
+    const { session, value } = update(previous);
+    if (session) store(key, accountScope, previous, session);
+    return value;
+  }
+
+  return { transact };
+}
+
+function publicSession(session) {
+  return {
+    audioId: session.audioId,
+    turnId: session.turnId,
+    generation: session.generation,
+    uploadOffset: session.uploadOffset,
+    totalBytes: session.totalBytes,
+    status: session.status,
+    audioReceipt: session.audioReceipt || null,
+    recognitionId: session.recognitionId || null,
+    recognitionStatus: session.recognitionStatus || null,
+    ...(session.recognitionResult ? { recognitionResult: session.recognitionResult } : {}),
+    ...(session.recognitionError ? { recognitionError: session.recognitionError } : {})
+  };
+}
+
+function isRecognitionRevoked(turnControl, turn) {
+  try {
+    turnControl.assertTurnStillActive(turn);
+    return false;
+  } catch (error) {
+    if (error.code !== 'TURN_REVOKED') throw error;
+    return true;
+  }
+}
+
+function hideRevokedRecognition(status) {
+  const { recognitionResult, recognitionError, ...transport } = status;
+  return { ...transport, recognitionStatus: 'revoked' };
+}
+
+function createAudioUploadSessionStore({ turnControl, storage, now = Date.now } = {}) {
+  const adapter = storage || createMemoryAudioUploadStorage({ now });
+
+  function transact(input, update, requireSession = true) {
+    if (!validId(input.accountScope) || !validId(input.audioId)) {
+      throw turnError(400, 'INVALID_UPLOAD_ID');
+    }
+    return adapter.transact(input, session => {
+      if (!session && requireSession) throw turnError(404, 'UPLOAD_NOT_FOUND');
+      return update(session);
+    });
+  }
+
+  function statusOf(session) {
+    const status = publicSession(session);
+    return isRecognitionRevoked(turnControl, session) ? hideRevokedRecognition(status) : status;
+  }
+
+  function initSession(input) {
+    validateTurn(input);
+    const { accountScope, audioId, totalBytes, turnId, generation } = input;
+    const digest = normalizeDigest(input.sha256);
+    const contentType = typeof input.contentType === 'string'
+      ? input.contentType.trim().toLowerCase() : '';
+    if (!Number.isSafeInteger(totalBytes) || totalBytes <= 0) {
+      throw turnError(400, 'INVALID_UPLOAD_LENGTH');
+    }
+    if (totalBytes > MAX_AUDIO_BYTES) throw turnError(413, 'UPLOAD_TOO_LARGE');
+    if (!/^audio\/[a-z0-9.+-]{1,40}$/.test(contentType)) {
+      throw turnError(415, 'INVALID_AUDIO_CONTENT_TYPE');
+    }
+
+    return transact(input, existing => {
+      if (existing) {
+        if (existing.sha256 !== digest || existing.totalBytes !== totalBytes ||
+          existing.contentType !== contentType || existing.turnId !== turnId ||
+          existing.generation !== generation) {
+          throw Object.assign(turnError(409, 'UPLOAD_METADATA_CONFLICT'), {
+            uploadOffset: existing.uploadOffset
+          });
+        }
+        return { value: statusOf(existing) };
+      }
+
+      turnControl.assertTurnStillActive(input);
+      const session = {
+        accountScope, audioId, totalBytes, turnId, generation, contentType, sha256: digest,
+        status: 'uploading', uploadOffset: 0, bufferedBytes: 0, chunks: [],
+        expiresAt: now() + UPLOAD_IDLE_MS
+      };
+      return { session, value: statusOf(session) };
+    }, false);
+  }
+
+  function getSessionStatus(input) {
+    return transact(input, session => ({ value: statusOf(session) }));
+  }
+
+  function appendChunk(input) {
+    const { expectedOffset, chunkBuffer } = input;
+    const digest = normalizeDigest(input.chunkSha256);
+    if (!Number.isSafeInteger(expectedOffset) || expectedOffset < 0 ||
+      !Buffer.isBuffer(chunkBuffer) || !chunkBuffer.length) {
+      throw turnError(400, 'INVALID_UPLOAD_CHUNK');
+    }
+    if (chunkBuffer.length > MAX_CHUNK_BYTES) throw turnError(413, 'UPLOAD_CHUNK_TOO_LARGE');
+    const bytes = Buffer.from(chunkBuffer);
+    const computedDigest = sha256(bytes);
+
+    return transact(input, session => {
+      const conflict = code => Object.assign(turnError(409, code), {
+        uploadOffset: session.uploadOffset
+      });
+      if (expectedOffset !== session.uploadOffset || session.status === 'sealed') {
+        const previous = session.chunks.find(chunk => chunk.offset === expectedOffset);
+        if (previous && (previous.sha256 !== digest || digest !== computedDigest ||
+          previous.length !== bytes.length)) {
+          throw conflict('UPLOAD_CHUNK_CONFLICT');
+        }
+        if (previous) return { value: { uploadOffset: previous.offset + previous.length } };
+        throw conflict('UPLOAD_OFFSET_CONFLICT');
+      }
+      if (computedDigest !== digest) throw turnError(422, 'UPLOAD_CHUNK_CHECKSUM_MISMATCH');
+      const uploadOffset = expectedOffset + bytes.length;
+      if (uploadOffset > session.totalBytes) throw conflict('UPLOAD_LENGTH_EXCEEDED');
+      if (session.chunks.length >= MAX_CHUNKS) throw conflict('UPLOAD_CHUNK_LIMIT');
+
+      return {
+        session: {
+          ...session, uploadOffset, bufferedBytes: uploadOffset,
+          chunks: [...session.chunks, { offset: expectedOffset, sha256: digest, length: bytes.length, bytes }],
+          expiresAt: now() + UPLOAD_IDLE_MS
+        },
+        value: { uploadOffset }
+      };
+    });
+  }
+
+  function commitUpload(input) {
+    return transact(input, session => {
+      if (session.status === 'sealed') return { value: statusOf(session) };
+      if (session.uploadOffset !== session.totalBytes) {
+        throw Object.assign(turnError(409, 'UPLOAD_INCOMPLETE'), { uploadOffset: session.uploadOffset });
+      }
+      const hash = createHash('sha256');
+      for (const chunk of session.chunks) hash.update(chunk.bytes);
+      if (hash.digest('hex') !== session.sha256) {
+        throw turnError(422, 'UPLOAD_CHECKSUM_MISMATCH');
+      }
+
+      const identity = sha256(JSON.stringify([session.accountScope, session.audioId, session.sha256]));
+      const sealed = {
+        ...session, status: 'sealed', audioReceipt: 'audio_' + identity,
+        recognitionId: 'asr_' + identity,
+        recognitionStatus: isRecognitionRevoked(turnControl, session) ? 'revoked' : 'queued',
+        expiresAt: now() + SEALED_RETENTION_MS
+      };
+      return { session: sealed, value: publicSession(sealed) };
+    });
+  }
+
+  function takeRecognition(input) {
+    return transact(input, session => {
+      if (session.recognitionStatus !== 'queued' || isRecognitionRevoked(turnControl, session)) return { value: null };
+      const buffer = Buffer.concat(session.chunks.map(chunk => chunk.bytes), session.totalBytes);
+      const running = { ...session, recognitionStatus: 'running' };
+      return {
+        session: running,
+        value: {
+          audio: { buffer, mimetype: session.contentType },
+          turnId: session.turnId, generation: session.generation
+        }
+      };
+    });
+  }
+
+  function releaseUnstartedRecognition(input) {
+    return transact(input, session => {
+      if (session.recognitionStatus !== 'running') return {};
+      const recognitionStatus = isRecognitionRevoked(turnControl, session) ? 'revoked' : 'queued';
+      return { session: { ...session, recognitionStatus } };
+    });
+  }
+
+  function finishRecognition(input, { result, errorCode }) {
+    return transact(input, session => {
+      if (session.recognitionStatus !== 'running') return { value: statusOf(session) };
+      if (isRecognitionRevoked(turnControl, session)) {
+        const revoked = { ...session, recognitionStatus: 'revoked' };
+        return { session: revoked, value: publicSession(revoked) };
+      }
+      const completed = {
+        ...session,
+        recognitionStatus: result ? 'completed' : 'failed',
+        bufferedBytes: 0,
+        chunks: session.chunks.map(({ bytes, ...ack }) => ack),
+        recognitionResult: result,
+        recognitionError: errorCode
+      };
+      return { session: completed, value: publicSession(completed) };
+    });
+  }
+
+  return {
+    initSession, getSessionStatus, appendChunk, commitUpload, takeRecognition,
+    releaseUnstartedRecognition, finishRecognition
+  };
+}
+
+module.exports = {
+  createAudioUploadSessionStore, createMemoryAudioUploadStorage,
+  isRecognitionRevoked, hideRevokedRecognition, MAX_CHUNK_BYTES
+};

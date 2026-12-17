@@ -1,6 +1,8 @@
 'use strict';
 
 const pictogramSearch = require('../helpers/pictogramSearch');
+const { createPictogramAssetIdentity } = require('../helpers/pictogramAssetIdentity');
+const { assessCompositionRelease } = require('../helpers/compositionReleaseGate');
 const pictogramComposer = require('../helpers/pictogramComposer');
 
 module.exports = {
@@ -28,6 +30,11 @@ async function composePictogram(req, res) {
     return res.status(400).json({
       error: { message: 'format must be one of svg, png, gif, all' }
     });
+  }
+
+  const composition = assessCompositionRelease({ sourceText: collapsed, candidates: [] });
+  if (composition?.decision === 'abstain') {
+    return res.status(422).json({ error: { code: 'PICTOGRAM_COMPOSITION_ABSTAINED', ...composition } });
   }
 
   const includeLabel = body.includeLabel !== false;
@@ -62,6 +69,11 @@ async function composePictogram(req, res) {
       mediaType,
       mimeType,
       imageBase64: imageBuffer ? imageBuffer.toString('base64') : '',
+      assetIdentity: createPictogramAssetIdentity({
+        provider: 'composition',
+        originalId: result.recipe.ruleId,
+        license: result.recipe.license
+      }, imageBuffer?.length ? imageBuffer : undefined),
       svg: result.svg,
       license: result.recipe.license,
       attribution: result.recipe.attribution,
@@ -81,11 +93,11 @@ async function searchPictograms(req, res) {
     return res.status(400).json({ error: { message: 'tokens is required' } });
   }
 
-  if (req.body.compareLibraries === true) {
-    return res.status(200).json(await pictogramSearch.comparePictograms(tokens, req.body.pages));
-  }
-  const results = await pictogramSearch.searchRuntimePictograms(tokens);
-  return res.status(200).json({ results });
+  const response = req.body.compareLibraries === true
+    ? await pictogramSearch.comparePictograms(tokens, req.body.pages)
+    : { results: await pictogramSearch.searchRuntimePictograms(tokens) };
+  const composition = pictogramSearch.getCompositionDecision(tokens, response.results);
+  return res.status(200).json({ ...response, ...(composition ? { composition } : {}) });
 }
 
 async function searchGlobalSymbols(req, res) {
@@ -105,7 +117,7 @@ async function getArasaacImage(req, res) {
       : req.params.id;
 
   try {
-    const image = await pictogramSearch.loadArasaacImage(id);
+    const image = await pictogramSearch.loadArasaacImage(id, { expectedSha256: req.query.sha256 });
     res.set('Content-Type', image.contentType);
     res.set('Cache-Control', 'public, max-age=86400, immutable');
     return res.status(200).send(image.buffer);
@@ -122,7 +134,7 @@ async function getOpenSymbolsImage(req, res) {
       : req.params.token;
 
   try {
-    const image = await pictogramSearch.loadOpenSymbolsImage(token);
+    const image = await pictogramSearch.loadOpenSymbolsImage(token, { expectedSha256: req.query.sha256 });
     res.set('Content-Type', image.contentType);
     res.set('Cache-Control', 'public, max-age=86400, immutable');
     return res.status(200).send(image.buffer);
@@ -139,7 +151,7 @@ async function getGlobalSymbolsImage(req, res) {
       : req.params.token;
 
   try {
-    const image = await pictogramSearch.loadGlobalSymbolsImage(token);
+    const image = await pictogramSearch.loadGlobalSymbolsImage(token, { expectedSha256: req.query.sha256 });
     res.set('Content-Type', image.contentType);
     res.set('Cache-Control', 'public, max-age=86400, immutable');
     return res.status(200).send(image.buffer);

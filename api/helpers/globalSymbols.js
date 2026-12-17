@@ -7,6 +7,7 @@ const { URL } = require('url');
 const {
   normalizePublicPictogramAttribution
 } = require('./pictogramAttribution');
+const { assertPictogramDigest } = require('./pictogramAssetIdentity');
 const { normalizePublicPictogramImage } = require('./pictogramImage');
 
 const DEFAULT_API_V2 = 'https://globalsymbols.com/api/v2';
@@ -366,7 +367,7 @@ function createGlobalSymbolsProvider(options = {}) {
       }));
   }
 
-  async function loadImage(token) {
+  async function loadImage(token, { signal, raw = false, expectedSha256 } = {}) {
     if (!proxySecret) {
       throw createHttpError(
         503,
@@ -380,6 +381,8 @@ function createGlobalSymbolsProvider(options = {}) {
       response = await http.get(url, {
         timeout: timeoutMs,
         responseType: 'arraybuffer',
+        signal,
+        ...(signal || expectedSha256 !== undefined ? { maxRedirects: 0 } : {}),
         maxContentLength: MAX_IMAGE_BYTES,
         maxBodyLength: MAX_IMAGE_BYTES,
         headers: { Accept: 'image/*' }
@@ -390,7 +393,9 @@ function createGlobalSymbolsProvider(options = {}) {
     const contentType = String(
       (response.headers && response.headers['content-type']) || ''
     ).split(';')[0];
-    const buffer = Buffer.from(response.data || []);
+    const buffer = Buffer.isBuffer(response.data) ||
+      response.data instanceof ArrayBuffer || ArrayBuffer.isView(response.data)
+      ? Buffer.from(response.data) : Buffer.alloc(0);
     if (
       !contentType.startsWith('image/') ||
       !buffer.length ||
@@ -398,6 +403,8 @@ function createGlobalSymbolsProvider(options = {}) {
     ) {
       throw createHttpError(502, 'Invalid Global Symbols pictogram response');
     }
+    assertPictogramDigest(buffer, expectedSha256);
+    if (raw) return { buffer, contentType };
     try {
       return await normalizePublicPictogramImage(buffer);
     } catch (error) {

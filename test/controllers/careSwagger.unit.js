@@ -35,9 +35,14 @@ describe('care Swagger contract', () => {
     const spec = YAML.load(path.join(__dirname, '../../api/swagger/swagger.yaml'));
     for (const [route, item] of Object.entries(spec.paths)) {
       if (!route.startsWith('/care/') && route !== '/user/sessions') continue;
-      for (const method of ['get', 'post', 'delete']) {
+      for (const method of ['get', 'post', 'put', 'patch', 'delete']) {
         if (!item[method]) continue;
-        if (route === '/care/account/closure-status' && method === 'post') {
+        const publicReceiptHandlers = {
+          '/care/account/closure-status': 'inspectClosureReceipt',
+          '/care/commerce/native/notify': 'receiveCareNativeNotice'
+        };
+        if (publicReceiptHandlers[route] && method === 'post') {
+          assert.equal(item[method].operationId, publicReceiptHandlers[route]);
           assert.deepEqual(item[method].security, []);
           continue;
         }

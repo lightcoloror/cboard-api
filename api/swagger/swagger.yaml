@@ -1069,6 +1069,260 @@ paths:
           description: Version conflict or concurrent change; retain local edit
         '503':
           description: Storage or feature unavailable
+  /care/profiles/{profileId}/corrections/snapshot:
+    x-swagger-router-controller: correctionGovernance
+    parameters:
+      - name: profileId
+        in: path
+        type: string
+        required: true
+    get:
+      operationId: getCorrectionSnapshot
+      description: Read the server-owned active rules and tombstones. Replace the cached rule set with this snapshot and use ruleRevision to discard superseded local entries.
+      security:
+        - Bearer: []
+      responses:
+        '200':
+          description: Authorized correction result
+        '400':
+          description: Invalid correction input
+        '401':
+          description: Sign in again
+        '403':
+          description: Access revoked or denied
+        '404':
+          description: Proposal unavailable
+        '409':
+          description: Correction conflict or high-risk rewrite blocked
+        '503':
+          description: Storage or feature unavailable
+    put:
+      operationId: acknowledgeCorrectionSnapshot
+      description: Acknowledge the exact current snapshot. A stale or modified snapshot returns a conflict.
+      security:
+        - Bearer: []
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/CareCorrectionSnapshot'
+      responses:
+        '200':
+          description: Authorized correction result
+        '400':
+          description: Invalid correction input
+        '401':
+          description: Sign in again
+        '403':
+          description: Access revoked or denied
+        '404':
+          description: Proposal unavailable
+        '409':
+          description: Correction conflict or high-risk rewrite blocked
+        '503':
+          description: Storage or feature unavailable
+  /care/profiles/{profileId}/corrections/proposals:
+    x-swagger-router-controller: correctionGovernance
+    parameters:
+      - name: profileId
+        in: path
+        type: string
+        required: true
+    get:
+      operationId: listCorrectionProposals
+      description: List your proposals. Membership administrators can review all proposals.
+      security:
+        - Bearer: []
+      responses:
+        '200':
+          description: Authorized correction result
+        '400':
+          description: Invalid correction input
+        '401':
+          description: Sign in again
+        '403':
+          description: Access revoked or denied
+        '404':
+          description: Proposal unavailable
+        '409':
+          description: Correction conflict or high-risk rewrite blocked
+        '503':
+          description: Storage or feature unavailable
+    post:
+      operationId: createCorrectionProposal
+      description: Create a draft against the current scope version.
+      security:
+        - Bearer: []
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/CareCorrectionDraft'
+      responses:
+        '200':
+          description: Authorized correction result
+        '400':
+          description: Invalid correction input
+        '401':
+          description: Sign in again
+        '403':
+          description: Access revoked or denied
+        '404':
+          description: Proposal unavailable
+        '409':
+          description: Correction conflict or high-risk rewrite blocked
+        '503':
+          description: Storage or feature unavailable
+  /care/profiles/{profileId}/corrections/proposals/{proposalId}/submit:
+    x-swagger-router-controller: correctionGovernance
+    parameters:
+      - name: profileId
+        in: path
+        type: string
+        required: true
+      - name: proposalId
+        in: path
+        type: string
+        required: true
+    post:
+      operationId: submitCorrectionProposal
+      description: Submit your draft for review.
+      security:
+        - Bearer: []
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/CareCorrectionProposalRevision'
+      responses:
+        '200':
+          description: Authorized correction result
+        '400':
+          description: Invalid correction input
+        '401':
+          description: Sign in again
+        '403':
+          description: Access revoked or denied
+        '404':
+          description: Proposal unavailable
+        '409':
+          description: Correction conflict or high-risk rewrite blocked
+        '503':
+          description: Storage or feature unavailable
+  /care/profiles/{profileId}/corrections/proposals/{proposalId}/withdraw:
+    x-swagger-router-controller: correctionGovernance
+    parameters:
+      - name: profileId
+        in: path
+        type: string
+        required: true
+      - name: proposalId
+        in: path
+        type: string
+        required: true
+    post:
+      operationId: withdrawCorrectionProposal
+      description: Withdraw your pending proposal.
+      security:
+        - Bearer: []
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/CareCorrectionProposalRevision'
+      responses:
+        '200':
+          description: Authorized correction result
+        '400':
+          description: Invalid correction input
+        '401':
+          description: Sign in again
+        '403':
+          description: Access revoked or denied
+        '404':
+          description: Proposal unavailable
+        '409':
+          description: Correction conflict or high-risk rewrite blocked
+        '503':
+          description: Storage or feature unavailable
+  /care/profiles/{profileId}/corrections/proposals/{proposalId}/review:
+    x-swagger-router-controller: correctionGovernance
+    parameters:
+      - name: profileId
+        in: path
+        type: string
+        required: true
+      - name: proposalId
+        in: path
+        type: string
+        required: true
+    post:
+      operationId: reviewCorrectionProposal
+      description: Record an administrator decision and apply a passing correction atomically.
+      security:
+        - Bearer: []
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/CareCorrectionReview'
+      responses:
+        '200':
+          description: Authorized correction result
+        '400':
+          description: Invalid correction input
+        '401':
+          description: Sign in again
+        '403':
+          description: Access revoked or denied
+        '404':
+          description: Proposal unavailable
+        '409':
+          description: Correction conflict or high-risk rewrite blocked
+        '503':
+          description: Storage or feature unavailable
+  /care/profiles/{profileId}/corrections/proposals/{proposalId}/revoke:
+    x-swagger-router-controller: correctionGovernance
+    parameters:
+      - name: profileId
+        in: path
+        type: string
+        required: true
+      - name: proposalId
+        in: path
+        type: string
+        required: true
+    post:
+      operationId: revokeCorrectionProposal
+      description: Revoke the active rule and publish a tombstone.
+      security:
+        - Bearer: []
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/CareCorrectionScopeRevision'
+      responses:
+        '200':
+          description: Authorized correction result
+        '400':
+          description: Invalid correction input
+        '401':
+          description: Sign in again
+        '403':
+          description: Access revoked or denied
+        '404':
+          description: Proposal unavailable
+        '409':
+          description: Correction conflict or high-risk rewrite blocked
+        '503':
+          description: Storage or feature unavailable
   /care/profiles/{profileId}/commands:
     x-swagger-router-controller: care
     post:
@@ -2280,6 +2534,10 @@ paths:
           required: true
           type: string
           pattern: '^[0-9]{1,12}$'
+        - name: sha256
+          in: query
+          type: string
+          pattern: '^[a-f0-9]{64}$'
       responses:
         "200":
           description: ARASAAC pictogram image
@@ -2322,6 +2580,10 @@ paths:
           required: true
           type: string
           pattern: '^[A-Za-z0-9_-]{1,4096}\.[a-f0-9]{32}$'
+        - name: sha256
+          in: query
+          type: string
+          pattern: '^[a-f0-9]{64}$'
       responses:
         "200":
           description: Global Symbols pictogram normalized as PNG
@@ -2344,6 +2606,10 @@ paths:
           required: true
           type: string
           pattern: '^[A-Za-z0-9_-]{1,4096}\.[a-f0-9]{32}$'
+        - name: sha256
+          in: query
+          type: string
+          pattern: '^[a-f0-9]{64}$'
       responses:
         "200":
           description: OpenSymbols pictogram normalized as PNG
@@ -3345,6 +3611,8 @@ paths:
           description: Normalized PNG draft with explicit private-use and provider disclosure
           schema:
             $ref: "#/definitions/CommunicationPictogramGenerationResponse"
+        "422":
+          description: A high-risk composition has no approved template. Retain the original text.
         default:
           description: Error
           schema:
@@ -3374,6 +3642,81 @@ paths:
             $ref: "#/definitions/ErrorResponse"
 # complex objects have schema definitions
 definitions:
+  CareCorrectionSnapshot:
+    type: object
+    additionalProperties: false
+    required: [workspaceId, profileId, scopeVersion, rules, tombstones]
+    properties:
+      workspaceId:
+        type: string
+      profileId:
+        type: string
+      scopeVersion:
+        type: integer
+        minimum: 0
+      rules:
+        type: array
+        items:
+          type: object
+      tombstones:
+        type: array
+        items:
+          type: object
+  CareCorrectionDraft:
+    type: object
+    additionalProperties: false
+    required: [proposalId, ruleKey, proposedAction, beforePictogramId, afterPictogramId, baseRevision, scopeVersion]
+    properties:
+      proposalId:
+        type: string
+      ruleKey:
+        type: string
+      proposedAction:
+        type: string
+        enum: [replace, remove]
+      beforePictogramId:
+        type: string
+        description: Reviewed server catalog ID in the form arasaac followed by a colon and the original numeric ID.
+      afterPictogramId:
+        description: Reviewed server catalog ID for replace, or null for remove.
+      baseRevision:
+        type: integer
+        minimum: 0
+      scopeVersion:
+        type: integer
+        minimum: 0
+  CareCorrectionProposalRevision:
+    type: object
+    additionalProperties: false
+    required: [proposalRevision]
+    properties:
+      proposalRevision:
+        type: integer
+        minimum: 1
+  CareCorrectionReview:
+    type: object
+    additionalProperties: false
+    required: [proposalRevision, decision, reasonCode, idempotencyKey]
+    properties:
+      proposalRevision:
+        type: integer
+        minimum: 1
+      decision:
+        type: string
+        enum: [approve, reject]
+      reasonCode:
+        type: string
+        enum: [caregiver_confirmed, incorrect_mapping, insufficient_evidence]
+      idempotencyKey:
+        type: string
+  CareCorrectionScopeRevision:
+    type: object
+    additionalProperties: false
+    required: [scopeVersion]
+    properties:
+      scopeVersion:
+        type: integer
+        minimum: 0
   CareBuiltinImageReference:
     type: object
     additionalProperties: false
@@ -4364,6 +4707,20 @@ definitions:
         type: array
         items:
           $ref: "#/definitions/PictogramSearchResult"
+      composition:
+        type: object
+        required: [decision]
+        properties:
+          decision:
+            type: string
+            enum: [abstain, approved_equivalent]
+          reason:
+            type: string
+            enum: [reviewed_template_missing, composition_conflict, composition_unchecked]
+          fallbackText:
+            type: string
+          reviewVersion:
+            type: string
   PictogramSearchResult:
     type: object
     description: One traceable public pictogram candidate. Candidate order follows the upstream provider response.
@@ -4375,6 +4732,42 @@ definitions:
         type: string
       pictogram:
         $ref: "#/definitions/RuntimePictogram"
+  PictogramAssetIdentity:
+    type: object
+    required: [sourceRef, sourceLicense, reviewStatus, abstainEligibility]
+    properties:
+      assetId:
+        type: string
+        x-nullable: true
+      sha256:
+        type: string
+        x-nullable: true
+      phash:
+        type: object
+        x-nullable: true
+        required: [algorithm, version, preprocessVersion, bits]
+        properties:
+          algorithm:
+            type: string
+          version:
+            type: string
+          preprocessVersion:
+            type: string
+          bits:
+            type: string
+      sourceRef:
+        type: string
+      sourceLicense:
+        type: string
+      reviewVersion:
+        type: string
+        x-nullable: true
+      reviewStatus:
+        type: string
+        enum: [unchecked, approved_equivalent, conflict, drift_pending_review]
+      abstainEligibility:
+        type: boolean
+        description: Whether this asset has equivalent visual evidence eligible for a composition review.
   RuntimePictogram:
     type: object
     required:
@@ -4388,6 +4781,13 @@ definitions:
       visualReview:
         type: string
         enum: [clear, ambiguous, uncertain, unchecked]
+      assetIdentity:
+        $ref: "#/definitions/PictogramAssetIdentity"
+      sourceAttributions:
+        type: array
+        items:
+          type: object
+          required: [provider, originalId, license, sourceRef, driftPendingReview]
       label:
         type: string
         description: Source label, reviewed concept label, or neutral image identifier. Never an inferred translation of the query.
@@ -5658,6 +6058,14 @@ definitions:
         type: string
       isOfflineFallback:
         type: boolean
+      guardStatus:
+        type: string
+        enum: [blocked_reverted]
+      violations:
+        type: array
+        items:
+          type: string
+          enum: [NEGATION_SCOPE_CHANGED, MEDICATION_SPAN_CHANGED, QUANTITY_OR_UNIT_CHANGED]
   CommunicationResegmentRequest:
     type: object
     required:
@@ -5779,6 +6187,14 @@ definitions:
         type: string
       sourceStored:
         type: boolean
+      guardStatus:
+        type: string
+        enum: [blocked_reverted]
+      violations:
+        type: array
+        items:
+          type: string
+          enum: [NEGATION_SCOPE_CHANGED, MEDICATION_SPAN_CHANGED, QUANTITY_OR_UNIT_CHANGED]
   CommunicationDialectAsrResponse:
     type: object
     additionalProperties: false
@@ -5926,6 +6342,8 @@ definitions:
       - publicLicenseDeclared
       - providerTermsApply
     properties:
+      assetIdentity:
+        $ref: "#/definitions/PictogramAssetIdentity"
       visualReview:
         type: string
         enum: [clear, ambiguous, uncertain, unchecked, blocked]
