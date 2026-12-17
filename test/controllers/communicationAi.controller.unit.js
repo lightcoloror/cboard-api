@@ -6,6 +6,7 @@ const communicationAiUsage = require('../../api/helpers/communicationAiUsage');
 
 const expect = chai.expect;
 const AI_ENV_KEYS = [
+  'COMMUNICATION_OMNI_AUDIO_ENABLED',
   'AI_API_KEY',
   'AI_BASE_URL',
   'AI_MODEL',
@@ -208,6 +209,9 @@ describe('Communication AI controller configuration', function() {
       imageAiConfigured: true,
       imageAiProvider: 'openai-compatible',
       imageAiModel: 'gpt-image-1',
+      omniAudioConfigured: false,
+      omniAudioProvider: 'none',
+      omniAudioModel: '',
       dialectAsrConfigured: false,
       dialectAsrProvider: 'none',
       dialectAsrEngine: '',
@@ -242,6 +246,9 @@ describe('Communication AI controller configuration', function() {
       imageAiConfigured: false,
       imageAiProvider: 'none',
       imageAiModel: '',
+      omniAudioConfigured: false,
+      omniAudioProvider: 'none',
+      omniAudioModel: '',
       dialectAsrConfigured: false,
       dialectAsrProvider: 'none',
       dialectAsrEngine: '',

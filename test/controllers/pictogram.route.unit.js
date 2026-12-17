@@ -66,6 +66,16 @@ describe('Pictogram routes', function() {
     expect(response.body.results[0].token).to.equal('苹果');
   });
 
+  it('routes explicit comparison requests without changing legacy requests', async function() {
+    const saved = pictogramSearch.comparePictograms;
+    try {
+      pictogramSearch.comparePictograms = async tokens => ({ results: [], completedTokens: tokens });
+      const response = await request(app).post('/pictograms/search')
+        .send({ tokens: ['水'], compareLibraries: true }).expect(200);
+      expect(response.body.completedTokens).to.deep.equal(['水']);
+    } finally { pictogramSearch.comparePictograms = saved; }
+  });
+
   it('rejects unsafe proxy ids at the public contract boundary', async function() {
     await request(app)
       .get('/pictograms/arasaac/not-a-number/image')

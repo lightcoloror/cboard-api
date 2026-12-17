@@ -212,6 +212,18 @@ describe('patient collaboration security and offline recovery', () => {
     await gated.command('familyA', profile.id, { action: 'grant', member: 'member', permissions: [], operationId: newId() });
     await assert.rejects(gated.snapshot('member', profile.id), e => e.code === 'PROFILE_ACCESS_DENIED');
   });
+  it('blocks a trial-funded family transfer without disabling member revocation', async () => {
+    const f = fixture(); const { family, profile } = await setup(f); await invite(f, profile.id, 'member');
+    const doc = f.families[family.id];
+    const state = f.encryption.open(doc.sealed, `family:${family.id}`);
+    state.trialClaim = { claimId: 'trial-claim', accountId: 'familyA' };
+    doc.sealed = f.encryption.seal(state, `family:${family.id}`);
+    await assert.rejects(f.service.transferAdmin('familyA', profile.id, { member: 'member', operationId: newId() }),
+      error => error.code === 'TRIAL_ADMIN_TRANSFER_RESTRICTED');
+    assert.equal(f.families[family.id].owner, 'familyA');
+    await f.service.command('familyA', profile.id, { action: 'grant', member: 'member', permissions: [], operationId: newId() });
+    await assert.rejects(f.service.snapshot('member', profile.id), error => error.code === 'PROFILE_ACCESS_DENIED');
+  });
   it('keeps personal originals private and scopes optional original updates to a family share', async () => {
     const f = fixture(); const { profile } = await setup(f);
     await invite(f, profile.id, 'therapist');

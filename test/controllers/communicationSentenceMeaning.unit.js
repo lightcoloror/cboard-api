@@ -5,15 +5,15 @@ const { filterFaithfulExpressionCandidates } = require('../../api/helpers/phrase
 
 describe('Sentence meaning boundary with actual provider adapter', function() {
   function fixture(content) {
-    const calls = [], usage = [];
+    const calls = [], usage = [], starts = [];
     const ai = createCommunicationAi({
       client: { chat: { completions: { create: async (body, options) => {
         calls.push({ body, options });
         return { choices: [{ message: { content }, finish_reason: 'stop' }],
           usage: { prompt_tokens: 30, completion_tokens: 10, total_tokens: 40 } };
-      } } } }, onUsage: event => usage.push(event)
+      } } } }, onUsage: event => usage.push(event), onSentenceProviderStart: () => starts.push(true)
     });
-    return { ai, calls, usage };
+    return { ai, calls, usage, starts };
   }
 
   it('rejects the recorded pain-degree/time drift without another model call or lost usage', async function() {
@@ -32,6 +32,77 @@ describe('Sentence meaning boundary with actual provider adapter', function() {
     const result = await f.ai.generateSentenceCandidates({ pictogramLabels: ['我', '痛'] });
     assert.deepEqual(result.candidates, ['我痛。']);
     assert.equal(f.calls.length, 1);
+  });
+
+  it('returns only distinct reviewed clarifications and sends the scene for ranking', async function() {
+    const f = fixture('这是我的耳机。\n请把耳机递给我。\n请把耳机递给我。\n我要买耳机。');
+    const result = await f.ai.generateSentenceCandidates({
+      pictogramLabels: ['我', '耳机'], candidateMode: 'clarification',
+      candidateCount: 2, context: { scene: 'home', recentSentences: ['你沙发上的耳机是谁的？'] }
+    });
+    assert.deepEqual(result.candidates, ['这是我的耳机。', '请把耳机递给我。']);
+    assert.equal(JSON.parse(f.calls[0].body.messages[1].content).scene, '家庭');
+    assert(!f.calls[0].body.messages[0].content.includes('我的意思是'));
+  });
+
+  it('supports partner clarification choices for negation-medicine and directional transfer with context', async function() {
+    const f1 = fixture('我不想吃药。\n那不是我的药。');
+    const result1 = await f1.ai.generateSentenceCandidates({
+      pictogramLabels: ['我', '不', '药'],
+      candidateMode: 'clarification',
+      candidateCount: 2,
+      context: { scene: 'hospital', recentSentences: ['该吃药了'] }
+    });
+    assert.deepEqual(result1.candidates, ['我不想吃药。', '那不是我的药。']);
+    assert.deepEqual(JSON.parse(f1.calls[0].body.messages[1].content).recentSentences, ['该吃药了']);
+
+    const f2 = fixture('妈妈把水杯递给我。\n我把水杯递给妈妈。');
+    const result2 = await f2.ai.generateSentenceCandidates({
+      pictogramLabels: ['我', '妈妈', '水杯'],
+      candidateMode: 'clarification',
+      candidateCount: 2,
+      context: { recentSentences: ['妈妈现在把水杯递给你吗？'] }
+    });
+    assert.deepEqual(result2.candidates, ['妈妈把水杯递给我。', '我把水杯递给妈妈。']);
+  });
+
+  it('ranks the confirmed allowance by model indices without losing an omitted alternative', async function() {
+    const f = fixture('2。');
+    const result = await f.ai.generateSentenceCandidates({
+      pictogramLabels: ['我', '水'], candidateMode: 'clarification',
+      candidateCount: 2, context: { recentSentences: ['你要我把什么递给你？'] }
+    });
+    assert.deepEqual(result.candidates, ['请把水递给我。', '我想喝水。']);
+    assert.equal(f.calls[0].body.temperature, 0);
+    assert.deepEqual(JSON.parse(f.calls[0].body.messages[1].content).recentSentences, ['你要我把什么递给你？']);
+    assert.equal(f.usage.length, 1);
+  });
+
+  it('keeps the online provider idle when the cards already have one clear reading', async function() {
+    const f = fixture('我需要我的耳机。');
+    await assert.rejects(f.ai.generateSentenceCandidates({
+      pictogramLabels: ['我', '需要', '我的', '耳机'], candidateMode: 'clarification'
+    }), error => error.code === 'AI_SENTENCE_NO_CLARIFICATIONS' && error.status === 422);
+    assert.equal(f.calls.length, 0);
+  });
+
+  it('keeps unclear or unrelated context out of the provider and usage hooks', async function() {
+    const f = fixture('2 1');
+    for (const recentSentences of [[], ['你中午吃什么？'], ['你要我把钥匙递给你吗？'], ['可能是你要的水，还没核对。']]) {
+      await assert.rejects(f.ai.generateSentenceCandidates({
+        pictogramLabels: ['我', '水'], candidateMode: 'clarification', context: { recentSentences }
+      }), error => error.code === 'AI_SENTENCE_CONTEXT_INSUFFICIENT' && error.status === 422);
+    }
+    assert.deepEqual([f.calls.length, f.starts.length, f.usage.length], [0, 0, 0]);
+  });
+
+  it('rejects new actions, time and duplicate frames for a clarification', async function() {
+    const f = fixture('我现在要买耳机。\n我的意思是：我耳机。');
+    await assert.rejects(f.ai.generateSentenceCandidates({
+      pictogramLabels: ['我', '耳机'], candidateMode: 'clarification',
+      context: { recentSentences: ['桌上的耳机是你的吗？'] }
+    }), error => error.code === 'AI_SENTENCE_MEANING_MISMATCH');
+    assert.equal(f.usage.length, 1);
   });
 
   it('does not hide unsupported trailing content by truncating the response to 120 characters', async function() {

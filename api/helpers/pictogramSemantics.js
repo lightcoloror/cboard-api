@@ -91,7 +91,7 @@ const SENSES = [
   // Only qualified financial labels imply the conflicting benefits sense.
   [
     'financial-assistance',
-    ['福利补助', '补助金'],
+    ['福利补助', '补助金', '补助'],
     ['welfare benefits', 'grants', 'subsidy', 'subsidies'],
     '经济补助或福利，不是日常请人帮忙'
   ],
@@ -108,6 +108,7 @@ const SENSES = [
     '制动装置或刹车动作，具体车型需确认'
   ],
   ['eat-meal', ['吃饭'], ['eat a meal'], '进餐这一整体动作'],
+  ['pour-water', ['倒水'], ['pour water'], '把水从容器倒入杯子的动作，不是喝水、倒垃圾或跌倒'],
   [
     'tonight',
     ['今晚', '今夜', '今天晚上'],
@@ -143,6 +144,16 @@ const strings = values =>
 // These source-ID-bound retrieval hints are NOT the automatic/reviewed index.
 // "return" alone never implies home; first use still needs family confirmation.
 const SEMANTIC_CANDIDATES = [
+  {
+    concept: 'aac:take-medicine', provider: 'arasaac', id: '30117',
+    query: 'take medicines', labels: ['take medicines', 'oral medication'],
+    match: 'strong', reviewedAt: '2026-11-08'
+  },
+  {
+    concept: 'aac:pour-water', provider: 'arasaac', id: '7298',
+    query: 'pour', labels: ['pour'],
+    match: 'strong', reviewedAt: '2026-11-08'
+  },
   {
     concept: 'aac:go-home',
     provider: 'arasaac',
@@ -366,6 +377,28 @@ function normalizePictogramSemantics(value) {
   };
 }
 
+// Only for a fresh search result from the configured public gateway. Rebuild
+// the one supported previous format from source evidence, never from its
+// derived concept IDs, ranking flags, or review decision.
+function revalidatePublicPictogramSearchResult(token, pictogram) {
+  const semantics = pictogram?.semantics;
+  if (semantics?.mappingVersion !== '2026-10-18.1') return pictogram;
+  const previous = normalizePictogramSemantics(semantics);
+  const source = pictogram.source || {};
+  const id = String(source.originalId || '');
+  if (!previous || previous.relation === 'conflict' ||
+      key(token) !== key(previous.queryText) || source.provider !== 'arasaac' || !/^\d{1,12}$/.test(id) ||
+      !new URL(pictogram.image).pathname.endsWith(`/pictograms/arasaac/${id}/image`)) return null;
+  // The gateway's older curated results may omit provider labels. This is
+  // enough evidence only when the current local reviewed table pins that ID.
+  if (!previous.sourceLabels.length && !getPictogramConcept(token)?.reviewedArasaacIds.includes(id)) return null;
+  const rebuilt = buildPictogramSemantics({ token, query: previous.lookupText,
+    locale: previous.sourceLanguage, provider: source.provider, originalId: id,
+    sourceLabels: previous.sourceLabels, sourceDefinitions: previous.sourceDefinitions,
+    sourceCategories: previous.sourceCategories });
+  return { ...pictogram, semantics: { ...rebuilt, requiresReview: true } };
+}
+
 function buildArasaacSemanticFields(
   token,
   query,
@@ -483,6 +516,11 @@ function isPictogramSearchCandidateRelevant(value) {
         semantics.candidateMatch === row.match
     )
   )
+    return true;
+  // A qualified same-action source label stays a reviewable candidate even
+  // when that action also has an individually audited source ID. Broad labels
+  // such as "pour" still require that identity-bound evidence below.
+  if (semantics.queryConceptId && semantics.conceptId === semantics.queryConceptId)
     return true;
   // Broad related queries may only admit the individually audited source IDs.
   if (

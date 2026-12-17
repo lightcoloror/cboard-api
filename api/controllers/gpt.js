@@ -15,6 +15,9 @@ const {
   createCommunicationDialectAsrProvider
 } = require('../helpers/communicationDialectAsrProvider');
 const {
+  createCommunicationOmniAudioProvider
+} = require('../helpers/communicationOmniAudioProvider');
+const {
   createCommunicationTtsProvider
 } = require('../helpers/communicationTtsProvider');
 const {
@@ -62,6 +65,14 @@ const DIALECT_ASR_ENV_KEYS = [
   'TENCENTCLOUD_SECRET_ID',
   'TENCENTCLOUD_SECRET_KEY'
 ];
+const OMNI_AUDIO_ENV_KEYS = [
+  'COMMUNICATION_OMNI_AUDIO_ENABLED',
+  'COMMUNICATION_OMNI_AUDIO_API_KEY',
+  'COMMUNICATION_OMNI_AUDIO_BASE_URL',
+  'COMMUNICATION_OMNI_AUDIO_MODEL',
+  'COMMUNICATION_OMNI_AUDIO_TIMEOUT_MS',
+  'DASHSCOPE_API_KEY'
+];
 const TTS_ENV_KEYS = [
   'AI_TTS_PROVIDER',
   'AI_TTS_API_KEY',
@@ -88,6 +99,8 @@ let cachedBackgroundRemovalProvider = null;
 let cachedBackgroundRemovalProviderSignature = null;
 let cachedDialectAsrProvider = null;
 let cachedDialectAsrProviderSignature = null;
+let cachedOmniAudioProvider = null;
+let cachedOmniAudioProviderSignature = null;
 let cachedTtsProvider = null;
 let cachedTtsProviderSignature = null;
 
@@ -126,6 +139,9 @@ function getCommunicationAi(req, resegmentRequestOptions, sentenceRequestOptions
         model: provider.model,
         resegmentRequestOptions,
         sentenceRequestOptions,
+        onSentenceProviderStart: () => {
+          if (req.careUsage) req.careUsage.markProviderStarted();
+        },
         onUsage: event => recordCommunicationAiUsage(req, provider, event)
       })
     : null;
@@ -164,6 +180,17 @@ function getCommunicationDialectAsrProvider() {
   return cachedDialectAsrProvider;
 }
 
+function getCommunicationOmniAudioProvider() {
+  const signature = OMNI_AUDIO_ENV_KEYS.map(
+    key => process.env[key] || ''
+  ).join('\n');
+  if (signature !== cachedOmniAudioProviderSignature) {
+    cachedOmniAudioProvider = createCommunicationOmniAudioProvider();
+    cachedOmniAudioProviderSignature = signature;
+  }
+  return cachedOmniAudioProvider;
+}
+
 function getCommunicationTtsProvider() {
   const signature = TTS_ENV_KEYS.map(key => process.env[key] || '').join('\n');
   if (signature !== cachedTtsProviderSignature) {
@@ -182,6 +209,7 @@ module.exports = {
   normalizeCommunicationDialectText,
   removeCommunicationImageBackground,
   recognizeCommunicationDialectAudio,
+  understandCommunicationOmniAudio,
   recognizeCommunicationImageText,
   resegmentCommunicationText,
   synthesizeCommunicationSpeech,
@@ -193,6 +221,7 @@ function getCommunicationAiHealth(req, res) {
   const pictogramGenerationProvider = getCommunicationPictogramGenerationProvider();
   const backgroundRemovalProvider = getCommunicationBackgroundRemovalProvider();
   const dialectAsrProvider = getCommunicationDialectAsrProvider();
+  const omniAudioProvider = getCommunicationOmniAudioProvider();
   const speechProvider = getCommunicationTtsProvider();
   const rateLimit = resolveCommunicationEnhancementRateLimitConfig();
   const tokenQuota = resolveCommunicationAiTokenQuotaConfig();
@@ -213,6 +242,9 @@ function getCommunicationAiHealth(req, res) {
       ? dialectAsrProvider.provider
       : 'none',
     dialectAsrEngine: dialectAsrProvider ? dialectAsrProvider.engine : '',
+    omniAudioConfigured: Boolean(omniAudioProvider),
+    omniAudioProvider: omniAudioProvider ? omniAudioProvider.provider : 'none',
+    omniAudioModel: omniAudioProvider ? omniAudioProvider.model : '',
     backgroundRemovalConfigured: Boolean(backgroundRemovalProvider),
     backgroundRemovalProvider: backgroundRemovalProvider
       ? backgroundRemovalProvider.provider
@@ -285,11 +317,18 @@ async function generateCommunicationSentences(req, res) {
         message: 'Communication AI is not configured'
       });
     }
-    if (req.careUsage) req.careUsage.markProviderStarted();
     return res
       .status(200)
       .json(await communicationAi.generateSentenceCandidates(process.env.CARE_NEXT_ENABLED === 'true'
-        ? { ...req.body, context: { scene: req.body && req.body.context && req.body.context.scene } } : req.body));
+        ? {
+            ...req.body,
+            context: {
+              scene: req.body && req.body.context && req.body.context.scene,
+              recentSentences: req.body && req.body.context && req.body.context.recentSentences,
+              candidateFeedback: req.body && req.body.context && req.body.context.candidateFeedback
+            }
+          }
+        : req.body));
   } catch (error) {
     return sendCommunicationAiError(res, error);
   }
@@ -315,6 +354,11 @@ async function generateCommunicationPictogram(req, res) {
       model: provider.model,
       usage
     });
+    const { reviewer } = require('../helpers/pictogramVisualReview');
+    if (reviewer && payload.imageBase64 && process.env.PICTOGRAM_REVIEW_GENERATED === 'true') {
+      payload.visualReview = await reviewer(req.body.label, Buffer.from(payload.imageBase64, 'base64'),
+        { privateImage: true });
+    }
     setCommunicationPrivateResponseHeaders(res);
     return res.status(200).json(payload);
   } catch (error) {
@@ -365,9 +409,9 @@ async function normalizeCommunicationDialectText(req, res) {
 
   try {
     if (req.careUsage) req.careUsage.markProviderStarted();
-    return res
-      .status(200)
-      .json(await communicationAi.normalizeDialectText(req.body));
+    const result = await communicationAi.normalizeDialectText(req.body);
+    setCommunicationPrivateResponseHeaders(res);
+    return res.status(200).json(result);
   } catch (error) {
     return sendCommunicationAiError(res, error);
   }
@@ -386,6 +430,30 @@ async function recognizeCommunicationDialectAudio(req, res) {
     const audio = req && req.files && req.files.audio && req.files.audio[0];
     if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await provider.recognize(audio);
+    setCommunicationPrivateResponseHeaders(res);
+    return res.status(200).json(result);
+  } catch (error) {
+    return sendCommunicationAiError(res, error);
+  }
+}
+
+async function understandCommunicationOmniAudio(req, res) {
+  const provider = getCommunicationOmniAudioProvider();
+  if (!provider) {
+    return sendCommunicationAiError(res, {
+      status: 503,
+      message: 'Omni audio understanding is not configured'
+    });
+  }
+
+  try {
+    const audio = req && req.files && req.files.audio && req.files.audio[0];
+    const body = (req && req.body) || {};
+    if (req.careUsage) req.careUsage.markProviderStarted();
+    const result = await provider.understand(audio, {
+      context: body.context,
+      pictogramVocabulary: body.pictogramVocabulary
+    });
     setCommunicationPrivateResponseHeaders(res);
     return res.status(200).json(result);
   } catch (error) {

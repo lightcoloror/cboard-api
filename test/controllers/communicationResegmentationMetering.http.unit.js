@@ -176,6 +176,50 @@ describe('Resegmentation HTTP family-budget settlement', function() {
     assert.equal((await snapshot()).weeklyUsed, 3); assert(upstream.isDone());
   });
 
+  it('keeps a clear local sentence out of paid clarification and releases the reservation', async function() {
+    const body = { pictogramLabels: ['我', '需要', '我的', '耳机'], candidateCount: 2, candidateMode: 'clarification' };
+    const response = await submitSentence('no-clarification', body).expect(422);
+    assert.equal(response.body.error.code, 'AI_SENTENCE_NO_CLARIFICATIONS');
+    assert.equal((await snapshot()).weeklyUsed, 0);
+    assert.equal((await snapshot()).pendingRequests.length, 0);
+    assert.equal(recorded.length, 0);
+  });
+
+  it('settles zero for an ambiguous pool without useful confirmed context', async function() {
+    const body = { pictogramLabels: ['我', '水'], candidateCount: 2, candidateMode: 'clarification',
+      context: { recentSentences: ['你要我把钥匙递给你吗？'] } };
+    const response = await submitSentence('insufficient-context', body).expect(422);
+    assert.equal(response.body.error.code, 'AI_SENTENCE_CONTEXT_INSUFFICIENT');
+    assert.equal((await snapshot()).weeklyUsed, 0);
+    assert.equal((await snapshot()).pendingRequests.length, 0);
+    assert.equal(recorded.length, 0);
+  });
+
+  it('persists the online clarification order and replays it without another provider call', async function() {
+    const body = {
+      pictogramLabels: ['我', '耳机'],
+      candidateCount: 2,
+      candidateMode: 'clarification',
+      context: { scene: 'home', recentSentences: ['你沙发上的耳机是谁的？'] }
+    };
+    const upstream = nock(origin).post('/v1/chat/completions', payload => {
+      assert.equal(JSON.parse(payload.messages[1].content).scene, '家庭');
+      return true;
+    }).reply(200, {
+      choices: [{ message: { content: '这是我的耳机。\n请把耳机递给我。' }, finish_reason: 'stop' }],
+      usage: { total_tokens: 30 }
+    });
+    const first = await submitSentence('clarification-order', body).expect(200);
+    assert.deepEqual(first.body.candidates, ['这是我的耳机。', '请把耳机递给我。']);
+    budget = createCareBudget(budgetOptions);
+    const replay = await submitSentence('clarification-order', body).expect(200);
+    assert.deepEqual(replay.body, first.body);
+    assert.equal(replay.headers['x-care-idempotency-replayed'], 'true');
+    assert.equal(recorded.length, 1);
+    assert.equal((await snapshot()).weeklyUsed, 3);
+    assert(upstream.isDone());
+  });
+
   it('restores only faithful anonymous-person candidates with one charge after losing a completed response', async function() {
     const body = { pictogramLabels: ['⟦P1⟧', '今晚', '不', '回家', '吃饭'], candidateCount: 3 };
     const upstream = nock(origin).post('/v1/chat/completions', payload => {

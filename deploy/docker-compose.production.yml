@@ -49,6 +49,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       JWT_ISSUER: ${JWT_ISSUER:-cboard-api}
       CBOARD_APP_URL: ${CBOARD_APP_URL:-}
+      CBOARD_BETA_APP_URL: ${CBOARD_BETA_APP_URL:-}
       EMAIL_FROM: ${EMAIL_FROM:-}
       AUTH_EMAIL_APP_URL: ${AUTH_EMAIL_APP_URL:-}
       CARE_COLLABORATION_ENABLED: ${CARE_COLLABORATION_ENABLED:-false}
@@ -151,12 +152,15 @@ services:
     environment:
       API_DOMAIN: ${API_DOMAIN:?Set API_DOMAIN}
       ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
+      APP_DOMAIN: ${APP_DOMAIN:-http://stable.invalid}
+      BETA_DOMAIN: ${BETA_DOMAIN:-http://beta.invalid}
     ports:
       - "${BIND_ADDRESS:-0.0.0.0}:${HTTP_PORT:-80}:80"
       - "${BIND_ADDRESS:-0.0.0.0}:${HTTPS_PORT:-443}:443"
       - "${BIND_ADDRESS:-0.0.0.0}:${HTTPS_PORT:-443}:443/udp"
     volumes:
       - "${CADDYFILE:-./Caddyfile}:/etc/caddy/Caddyfile:ro"
+      - "${TUYUJIA_WEB_ROOT:-/srv/tuyujia-web}:/srv/tuyujia-web:ro"
       - caddy_data:/data
       - caddy_config:/config
     depends_on:

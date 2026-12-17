@@ -10,7 +10,7 @@ const YAML = require('yamljs');
 const expect = chai.expect;
 
 describe('care trial Swagger HTTP contract', function() {
-  let app; let policy; let limiterError; let claimError; let claims; let limitCalls; let previousNext; let previousTrial;
+  let app; let policy; let limiterError; let claimError; let claims; let limitCalls; let approvals; let previousNext; let previousTrial;
   before(function(done) {
     previousNext = process.env.CARE_NEXT_ENABLED; previousTrial = process.env.CARE_PUBLIC_TRIAL_ENABLED;
     process.env.CARE_NEXT_ENABLED = 'true'; process.env.CARE_PUBLIC_TRIAL_ENABLED = 'true';
@@ -18,11 +18,17 @@ describe('care trial Swagger HTTP contract', function() {
     mockery.enable({ warnOnReplace: false, warnOnUnregistered: false, useCleanCache: true });
     mockery.registerMock('../helpers/careTrialRuntime', { policyFromEnvironment: () => policy, createRuntime: () => ({ claim: async (accountId, familyId) => { claims.push({ accountId, familyId }); if (claimError) throw claimError; return { claimId: 'trial-a', fundingId: 'funding-a', status: 'complete' }; } }) });
     mockery.registerMock('../helpers/careTrialRateLimit', { createCareTrialRateLimitRuntime: () => ({ limiters: { synthetic: true } }), async consumeCareTrialLimits(value) { limitCalls.push(value); if (limiterError) throw limiterError; } });
+    mockery.registerMock('../helpers/careTrialApprovals', { createRuntime: () => ({ async approve(actor, body) {
+      approvals.push({ actor, body }); return { accountId: body.accountId, familyId: body.familyId ?? null };
+    }, async list() { return [{ emailHint: 'm***@example.test', status: 'approved' }]; } }) });
     app = express(); app.use(bodyParser.json());
     swaggerTools.initializeMiddleware(YAML.load('./api/swagger/swagger.yaml'), middleware => {
       app.use(middleware.swaggerMetadata());
       app.use(middleware.swaggerSecurity({ Bearer: (req, _, token, cb) => {
-        if (String(token).includes('synthetic')) { req.user = { id: 'user-a' }; return cb(); }
+        const value = String(token).replace(/^Bearer /, '');
+        if (value === 'synthetic' || value === 'synthetic-admin') {
+          req.user = { id: 'user-a', role: value === 'synthetic-admin' ? 'admin' : 'user' }; return cb();
+        }
         const error = new Error('Unauthorized'); error.statusCode = 401; return cb(error);
       } }));
       app.use(middleware.swaggerValidator());
@@ -32,8 +38,27 @@ describe('care trial Swagger HTTP contract', function() {
     });
   });
   after(function() { mockery.deregisterAll(); mockery.disable(); if (previousNext === undefined) delete process.env.CARE_NEXT_ENABLED; else process.env.CARE_NEXT_ENABLED = previousNext; if (previousTrial === undefined) delete process.env.CARE_PUBLIC_TRIAL_ENABLED; else process.env.CARE_PUBLIC_TRIAL_ENABLED = previousTrial; });
-  beforeEach(function() { policy = { version: 'public-v1', trialUnits: 12, weeklyLimit: 4, trialDurationMs: 3000, subscriptionDurationMs: 7000 }; limiterError = null; claimError = null; claims = []; limitCalls = []; });
+  beforeEach(function() { policy = { version: 'public-v1', trialUnits: 12, weeklyLimit: 4, trialDurationMs: 3000, subscriptionDurationMs: 7000 }; limiterError = null; claimError = null; claims = []; limitCalls = []; approvals = []; });
   const authorized = () => ({ Authorization: 'Bearer synthetic' });
+
+  it('routes an unbound approval to the store only for an authenticated admin', async function() {
+    const body = { action: 'approve', accountId: 'member', claimUntil: 1800000000000 };
+    const url = '/care/trial-approvals';
+    await request(app).post(url).send(body).expect(401);
+    await request(app).post(url).set(authorized()).send(body).expect(403);
+    const admin = { Authorization: 'Bearer synthetic-admin' };
+    await request(app).post(url).set(admin).send({ ...body, trialUnits: 100 }).expect(400);
+    const result = await request(app).post(url).set(admin).send(body).expect(200);
+    expect(result.body).to.deep.equal({ accountId: 'member', familyId: null });
+    expect(approvals).to.deep.equal([{ actor: 'user-a', body }]);
+  });
+  it('requires admin authentication to read the approval list', async function() {
+    const url = '/care/trial-approvals';
+    await request(app).get(url).expect(401);
+    await request(app).get(url).set(authorized()).expect(403);
+    const result = await request(app).get(url).set({ Authorization: 'Bearer synthetic-admin' }).expect(200);
+    expect(result.body).to.deep.equal({ items: [{ emailHint: 'm***@example.test', status: 'approved' }] });
+  });
 
   it('rejects a request without Bearer before the production handler', async function() {
     await request(app).post('/care/trial-claims').send({ familyId: 'family-a' }).expect(401);

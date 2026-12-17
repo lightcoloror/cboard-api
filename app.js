@@ -36,6 +36,7 @@ const {
 } = require('./api/helpers/applicationInsightsPrivacy');
 const { createTrustedProxyTrust } = require('./api/helpers/trustedProxy');
 const { createHttpErrorHandler } = require('./api/helpers/httpErrorResponse');
+const webCorsOptions = require('./api/helpers/webCorsOptions');
 
 const app = express();
 // Trust only explicitly configured proxy addresses. The default is false so
@@ -56,28 +57,17 @@ if (config.appInsightConnectionString && config.env === 'production') {
 
 swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
   //Serves the Swagger UI on /docs
-  app.use(
-    cors({
-      origin: [
-        process.env.CBOARD_APP_URL,
-        process.env.CBOARD_IOS_APP_URL,
-        process.env.CBUILDER_APP_URL
-      ],
-      exposedHeaders: [
-        'Request-Context',
-        'RateLimit-Limit',
-        'RateLimit-Remaining',
-        'Retry-After',
-        'X-Monthly-Quota-Limit',
-        'X-Monthly-Quota-Remaining',
-        'X-RateLimit-Scope'
-      ]
-    })
-  );
+  app.use(cors(webCorsOptions()));
 
   // Log only request method, fixed route metadata, status, and duration.
   registerHttpLoggerTokens(morgan);
   app.use(morgan(createHttpLogFormat()));
+
+  // Public intake, not account deletion. Default off until separately deployed.
+  app.use('/support', require('./api/helpers/supportRequests').createSupportRouter({
+    model: require('./api/models/SupportRequest'), storeClient: db, authenticate: authenticateBearer,
+    enabled: () => process.env.SUPPORT_REQUESTS_ENABLED === 'true'
+  }));
 
   app.use(bodyParser.json({ limit: '10mb' }));
   app.use(bodyParser.urlencoded({ extended: true, limit: '10mb' }));
@@ -208,8 +198,12 @@ async function startServer(app) {
   }
 
   const port = process.env.PORT || 10010;
-  server.listen(port, function () {
+  const listener = server.listen(port, function () {
     console.log('Started server on port ' + port);
+    if (process.env.CARE_NATIVE_SIMULATED_ENABLED === 'true') {
+      const stop = require('./api/helpers/careNativeSandbox').startNativeReconciliation();
+      listener.once('close', stop);
+    }
   });
 }
 

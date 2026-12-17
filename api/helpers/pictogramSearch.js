@@ -349,7 +349,7 @@ function createPictogramSearch(options) {
     }
   }
 
-  async function requestArasaac(token, query, locale) {
+  async function requestArasaac(token, query, locale, reportFailure) {
     const normalizedQuery = normalizeArasaacQuery(query);
     if (!normalizedQuery) return [];
     const reviewedIds = locale === 'zh' ? getReviewedArasaacIds(token) : [];
@@ -368,6 +368,7 @@ function createPictogramSearch(options) {
           headers: { Accept: 'application/json' }
         });
         const items = response && response.data;
+        if (!Array.isArray(items) && reportFailure) reportFailure();
         if (!Array.isArray(items) || items.length === 0) {
           if (reviewedIds.length) break;
           continue;
@@ -386,6 +387,7 @@ function createPictogramSearch(options) {
           { limit: MAX_PICTOGRAM_CANDIDATES_PER_TOKEN });
         if (candidates.length) return candidates;
       } catch (error) {
+        if (reportFailure && error.response?.status !== 404) reportFailure();
         if (reviewedIds.length) break;
         // Continue to the broad endpoint, then the existing language fallback.
       }
@@ -454,8 +456,9 @@ function createPictogramSearch(options) {
     return response && response.data;
   }
 
-  async function requestOpenSymbols(token, query, locale) {
+  async function requestOpenSymbols(token, query, locale, strict = false) {
     let accessToken = await getOpenSymbolsAccessToken();
+    if (!accessToken && strict && opensymbolsSecret) throw Error('OpenSymbols unavailable');
     if (!accessToken) return [];
 
     let items;
@@ -463,18 +466,22 @@ function createPictogramSearch(options) {
       items = await requestOpenSymbolsItems(query, locale, accessToken);
     } catch (error) {
       if (!(error && error.response && error.response.status === 401)) {
+        if (strict) throw error;
         return [];
       }
 
       accessToken = await getOpenSymbolsAccessToken(accessToken);
+      if (!accessToken && strict) throw error;
       if (!accessToken) return [];
       try {
         items = await requestOpenSymbolsItems(query, locale, accessToken);
       } catch (retryError) {
+        if (strict) throw retryError;
         return [];
       }
     }
 
+    if (!Array.isArray(items) && strict) throw Error('Invalid OpenSymbols response');
     if (!Array.isArray(items)) return [];
     const pictograms = [];
     const seen = new Set();
@@ -503,13 +510,13 @@ function createPictogramSearch(options) {
     return requestOpenSymbols(token, fallback, 'en');
   }
 
-  async function requestGlobalSymbols(token, query, locale) {
+  async function requestGlobalSymbols(token, query, locale, strict = false) {
     const items = await globalSymbols.searchRuntimePictograms({
       token,
       query,
       locale,
       // A bounded retrieval pool; semantic filtering happens before the UI cap.
-      limit: 20
+      limit: 20, strict
     });
     return rankPictogramCandidates(token, items.map(item => ({
       id: stableId('globalsymbols', item.originalId, token),
@@ -539,6 +546,92 @@ function createPictogramSearch(options) {
     const fallback = getEnglishFallback(token);
     if (!fallback) return [];
     return requestGlobalSymbols(token, fallback, 'en');
+  }
+
+  // The comparison route is opt-in; legacy clients keep their ordered fallback.
+  const review = options?.reviewer === undefined
+    ? require('./pictogramVisualReview').reviewer : options.reviewer;
+  const comparisons = new Map();
+  const { hints, prioritize } = require('./pictogramReviewHints');
+
+  async function compareOne(token, page) {
+    let complete = true;
+    const failed = () => { complete = false; };
+    const hint = Object.prototype.hasOwnProperty.call(hints, token) ? hints[token] : null;
+    const fallback = getEnglishFallback(token) || hint;
+    async function lookup(provider) {
+      try {
+        const items = await provider(token, token, 'zh', true);
+        if (items.length || !fallback) return items;
+        return await provider(token, fallback, 'en', true);
+      } catch (_) { failed(); return []; }
+    }
+    async function arasaac() {
+      const items = await requestArasaac(token, token, 'zh', failed);
+      const strong = () => items.some(item => assessPictogramCandidate(token, item).tier <= 2);
+      for (const q of new Set([fallback, ...getSemanticCandidateQueries(token)])) {
+        if (strong()) break;
+        if (q) items.push(...await requestArasaac(token, q, 'en', failed));
+      }
+      return prioritize(token, items);
+    }
+    const groups = await Promise.all([arasaac(), lookup(requestGlobalSymbols), lookup(requestOpenSymbols)]);
+    // Give each provider a first slot before spending the four-image review budget.
+    const pool = [];
+    for (let i = 0; i < MAX_PICTOGRAM_CANDIDATES_PER_TOKEN; i++) {
+      for (const group of groups) {
+        const item = group[i];
+        const source = item && normalizePublicPictogramAttribution(item.source);
+        if (source && !/unknown|unspecified|mixed|unlicensed|未声明|未知|^n\/?a$/i.test(source.license))
+          pool.push({ ...item, source });
+      }
+    }
+    const ranked = rankPictogramCandidates(token, pool, { limit: pool.length });
+    const firstFromEach = groups.map((group, index) => {
+      const matches = ranked.filter(p => group.some(item => item.id === p.id));
+      return index === 0 ? prioritize(token, matches)[0] : matches[0];
+    }).filter(Boolean);
+    const ordered = [...new Set([...firstFromEach, ...ranked])];
+    const shortlist = ordered.slice(page * 4, page * 4 + 4);
+    const hasMore = ordered.length > page * 4 + 4;
+    const pictures = await Promise.all(shortlist.map(async item => {
+      if (!review) return item;
+      try {
+        const loaders = { arasaac: loadArasaacImage, opensymbols: loadOpenSymbolsImage,
+          globalsymbols: globalSymbols.loadImage };
+        const match = /^\/pictograms\/(arasaac|opensymbols|globalsymbols)\/([^/]+)\/image$/.exec(item.imageUrl);
+        if (!match) throw Error('Unexpected image source');
+        const { buffer } = await loaders[match[1]](match[2]);
+        const visualReview = await review(token, buffer);
+        return visualReview === 'blocked' ? null : { ...item, visualReview };
+      } catch (_) { failed(); return null; }
+    }));
+    return { complete, hasMore, pictures: rankPictogramCandidates(token, pictures.filter(Boolean)) };
+  }
+
+  async function comparePictograms(tokens, pages = []) {
+    const results = [], completedTokens = [], moreTokens = [];
+    const terms = normalizeTokens(tokens);
+    for (const token of terms) {
+      const index = tokens.findIndex(value => normalizeToken(value) === token);
+      const page = [1, 2].includes(pages?.[index]) ? pages[index] : 0;
+      const key = JSON.stringify([token, page]);
+      let entry = comparisons.get(key);
+      if (!entry || entry.until <= now()) {
+        entry = { until: Infinity, request: compareOne(token, page) };
+        comparisons.set(key, entry);
+        if (comparisons.size > maxSearchCacheEntries) comparisons.delete(comparisons.keys().next().value);
+        entry.request.then(({ complete, pictures }) => {
+          const ready = complete && pictures.length && !pictures.some(p => p.visualReview === 'unchecked');
+          entry.until = now() + (ready ? searchCacheTtlMs : negativeCacheTtlMs);
+        }, () => { entry.until = 0; });
+      }
+      const { complete, pictures, hasMore } = await entry.request;
+      if (complete && hasMore) moreTokens.push(token);
+      else if (complete) completedTokens.push(token);
+      pictures.forEach(pictogram => results.push({ token, pictogram }));
+    }
+    return { results, completedTokens, moreTokens };
   }
 
   async function searchOne(token) {
@@ -693,6 +786,7 @@ function createPictogramSearch(options) {
   }
 
   return {
+    comparePictograms,
     loadArasaacImage,
     loadGlobalSymbolsImage: globalSymbols.loadImage,
     loadOpenSymbolsImage,
@@ -709,6 +803,7 @@ module.exports = {
   MAX_PICTOGRAM_CANDIDATES_PER_TOKEN,
   createPictogramSearch,
   normalizeTokens,
+  comparePictograms: defaultSearch.comparePictograms,
   loadArasaacImage: defaultSearch.loadArasaacImage,
   loadGlobalSymbolsImage: defaultSearch.loadGlobalSymbolsImage,
   loadOpenSymbolsImage: defaultSearch.loadOpenSymbolsImage,

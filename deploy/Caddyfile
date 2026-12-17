@@ -21,6 +21,42 @@
 	}
 }
 
+(tuyujia_web) {
+	root * /srv/tuyujia-web/{args[0]}
+	encode zstd gzip
+
+	@freshFiles path /index.html /service-worker.js /version.json
+	handle @freshFiles {
+		header Cache-Control "no-cache, no-store, must-revalidate"
+		file_server
+	}
+
+	handle /static/* {
+		header Cache-Control "public, max-age=31536000, immutable" {
+			match status 2xx 304
+		}
+		file_server
+	}
+
+	handle {
+		route {
+			try_files {path} /index.html
+			@appShell path / /index.html
+			header @appShell Cache-Control "no-cache, no-store, must-revalidate"
+			file_server
+		}
+	}
+}
+
+# Reserved HTTP hostnames keep an API-only installation valid without ACME requests.
+{$APP_DOMAIN:http://stable.invalid} {
+	import tuyujia_web stable
+}
+
+{$BETA_DOMAIN:http://beta.invalid} {
+	import tuyujia_web beta
+}
+
 {$API_DOMAIN} {
 	encode zstd gzip
 

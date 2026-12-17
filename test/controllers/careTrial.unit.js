@@ -2,7 +2,7 @@
 
 const assert = require('assert').strict;
 const YAML = require('yamljs');
-const { createCareTrialController } = require('../../api/controllers/careTrial');
+const { createCareTrialController, createCareTrialApprovalController } = require('../../api/controllers/careTrial');
 
 const policy = { version: 'public-v1', trialUnits: 12, weeklyLimit: 4, trialDurationMs: 3000, subscriptionDurationMs: 7000 };
 function response() { return { statusCode: 0, body: null, headers: {}, set(name, value) { this.headers[name] = value; return this; }, status(code) { this.statusCode = code; return this; }, json(value) { this.body = value; return this; } }; }
@@ -16,6 +16,22 @@ function fixture(overrides = {}) {
 }
 
 describe('care trial controller', function() {
+  it('restricts stored approvals and revocations to authenticated administrators', async function() {
+    const calls = [];
+    const controller = createCareTrialApprovalController({ env: { CARE_NEXT_ENABLED: 'true', CARE_PUBLIC_TRIAL_ENABLED: 'true' },
+      approvalFactory: () => ({ approve: async (actor, body) => { calls.push([actor, body.accountId]); return { accountId: body.accountId }; },
+        revoke: async (actor, id) => { calls.push([actor, id]); return { accountId: id, revoked: true }; } }) });
+    const body = { action: 'approve', accountId: 'member', claimUntil: 3000 };
+    const denied = response(); await controller({ user: { id: 'member', role: 'user' }, body }, denied);
+    assert.equal(denied.statusCode, 403); assert.equal(calls.length, 0);
+    const admin = { id: 'admin', role: 'admin' };
+    const approved = response(); await controller({ user: admin, body }, approved);
+    const revoked = response(); await controller({ user: admin, body: { action: 'revoke', accountId: 'member' } }, revoked);
+    assert.equal(approved.statusCode, 200); assert.equal(revoked.body.revoked, true);
+    assert.deepEqual(calls, [['admin', 'member'], ['admin', 'member']]);
+    const api = YAML.load('api/swagger/swagger.yaml').paths['/care/trial-approvals'].post;
+    assert.deepEqual(api.security, [{ Bearer: [] }]);
+  });
   it('keeps the Swagger request surface to familyId only and requires Bearer auth', function() {
     const spec = YAML.load('api/swagger/swagger.yaml'); const operation = spec.paths['/care/trial-claims'].post;
     assert.deepEqual(operation.security, [{ Bearer: [] }]);

@@ -4,7 +4,7 @@ const { fail } = require('./carePolicy');
 // activation or payer claims from a client. Renewals preserve the administrator.
 function createCareSubscription({ store, encryption }) {
   return {
-    async activate({ familyId, payerId, administratorId, receiptId, startsAt, expiresAt, expectedOwner, expectedExclusiveReceiptId }) {
+    async activate({ familyId, payerId, administratorId, receiptId, startsAt, expiresAt, expectedOwner, expectedExclusiveReceiptId, replaceWindow = false }) {
       if (![payerId, receiptId].every(v => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(v)) ||
           !Number.isSafeInteger(startsAt) || !Number.isSafeInteger(expiresAt) || expiresAt <= startsAt) fail(400, 'INVALID_SUBSCRIPTION');
       for (let attempt = 0; attempt < 8; attempt++) {
@@ -23,8 +23,8 @@ function createCareSubscription({ store, encryption }) {
           return { ok: true };
         }
         const first = !state.subscription;
-        if (!first && expiresAt <= state.subscription.expiresAt) fail(400, 'INVALID_RENEWAL');
-        state.subscription = { startsAt: first ? startsAt : state.subscription.startsAt, expiresAt };
+        if (!first && !replaceWindow && expiresAt <= state.subscription.expiresAt) fail(400, 'INVALID_RENEWAL');
+        state.subscription = { startsAt: first || replaceWindow ? startsAt : state.subscription.startsAt, expiresAt };
         state.payerId = payerId;
         state.subscriptionReceipts[receiptId] = receipt;
         const owner = first ? administratorId || payerId : family.owner;

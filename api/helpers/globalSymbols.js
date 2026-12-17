@@ -221,11 +221,11 @@ function createGlobalSymbolsProvider(options = {}) {
     }
   }
 
-  async function requestLabels(query, language, limit, requireV2) {
+  async function requestLabels(query, language, limit, requireV2, strict = false) {
     if (!proxySecret || (requireV2 && !apiKey)) return [];
     const useV2 = Boolean(apiKey);
     const mode = useV2 ? 'v2' : 'legacy-v1';
-    const key = cacheKey(query, language, limit, mode);
+    const key = cacheKey(query, language, limit, strict ? mode + '-strict' : mode);
     const cached = readCache(key);
     if (cached) return cached;
     if (inFlight.has(key)) return inFlight.get(key);
@@ -247,10 +247,11 @@ function createGlobalSymbolsProvider(options = {}) {
           }
         })
       )
-      .then(response =>
-        Array.isArray(response && response.data) ? response.data : []
-      )
-      .catch(() => [])
+      .then(response => {
+        if (strict && !Array.isArray(response?.data)) throw Error('Invalid label response');
+        return Array.isArray(response?.data) ? response.data : [];
+      })
+      .catch(error => { if (strict) throw error; return []; })
       .then(value => {
         writeCache(key, value);
         return value;
@@ -287,14 +288,14 @@ function createGlobalSymbolsProvider(options = {}) {
     };
   }
 
-  async function addSymbolsetAttribution(labels) {
+  async function addSymbolsetAttribution(labels, strict = false) {
     if (!labels.some(item => item && item.picto &&
       item.picto.symbolset_id != null && !item.picto.symbolset)) {
       return labels;
     }
     // Both live v1 and v2 labels can omit the expanded symbolset object.
     // Resolve metadata through the same authenticated API version as search.
-    const key = `${apiKey ? 'v2' : 'legacy-v1'}:symbolsets`;
+    const key = `${apiKey ? 'v2' : 'legacy-v1'}:symbolsets:${strict}`;
     let symbolsets = readCache(key);
     if (!symbolsets) {
       if (!inFlight.has(key)) {
@@ -306,7 +307,7 @@ function createGlobalSymbolsProvider(options = {}) {
             }
           }))
           .then(response => Array.isArray(response && response.data) ? response.data : [])
-          .catch(() => [])
+          .catch(error => { if (strict) throw error; return []; })
           .then(value => { writeCache(key, value); return value; })
           .finally(() => { if (inFlight.get(key) === pending) inFlight.delete(key); });
         inFlight.set(key, pending);
@@ -342,7 +343,7 @@ function createGlobalSymbolsProvider(options = {}) {
       .slice(0, normalizedLimit);
   }
 
-  async function searchRuntimePictograms({ token, query, locale, limit = 4 }) {
+  async function searchRuntimePictograms({ token, query, locale, limit = 4, strict = false }) {
     if ((!apiKey && !allowLegacyRuntime) || !proxySecret) return [];
     const normalizedQuery = normalizeQuery(query);
     if (!normalizedQuery) return [];
@@ -350,9 +351,9 @@ function createGlobalSymbolsProvider(options = {}) {
       normalizedQuery,
       normalizeLanguage(locale),
       Math.min(MAX_RESULTS, normalizePositiveInteger(limit, 4)),
-      !allowLegacyRuntime
+      !allowLegacyRuntime, strict
     );
-    labels = await addSymbolsetAttribution(labels);
+    labels = await addSymbolsetAttribution(labels, strict);
     return labels
       .map(normalizeLabel)
       .filter(item => item && item.pictogramAttribution)

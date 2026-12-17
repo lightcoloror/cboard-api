@@ -12,17 +12,20 @@ function validatePolicy(policy) {
       !Number.isSafeInteger(policy.weeklyLimit) || policy.weeklyLimit < 0 ||
       !Number.isSafeInteger(policy.trialDurationMs) || policy.trialDurationMs <= 0 ||
       !Number.isSafeInteger(policy.subscriptionDurationMs) || policy.subscriptionDurationMs <= 0) return null;
+  if (policy.approvedClaims !== undefined && (!Array.isArray(policy.approvedClaims) ||
+      policy.approvedClaims.some(row => !row || !valid(row.accountId) || !valid(row.familyId) ||
+        !Number.isSafeInteger(row.claimUntil) || row.claimUntil <= 0))) return null;
   return { ...policy };
 }
 
-function createCareTrialClaim({ accountStore, familyStore, fundingStore, encryption, subscription, budget, accountEligibility = { isVerified: async () => false }, policy, now = Date.now }) {
+function createCareTrialClaim({ accountStore, familyStore, fundingStore, encryption, subscription, budget, accountEligibility = { isVerified: async () => false }, policy, requireApproval = false, approvalStore, now = Date.now }) {
   const configuredPolicy = validatePolicy(policy);
 
   async function mutateAccount(accountId, fn) {
     for (let attempt = 0; attempt < 12; attempt++) {
       const doc = await accountStore.get(accountId);
       const state = doc ? encryption.open(doc.sealed, `account:${accountId}`) : { selectedProfileId: null };
-      const result = fn(state);
+      const result = await fn(state);
       if (result.noWrite) return result.value;
       const next = { _id: accountId, rev: doc ? doc.rev + 1 : 0, sealed: encryption.seal(state, `account:${accountId}`) };
       if (doc ? await accountStore.cas(accountId, doc.rev, next) : await accountStore.create(next)) return result.value;
@@ -32,18 +35,22 @@ function createCareTrialClaim({ accountStore, familyStore, fundingStore, encrypt
 
   async function reserveAccount(accountId, familyId) {
     const claimId = deterministicId('trial', accountId, familyId);
-    return mutateAccount(accountId, state => {
+    return mutateAccount(accountId, async state => {
       const current = state.trialClaim;
       if (current) {
         if (current.claimId !== claimId || current.familyId !== familyId) fail(409, 'TRIAL_ACCOUNT_ALREADY_CLAIMED');
         return { noWrite: true, value: clone(current) };
       }
-      const startedAt = now();
+      const requestedAt = now();
+      const { approvedClaims = [], ...trialPolicy } = configuredPolicy;
+      if (requireApproval && !approvalStore && !approvedClaims.some(row => row.accountId === accountId &&
+          row.familyId === familyId && requestedAt < row.claimUntil)) fail(403, 'TRIAL_APPROVAL_REQUIRED');
+      const startedAt = approvalStore ? await approvalStore.bind(accountId, familyId, claimId, requestedAt) : requestedAt;
       const value = {
         claimId,
         accountId,
         familyId,
-        policy: configuredPolicy,
+        policy: trialPolicy,
         fundingId: deterministicId('trial-funding', claimId),
         subscriptionReceiptId: deterministicId('trial-subscription', claimId),
         packId: deterministicId('trial-pack', claimId),
