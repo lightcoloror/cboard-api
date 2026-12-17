@@ -268,7 +268,13 @@ async function resumeAudio(web, client, directory, recognized) {
   assert.equal(interrupted.status, 'RETRY_WAIT');
   assert.equal(interrupted.uploadOffset, 0);
   assert.deepEqual(Buffer.from(await interrupted.blob.arrayBuffer()), audio);
-  await fixture.create().retry();
+  const resumedOutbox = fixture.create();
+  await resumedOutbox.retry();
+  await resumedOutbox.wake();
+  const ready = await fixture.row();
+  assert.equal(ready.status, 'RESULT_READY');
+  assert.deepEqual(Buffer.from(await ready.blob.arrayBuffer()), audio);
+  assert.equal(fixture.writes.some(({ status }) => ['GC_PENDING', 'DONE'].includes(status)), false);
 
   assert.deepEqual(chunks.slice(0, 2).map(({ offset, status, body }) => ({ offset, status, body })), [
     { offset: '0', status: 200, body: { uploadOffset: 4 } },
@@ -280,8 +286,10 @@ async function resumeAudio(web, client, directory, recognized) {
   assert.equal(chunks[2].status, 409);
   assert.equal(queriedOffset, authority);
   assert.equal(chunks[3].offset, String(authority));
+  assert.equal(await resumedOutbox.acknowledge(ready.audioId), true);
   const done = await fixture.row();
   assert.equal(done.status, 'DONE');
+  assert.equal(Boolean(done.blob), false);
   const replay = await fixture.transport.commit(done);
   assert.match(done.audioReceipt, /^audio_/);
   assert.match(done.recognitionId, /^asr_/);
@@ -290,8 +298,9 @@ async function resumeAudio(web, client, directory, recognized) {
   assert.deepEqual(fixture.events.find(event => event.status === 'RESULT_READY').resultPayload, { text: transcript });
   const cleanup = fixture.writes.filter(({ status }) => ['RESULT_READY', 'GC_PENDING', 'DONE'].includes(status));
   assert.deepEqual(cleanup[0], { status: 'RESULT_READY', hasBlob: true });
+  const gcPending = cleanup.findIndex(row => row.status === 'GC_PENDING' && row.hasBlob);
   const blobRemoved = cleanup.findIndex(row => row.status === 'GC_PENDING' && !row.hasBlob);
-  assert(blobRemoved > 0 && blobRemoved < cleanup.length - 1);
+  assert(gcPending > 0 && gcPending < blobRemoved && blobRemoved < cleanup.length - 1);
   assert.deepEqual(cleanup.at(-1), { status: 'DONE', hasBlob: false });
   assert.deepEqual(fixture.errors, []);
   assert.equal(recognized.length, 1);
