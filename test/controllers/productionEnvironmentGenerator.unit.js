@@ -45,6 +45,16 @@ describe('Production environment generator', function() {
     expect(parsed.MONGO_URL).to.include(parsed.MONGO_PASSWORD);
     expect(parsed.API_SESSION_SECRET).not.to.equal(parsed.JWT_SECRET);
     expect(parsed.PHONE_VERIFICATION_REQUIRED).to.equal('false');
+    expect(parsed).to.include({
+      COMMUNICATION_ENHANCEMENT_RATE_LIMIT_ENABLED: 'true',
+      COMMUNICATION_AI_TOKEN_QUOTA_ENABLED: 'true',
+      COMMUNICATION_ENHANCEMENT_POINTS_PER_MINUTE: '15',
+      COMMUNICATION_ENHANCEMENT_MONTHLY_POINTS: '300',
+      COMMUNICATION_ENHANCEMENT_GLOBAL_DAILY_POINTS: '3000',
+      COMMUNICATION_AI_MONTHLY_TOKEN_QUOTA: '200000',
+      COMMUNICATION_AI_GLOBAL_DAILY_TOKEN_QUOTA: '2000000',
+      PHONE_VERIFICATION_GLOBAL_DAILY_CAP: '100'
+    });
     expect(parsed.AZURE_STORAGE_CONNECTION_STRING).to.equal('');
   });
 

@@ -21,7 +21,7 @@ describe('Phone verification rate limits', function() {
     }
 
     createPhoneVerificationMongoLimiters({
-      storeClient: { readyState: 1 },
+      storeClient: { readyState: 1, collection: () => ({}) },
       RateLimiterClass: FakeLimiter
     });
 

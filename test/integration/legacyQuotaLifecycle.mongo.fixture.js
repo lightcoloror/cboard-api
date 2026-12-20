@@ -22,6 +22,7 @@ module.exports = async function legacyQuotaLifecycleMongoFixture({
   const quotaConfig = {
     enabled: true,
     monthlyTokens: 20,
+    globalDailyTokens: 2000000,
     textReservationTokens: 10,
     imageReservationTokens: 10
   };
@@ -35,6 +36,7 @@ module.exports = async function legacyQuotaLifecycleMongoFixture({
   const service = createCommunicationAiTokenQuotaService({
     config: quotaConfig,
     limiter: quotaLimiter,
+    storeClient: connection,
     lifecycle,
     lifecycleEnabled: () => true,
     now
@@ -107,6 +109,7 @@ module.exports = async function legacyQuotaLifecycleMongoFixture({
     const disabledService = createCommunicationAiTokenQuotaService({
       config: { ...quotaConfig, enabled: false },
       limiter: quotaLimiter,
+    storeClient: connection,
       lifecycleEnabled: () => true,
       now
     });
@@ -145,6 +148,7 @@ module.exports = async function legacyQuotaLifecycleMongoFixture({
     const transactionalFailureService = createCommunicationAiTokenQuotaService({
       config: quotaConfig,
       limiter: quotaLimiter,
+    storeClient: connection,
       lifecycle: callbackLifecycle,
       lifecycleEnabled: () => true,
       now

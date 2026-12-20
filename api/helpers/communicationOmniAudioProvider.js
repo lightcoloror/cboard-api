@@ -304,7 +304,7 @@ function createCommunicationOmniAudioProvider(options = {}) {
     baseUrl: configuration.baseUrl,
     timeoutMs: configuration.timeoutMs,
 
-    async understand(file, input = {}) {
+    async understand(file, input = {}, metering = {}) {
       const audio = validateOmniAudioFile(file);
       const context = normalizeStringList(
         input && input.context,
@@ -324,6 +324,7 @@ function createCommunicationOmniAudioProvider(options = {}) {
       const timer = setTimeout(() => controller.abort(), configuration.timeoutMs);
 
       try {
+        metering.beforeProvider?.();
         const stream = await client.chat.completions.create(
           {
             model: configuration.model,
@@ -358,8 +359,10 @@ function createCommunicationOmniAudioProvider(options = {}) {
         );
 
         const chunks = [];
+        let usage = stream?.usage;
         if (stream && typeof stream[Symbol.asyncIterator] === 'function') {
           for await (const chunk of stream) {
+            if (chunk?.usage) usage = chunk.usage;
             const delta =
               chunk &&
               chunk.choices &&
@@ -378,6 +381,7 @@ function createCommunicationOmniAudioProvider(options = {}) {
           chunks.push(stream.choices[0].message.content);
         }
 
+        await metering.onUsage?.(usage);
         const parsed = parseOmniAudioResponse(
           chunks.join(''),
           configuration.model

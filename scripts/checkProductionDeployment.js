@@ -119,6 +119,9 @@ function validateProductionDeployment({
     'COMMUNICATION_ENHANCEMENT_MONTHLY_POINTS',
     'COMMUNICATION_AI_TOKEN_QUOTA_ENABLED',
     'COMMUNICATION_AI_MONTHLY_TOKEN_QUOTA',
+    'COMMUNICATION_ENHANCEMENT_GLOBAL_DAILY_POINTS',
+    'COMMUNICATION_AI_GLOBAL_DAILY_TOKEN_QUOTA',
+    'PHONE_VERIFICATION_GLOBAL_DAILY_CAP',
     'COMMUNICATION_AI_TEXT_TOKEN_RESERVATION',
     'COMMUNICATION_AI_IMAGE_TOKEN_RESERVATION'
   ];
@@ -322,6 +325,9 @@ function validateProductionDeployment({
     ['COMMUNICATION_ENHANCEMENT_POINTS_PER_MINUTE', 1, 10000],
     ['COMMUNICATION_ENHANCEMENT_MONTHLY_POINTS', 1, 10000000],
     ['COMMUNICATION_AI_MONTHLY_TOKEN_QUOTA', 1, 1000000000],
+    ['COMMUNICATION_ENHANCEMENT_GLOBAL_DAILY_POINTS', 1, 10000000],
+    ['COMMUNICATION_AI_GLOBAL_DAILY_TOKEN_QUOTA', 1, 1000000000],
+    ['PHONE_VERIFICATION_GLOBAL_DAILY_CAP', 1, 10000000],
     ['COMMUNICATION_AI_TEXT_TOKEN_RESERVATION', 1, 1000000000],
     ['COMMUNICATION_AI_IMAGE_TOKEN_RESERVATION', 1, 1000000000]
   ].forEach(([key, minimum, maximum]) => {
@@ -454,7 +460,8 @@ function validateProductionDeployment({
   if (
     !compose.includes('COMMUNICATION_ENHANCEMENT_RATE_LIMIT_ENABLED') ||
     !compose.includes('COMMUNICATION_ENHANCEMENT_POINTS_PER_MINUTE') ||
-    !compose.includes('COMMUNICATION_ENHANCEMENT_MONTHLY_POINTS')
+    !compose.includes('COMMUNICATION_ENHANCEMENT_MONTHLY_POINTS') ||
+    !compose.includes('COMMUNICATION_ENHANCEMENT_GLOBAL_DAILY_POINTS')
   ) {
     errors.push(
       'The API container must receive communication enhancement limit settings.'
@@ -463,6 +470,7 @@ function validateProductionDeployment({
   if (
     !compose.includes('COMMUNICATION_AI_TOKEN_QUOTA_ENABLED') ||
     !compose.includes('COMMUNICATION_AI_MONTHLY_TOKEN_QUOTA') ||
+    !compose.includes('COMMUNICATION_AI_GLOBAL_DAILY_TOKEN_QUOTA') ||
     !compose.includes('COMMUNICATION_AI_TEXT_TOKEN_RESERVATION') ||
     !compose.includes('COMMUNICATION_AI_IMAGE_TOKEN_RESERVATION')
   ) {
@@ -482,6 +490,7 @@ function validateProductionDeployment({
     );
   }
   if (
+    !compose.includes('PHONE_VERIFICATION_GLOBAL_DAILY_CAP') ||
     !compose.includes('PHONE_VERIFICATION_REQUIRED') ||
     !compose.includes('PHONE_VERIFICATION_PROVIDER') ||
     !compose.includes('PHONE_VERIFICATION_HASH_SECRET') ||
@@ -611,6 +620,11 @@ function runCli() {
         ? 'private configuration'
         : 'configuration'
     } is valid.`
+  );
+  console.log(
+    '正式内测前须人工检查上游账单控制台。LLM（OpenAI 兼容）、火山引擎（TTS/ASR）、' +
+      '腾讯云（ASR/SMS）及去背景服务均需确认：预付 ¥50–¥100，关闭自动续费与信用透支，' +
+      '设置月度 Hard Cap 和 50%/80% 余额告警。'
   );
 }
 

@@ -3,6 +3,9 @@
 const crypto = require('crypto');
 const { RateLimiterMongo } = require('rate-limiter-flexible');
 
+const { createGlobalDailyBudget, getUtcDailyWindow } = require('./globalDailyBudget');
+
+const DEFAULT_GLOBAL_DAILY_POINTS = 3000;
 const DEFAULT_POINTS_PER_MINUTE = 30;
 const DEFAULT_MONTHLY_POINTS = 1000;
 const MINUTE_DURATION_SECONDS = 60;
@@ -49,6 +52,12 @@ function resolveCommunicationEnhancementRateLimitConfig(
       DEFAULT_POINTS_PER_MINUTE,
       1,
       10000
+    ),
+    globalDailyPoints: boundedInteger(
+      env.COMMUNICATION_ENHANCEMENT_GLOBAL_DAILY_POINTS,
+      DEFAULT_GLOBAL_DAILY_POINTS,
+      1,
+      10000000
     ),
     monthlyPoints: boundedInteger(
       env.COMMUNICATION_ENHANCEMENT_MONTHLY_POINTS,
@@ -191,6 +200,12 @@ function createCommunicationEnhancementRateLimitMiddleware(options = {}) {
       })
     : null;
 
+  const globalBudget = config.enabled
+    ? options.globalBudget || createGlobalDailyBudget(
+        options.storeClient, 'communicationEnhancementDailyBudgets', config.globalDailyPoints
+      )
+    : null;
+
   const middleware = async function communicationEnhancementRateLimit(
     req,
     res,
@@ -225,16 +240,34 @@ function createCommunicationEnhancementRateLimitMiddleware(options = {}) {
       });
     }
 
-    // The per-minute limiter protects service availability. Commercial usage
-    // for the new workflow is charged exclusively by the durable weekly ledger.
-    if ((options.env || process.env).CARE_NEXT_ENABLED === 'true') return next();
+    const date = now();
+    const { key, retryAfter } = getUtcDailyWindow(date);
+    const careEnabled = (options.env || process.env).CARE_NEXT_ENABLED === 'true';
+    let chargedGlobal = false;
     let monthlyResult;
     try {
-      monthlyResult = await limiters.monthly.consume(
-        buildMonthlyRateLimitKey(identityHash, now()),
-        cost
-      );
+      chargedGlobal = await globalBudget.consume(key, cost);
+      if (!chargedGlobal) {
+        res.set('Retry-After', String(retryAfter));
+        res.set('X-RateLimit-Scope', 'global-day');
+        return res.status(429).json({ error: {
+          code: 'COMMUNICATION_ENHANCEMENT_GLOBAL_DAILY_LIMIT_EXCEEDED',
+          message: '今天的全站沟通增强额度已用完，请暂时使用本地功能。'
+        } });
+      }
+      // Care accounts use their weekly ledger in place of legacy monthly points.
+      if (!careEnabled) {
+        monthlyResult = await limiters.monthly.consume(
+          buildMonthlyRateLimitKey(identityHash, date),
+          cost
+        );
+      }
     } catch (error) {
+      if (chargedGlobal) {
+        // The request never reached the provider. An uncertain refund leaves
+        // the global budget conservatively charged.
+        await globalBudget.adjust(key, -cost).catch(() => {});
+      }
       if (isRateLimitRejection(error)) {
         return sendLimitExceeded(res, 'month', error, config, now());
       }
@@ -246,7 +279,7 @@ function createCommunicationEnhancementRateLimitMiddleware(options = {}) {
       });
     }
 
-    setAllowedHeaders(res, config, minuteResult, monthlyResult);
+    if (!careEnabled) setAllowedHeaders(res, config, minuteResult, monthlyResult);
     return next();
   };
 

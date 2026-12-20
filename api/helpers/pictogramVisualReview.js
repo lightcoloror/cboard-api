@@ -60,6 +60,7 @@ function createVisualReview({ client, model, limit = 0, now = Date.now }) {
       if (day !== today) { day = today; calls = 0; }
       if (calls >= limit || pending.size >= 4) return 'unchecked';
       calls++;
+      if (context.beforeProvider) await context.beforeProvider();
       const request = client.chat.completions.create({
         model, temperature: 0, max_tokens: 60,
         ...(model === 'qwen3.6-flash' ? { enable_thinking: false } : {}),
@@ -67,7 +68,10 @@ function createVisualReview({ client, model, limit = 0, now = Date.now }) {
           { type: 'image_url', image_url: { url: 'data:image/png;base64,' + png.toString('base64'), detail: 'low' } },
           { type: 'text', text: PROMPT }
         ] }]
-      }, { timeout: 3500, maxRetries: 0 }).then(r => String(r.choices[0].message.content || '').trim());
+      }, { timeout: 3500, maxRetries: 0 }).then(async response => {
+        await context.onProviderUsage?.(response.usage);
+        return String(response.choices[0].message.content || '').trim();
+      });
       if (!privateImage) pending.set(key, request);
       try {
         const raw = await request;

@@ -16,6 +16,7 @@ describeWithMongo('Communication AI token quota with Mongo', function() {
   const config = {
     enabled: true,
     monthlyTokens: 100,
+    globalDailyTokens: 1000,
     textReservationTokens: 40,
     imageReservationTokens: 80
   };
@@ -23,6 +24,7 @@ describeWithMongo('Communication AI token quota with Mongo', function() {
   const userId = 'quota-integration-user';
   let connection;
   let collection;
+  let dailyCollection;
   let service;
 
   before(async function() {
@@ -37,6 +39,7 @@ describeWithMongo('Communication AI token quota with Mongo', function() {
     });
 
     collection = connection.collection('communicationAiMonthlyTokenQuotas');
+    dailyCollection = connection.collection('communicationAiDailyTokenBudgets');
     await collection.createIndex({ expire: -1 }, { expireAfterSeconds: 0 });
     await collection.createIndex({ key: 1 }, { unique: true });
     service = createCommunicationAiTokenQuotaService({
@@ -48,10 +51,12 @@ describeWithMongo('Communication AI token quota with Mongo', function() {
 
   beforeEach(async function() {
     await collection.deleteMany({});
+    await dailyCollection.deleteMany({});
   });
 
   after(async function() {
     if (collection) await collection.deleteMany({});
+    if (dailyCollection) await dailyCollection.deleteMany({});
     if (connection) await connection.close();
   });
 

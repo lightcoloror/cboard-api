@@ -640,14 +640,14 @@ async function main() {
     }).deletePrivateLibraryForUser);
     const { createCommunicationAiTokenQuotaService, createCommunicationAiTokenQuotaLimiter } =
       require('../../api/helpers/communicationAiTokenQuota');
-    const quotaConfig = { enabled: true, monthlyTokens: 100, textReservationTokens: 10, imageReservationTokens: 20 };
+    const quotaConfig = { enabled: true, monthlyTokens: 100, globalDailyTokens: 2000000, textReservationTokens: 10, imageReservationTokens: 20 };
     const quotaLimiter = createCommunicationAiTokenQuotaLimiter({ storeClient: connection, config: quotaConfig });
     await quotaLimiter.createIndexes();
-    const legacyQuota = createCommunicationAiTokenQuotaService({ config: quotaConfig, limiter: quotaLimiter });
+    const legacyQuota = createCommunicationAiTokenQuotaService({ config: quotaConfig, limiter: quotaLimiter, storeClient: connection });
     // Seed historical data for an already-closing synthetic account. Production
     // callers below still use the lifecycle-protected service.
     const quotaSeed = createCommunicationAiTokenQuotaService({ config: quotaConfig,
-      limiter: quotaLimiter, lifecycleEnabled: () => false });
+      limiter: quotaLimiter, storeClient: connection, lifecycleEnabled: () => false });
     for (const userId of [finalOwner, String(loginUser)]) {
       await quotaSeed.reserve({ userId, operationId: 'generateCommunicationSentences' });
       assert.equal((await legacyQuota.getStatus({ userId })).consumedTokens, 10);

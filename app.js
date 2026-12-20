@@ -98,7 +98,9 @@ swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
         'Upload-Status',
         'Audio-Receipt',
         'Recognition-Id',
-        'Recognition-Status'
+        'Recognition-Status',
+        'Retry-After',
+        'X-RateLimit-Scope'
       ]
     })
   );
@@ -162,7 +164,7 @@ swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
   );
   app.use(createCommunicationTurnMiddleware(turnControl));
   app.use(enhancementRateLimit);
-  app.use(careAiMetering);
+  // A daily circuit-breaker rejection must not become a durable Care receipt.
   app.use(
     createCommunicationAiTokenQuotaMiddleware({
       storeClient: db,
@@ -170,6 +172,7 @@ swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
       environment: config.env
     })
   );
+  app.use(careAiMetering);
   //use sessions for tracking logins
   app.use(
     session({

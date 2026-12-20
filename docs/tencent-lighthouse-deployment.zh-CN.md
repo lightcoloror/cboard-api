@@ -117,6 +117,32 @@ chmod +x deploy/scripts/*.sh
 
 宿主机未安装 Node.js 时，脚本会通过无网络权限的 Node 容器生成和校验配置。生成的 `deploy/.env.private` 权限受限且不会进入 Git。私有服务仅可在服务器内部通过 `https://localhost:18443/health` 验证。持久化验收脚本只使用专用测试数据库，重启 MongoDB 并读回标记后会立即删除测试数据。
 
+## 正式内测前上游供应商硬封顶人工确认清单
+
+负责人逐项登录供应商账单控制台核对，记录日期、账号或项目标识及脱敏凭据。任何一项未核实，或供应商无法提供硬封顶，先停用对应付费能力，正式内测前再复核。
+
+| 上游 | 预付小额 ¥50–¥100 | 关闭自动续费及信用透支 | 月度 Hard Cap 和 50% / 80% 余额告警 |
+| --- | --- | --- | --- |
+| LLM（OpenAI 兼容接口，含实际配置的付费生图服务） | ☐ | ☐ | ☐ |
+| 火山引擎（TTS / ASR） | ☐ | ☐ | ☐ |
+| 腾讯云（ASR / SMS 短信） | ☐ | ☐ | ☐ |
+| 去背景服务 | ☐ | ☐ | ☐ |
+
+在本地用 `npm run verify:production-deploy-template` 检查模板。上线时在部署环境配置中核对下列非密钥值，并通过实际部署配置预检确认已注入 API 容器。已有环境的显式赋值优先于 Compose 默认值。
+
+```dotenv
+COMMUNICATION_ENHANCEMENT_RATE_LIMIT_ENABLED=true
+COMMUNICATION_AI_TOKEN_QUOTA_ENABLED=true
+COMMUNICATION_ENHANCEMENT_POINTS_PER_MINUTE=15
+COMMUNICATION_ENHANCEMENT_MONTHLY_POINTS=300
+COMMUNICATION_ENHANCEMENT_GLOBAL_DAILY_POINTS=3000
+COMMUNICATION_AI_MONTHLY_TOKEN_QUOTA=200000
+COMMUNICATION_AI_GLOBAL_DAILY_TOKEN_QUOTA=2000000
+PHONE_VERIFICATION_GLOBAL_DAILY_CAP=100
+```
+
+全站用量按 UTC 自然日统计，北京时间 08:00 切换。Care 继续用每周账本，并计入全站点数和 Token 限额。短信全站额度覆盖全部验证码用途，以发送尝试计数。云端 AI 先预扣，返回用量后按实际结算。超日限额时 API 返回 429 与 `Retry-After`。点数和 Token 是 API 端代理指标，供应商账单限额须由负责人在控制台确认。
+
 ## 当前上线步骤
 
 1. [x] 购买腾讯云广州轻量应用服务器并完成主机初始化。

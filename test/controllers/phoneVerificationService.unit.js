@@ -90,7 +90,8 @@ function createHarness(options = {}) {
     limiters: options.limiters || {
       resend: { consume: async function() {} },
       phoneDaily: { consume: async function() {} },
-      ipHourly: { consume: async function() {} }
+      ipHourly: { consume: async function() {} },
+      globalDaily: { consume: async () => true }
     },
     now: () => new Date('2026-07-22T01:00:00.000Z'),
     randomInt: () => 123456,

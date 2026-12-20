@@ -26,6 +26,14 @@ function releaseAudioBytes(session) {
   };
 }
 
+function releaseExpiredFallback(session, time) {
+  if (session?.recognitionRoute === 'omni' && session.bufferedBytes &&
+    session.fallbackUntil && session.fallbackUntil <= time) {
+    return releaseAudioBytes(session);
+  }
+  return session;
+}
+
 function revokeRecognition(session) {
   const { recognitionResult, recognitionError, ...metadata } = releaseAudioBytes(session);
   return { ...metadata, recognitionStatus: 'revoked', leaseUntil: null };
@@ -92,7 +100,7 @@ function createMemoryAudioUploadStorage({
 
   async function revokeSealedRecognitions({ accountScope, turnId, activeFloorGeneration }) {
     const matches = session => session?.accountScope === accountScope && session.turnId === turnId &&
-      session.status === 'sealed' && session.generation < activeFloorGeneration &&
+      (session.status === 'sealed' || session.protectedRecording) && session.generation < activeFloorGeneration &&
       session.recognitionStatus !== 'revoked';
     const jobs = [...entries.values()].filter(matches).map(({ audioId }) =>
       transact({ accountScope, audioId }, session => matches(session) ? { session: revokeRecognition(session) } : {})
@@ -134,7 +142,18 @@ function hideRevokedRecognition(status) {
   return { ...transport, recognitionStatus: 'revoked' };
 }
 
-function createAudioUploadSessionStore({ turnControl, storage, now = Date.now, leaseMs = RECOGNITION_LEASE_MS } = {}) {
+function createAudioUploadSessionStore({
+  turnControl, storage, now = Date.now, leaseMs = RECOGNITION_LEASE_MS, authorizeRecording
+} = {}) {
+  async function permitted(session) {
+    if (!authorizeRecording) return !session.protectedRecording && !session.semantic;
+    const { accountScope, audioId, turnId, generation, purpose, sha256 } = session;
+    return await authorizeRecording({
+      accountScope, audioId, turnId, generation, purpose, sha256,
+      operations: session.semantic ? ['omni', 'asr'] : ['asr']
+    }) === true;
+  }
+
   const adapter = storage || createMemoryAudioUploadStorage({ now });
 
   function transact(input, update, requireSession = true) {
@@ -143,13 +162,33 @@ function createAudioUploadSessionStore({ turnControl, storage, now = Date.now, l
     }
     return adapter.transact(input, async session => {
       if (!session && requireSession) throw turnError(404, 'UPLOAD_NOT_FOUND');
-      if (session?.status === 'sealed' && session.recognitionStatus !== 'revoked' &&
-        await isRecognitionRevoked(turnControl, session)) {
-        const revoked = revokeRecognition(session);
-        const change = await update(revoked);
-        return { ...change, session: change.session || revoked };
+      let current = session;
+      try {
+        if (session && session.recognitionStatus !== 'revoked') {
+          if (((session.status === 'sealed' || session.protectedRecording) &&
+            await isRecognitionRevoked(turnControl, session)) || !await permitted(session)) {
+            current = revokeRecognition(session);
+          } else if (session.semantic && session.leaseUntil <= now() && (session.recognitionStatus === 'running' ||
+            (session.recognitionRoute === 'asr' && session.recognitionStatus === 'queued'))) {
+            // An expired claim may have reached the provider. Do not dispatch it again.
+            current = { ...releaseAudioBytes(session), recognitionStatus: 'failed',
+              recognitionError: 'RECOGNITION_OUTCOME_UNKNOWN', leaseUntil: null };
+          }
+        }
+        current = releaseExpiredFallback(current, now());
+        const change = await update(current);
+        const next = releaseExpiredFallback(change.session || current, now());
+        return { session: next === session ? undefined : next, value: { response: change.value } };
+      } catch (error) {
+        current = releaseExpiredFallback(current, now());
+        if (current === session) throw error;
+        // Persist revocation or expiry even when the original operation fails.
+        // Surface the original error only after the storage write succeeds.
+        return { session: current, value: { error } };
       }
-      return update(session);
+    }).then(outcome => {
+      if ('error' in outcome) throw outcome.error;
+      return outcome.response;
     });
   }
 

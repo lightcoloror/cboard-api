@@ -42,7 +42,8 @@ const describeWithMongo = mongoUrl ? describe : describe.skip;
 const rateLimitCollectionNames = [
   'phoneVerificationIpHourlyLimits',
   'phoneVerificationPhoneDailyLimits',
-  'phoneVerificationResendLimits'
+  'phoneVerificationResendLimits',
+  'phoneVerificationGlobalDailyBudgets'
 ];
 
 async function waitForMongoConnection() {

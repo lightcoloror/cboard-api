@@ -48,10 +48,13 @@ function createEnvironment(overrides = {}) {
     PHONE_VERIFICATION_TENCENTCLOUD_SMS_TEMPLATE_ID: '123456',
     PHONE_VERIFICATION_TENCENTCLOUD_SMS_TEMPLATE_PARAMETERS: 'code,minutes',
     COMMUNICATION_ENHANCEMENT_RATE_LIMIT_ENABLED: 'true',
-    COMMUNICATION_ENHANCEMENT_POINTS_PER_MINUTE: '30',
-    COMMUNICATION_ENHANCEMENT_MONTHLY_POINTS: '1000',
+    COMMUNICATION_ENHANCEMENT_POINTS_PER_MINUTE: '15',
+    COMMUNICATION_ENHANCEMENT_MONTHLY_POINTS: '300',
+    COMMUNICATION_ENHANCEMENT_GLOBAL_DAILY_POINTS: '3000',
     COMMUNICATION_AI_TOKEN_QUOTA_ENABLED: 'true',
-    COMMUNICATION_AI_MONTHLY_TOKEN_QUOTA: '1000000',
+    COMMUNICATION_AI_MONTHLY_TOKEN_QUOTA: '200000',
+    COMMUNICATION_AI_GLOBAL_DAILY_TOKEN_QUOTA: '2000000',
+    PHONE_VERIFICATION_GLOBAL_DAILY_CAP: '100',
     COMMUNICATION_AI_TEXT_TOKEN_RESERVATION: '4096',
     COMMUNICATION_AI_IMAGE_TOKEN_RESERVATION: '32768',
     ...overrides
@@ -256,6 +259,19 @@ describe('Production deployment checker', function() {
     expect(invalidTokenErrors).to.include(
       'COMMUNICATION_AI_IMAGE_TOKEN_RESERVATION must not exceed COMMUNICATION_AI_MONTHLY_TOKEN_QUOTA.'
     );
+  });
+
+  it('rejects missing and out-of-range global daily budgets before deployment', function() {
+    const errors = runChecker({
+      COMMUNICATION_ENHANCEMENT_GLOBAL_DAILY_POINTS: '10000001',
+      COMMUNICATION_AI_GLOBAL_DAILY_TOKEN_QUOTA: '1.5',
+      PHONE_VERIFICATION_GLOBAL_DAILY_CAP: ''
+    });
+    expect(errors).to.include.members([
+      'COMMUNICATION_ENHANCEMENT_GLOBAL_DAILY_POINTS must be an integer between 1 and 10000000.',
+      'COMMUNICATION_AI_GLOBAL_DAILY_TOKEN_QUOTA must be an integer between 1 and 1000000000.',
+      'Missing required environment key: PHONE_VERIFICATION_GLOBAL_DAILY_CAP'
+    ]);
   });
 
   it('requires complete provider settings only when phone verification is enabled', function() {

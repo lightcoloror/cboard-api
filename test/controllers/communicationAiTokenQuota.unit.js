@@ -53,6 +53,7 @@ describe('Communication AI monthly token quota', function() {
   const config = Object.freeze({
     enabled: true,
     monthlyTokens: 1000000,
+    globalDailyTokens: 2000000,
     textReservationTokens: 4096,
     imageReservationTokens: 32768
   });
@@ -77,6 +78,7 @@ describe('Communication AI monthly token quota', function() {
     ).to.deep.equal({
       enabled: true,
       monthlyTokens: 2000,
+      globalDailyTokens: 2000000,
       textReservationTokens: 500,
       imageReservationTokens: 2000
     });
@@ -112,6 +114,7 @@ describe('Communication AI monthly token quota', function() {
   it('atomically reserves by hashed user and natural UTC month', async function() {
     const limiter = createLimiter();
     const service = createCommunicationAiTokenQuotaService({
+      globalBudget: { consume: async () => true, adjust: async () => {} },
       config,
       limiter,
       now: () => new Date('2026-07-22T01:02:03.000Z')
@@ -145,6 +148,7 @@ describe('Communication AI monthly token quota', function() {
       }
     });
     const service = createCommunicationAiTokenQuotaService({
+      globalBudget: { consume: async () => true, adjust: async () => {} },
       config,
       limiter,
       now: () => new Date('2026-07-22T01:02:03.000Z')
@@ -183,6 +187,7 @@ describe('Communication AI monthly token quota', function() {
       }
     });
     const service = createCommunicationAiTokenQuotaService({
+      globalBudget: { consume: async () => true, adjust: async () => {} },
       config,
       limiter
     });
@@ -210,6 +215,7 @@ describe('Communication AI monthly token quota', function() {
   it('refunds the unused reservation after provider-reported usage', async function() {
     const limiter = createLimiter();
     const service = createCommunicationAiTokenQuotaService({
+      globalBudget: { consume: async () => true, adjust: async () => {} },
       config,
       limiter,
       now: () => new Date('2026-07-22T01:02:03.000Z')
@@ -236,6 +242,7 @@ describe('Communication AI monthly token quota', function() {
   it('keeps the conservative reservation when a provider omits usage', async function() {
     const limiter = createLimiter();
     const service = createCommunicationAiTokenQuotaService({
+      globalBudget: { consume: async () => true, adjust: async () => {} },
       config,
       limiter
     });
@@ -256,6 +263,7 @@ describe('Communication AI monthly token quota', function() {
   it('accounts for a provider total above the reservation', async function() {
     const limiter = createLimiter();
     const service = createCommunicationAiTokenQuotaService({
+      globalBudget: { consume: async () => true, adjust: async () => {} },
       config,
       limiter
     });
@@ -274,6 +282,7 @@ describe('Communication AI monthly token quota', function() {
   it('releases the full reservation after validation or provider failure', async function() {
     const limiter = createLimiter();
     const service = createCommunicationAiTokenQuotaService({
+      globalBudget: { consume: async () => true, adjust: async () => {} },
       config,
       limiter
     });
@@ -295,6 +304,7 @@ describe('Communication AI monthly token quota', function() {
       })
     });
     const service = createCommunicationAiTokenQuotaService({
+      globalBudget: { consume: async () => true, adjust: async () => {} },
       config,
       limiter,
       now: () => new Date('2026-07-31T23:59:59.000Z')
@@ -313,6 +323,7 @@ describe('Communication AI monthly token quota', function() {
   it('deletes the current hashed monthly key during account deletion', async function() {
     const limiter = createLimiter();
     const service = createCommunicationAiTokenQuotaService({
+      globalBudget: { consume: async () => true, adjust: async () => {} },
       config,
       limiter,
       now: () => new Date('2026-07-22T01:02:03.000Z')

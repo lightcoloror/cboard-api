@@ -32,6 +32,7 @@ function createPhoneVerificationRuntime(options = {}) {
   const limiters = configuration.available
     ? options.limiters ||
       createPhoneVerificationMongoLimiters({
+        env,
         storeClient: options.storeClient || mongoose.connection
       })
     : null;

@@ -134,6 +134,12 @@ async function recordCommunicationAiUsage(req, provider, event) {
   }
 }
 
+function markTokenProviderStarted(req) {
+  req.communicationAiTokenQuotaService?.markProviderStarted?.(
+    req.communicationAiTokenQuotaReservation
+  );
+}
+
 function getCommunicationAi(req, resegmentRequestOptions, sentenceRequestOptions) {
   const provider = getCommunicationAiProvider();
   return provider
@@ -142,6 +148,7 @@ function getCommunicationAi(req, resegmentRequestOptions, sentenceRequestOptions
         model: provider.model,
         resegmentRequestOptions,
         sentenceRequestOptions,
+        onProviderStart: () => markTokenProviderStarted(req),
         onSentenceProviderStart: async () => {
           await req.assertCommunicationTurnActive?.();
           if (req.careUsage) req.careUsage.markProviderStarted();
@@ -362,6 +369,7 @@ async function generateCommunicationPictogram(req, res) {
       return res.status(422).json({ error: { code: 'PICTOGRAM_COMPOSITION_ABSTAINED', ...composition } });
     }
     if (req.careUsage) req.careUsage.markProviderStarted();
+    markTokenProviderStarted(req);
     const result = await provider.generate(req.body, {
       userId: req && req.user && req.user.id
     });
@@ -381,7 +389,22 @@ async function generateCommunicationPictogram(req, res) {
     }, bytes);
     if (reviewer && process.env.PICTOGRAM_REVIEW_GENERATED === 'true') {
       await req.assertCommunicationTurnActive?.();
-      payload.visualReview = await reviewer(label, bytes, { privateImage: true });
+      const quota = req.communicationAiTokenQuotaService;
+      let reviewReservation;
+      payload.visualReview = await reviewer(label, bytes, {
+        privateImage: true,
+        async beforeProvider() {
+          await req.assertCommunicationTurnActive?.();
+          if (!quota) return;
+          reviewReservation = await quota.reserve({
+            userId: req.user.id,
+            operationId: 'generateCommunicationPictogram',
+            globalOnly: true
+          });
+          quota.markProviderStarted(reviewReservation);
+        },
+        onProviderUsage: usage => quota?.settleReservation(reviewReservation, usage)
+      });
     }
     await req.assertCommunicationTurnActive?.();
     setCommunicationPrivateResponseHeaders(res);
@@ -489,6 +512,11 @@ async function understandCommunicationOmniAudio(req, res) {
     const result = await provider.understand(audio, {
       context: body.context,
       pictogramVocabulary: body.pictogramVocabulary
+    }, {
+      beforeProvider: () => markTokenProviderStarted(req),
+      onUsage: usage => req.communicationAiTokenQuotaService?.settleReservation(
+        req.communicationAiTokenQuotaReservation, usage
+      )
     });
     await req.assertCommunicationTurnActive?.();
     setCommunicationPrivateResponseHeaders(res);
@@ -603,6 +631,7 @@ async function editPhrase(req, res) {
   try {
     await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
+    markTokenProviderStarted(req);
     const response = await provider.client.chat.completions.create({
       model: provider.model,
       messages: [

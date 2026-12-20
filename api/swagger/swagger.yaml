@@ -2647,6 +2647,8 @@ paths:
           description: Verification challenge created
           schema:
             $ref: "#/definitions/PhoneVerificationChallengeResponse"
+        "429":
+          description: Phone, IP, or global daily SMS limit exceeded.
         default:
           description: Error
           schema:
@@ -3611,6 +3613,8 @@ paths:
           description: Normalized PNG draft with explicit private-use and provider disclosure
           schema:
             $ref: "#/definitions/CommunicationPictogramGenerationResponse"
+        "429":
+          description: Communication points, AI tokens, or the daily site budget is exhausted.
         "422":
           description: The composition requires an approved template or the generated image failed visual review.
         default:

@@ -8,6 +8,7 @@ const {
 } = require('./userPhone');
 const {
   RESEND_SECONDS,
+  consumePhoneVerificationGlobalSendLimit,
   consumePhoneVerificationSendLimits
 } = require('./phoneVerificationRateLimit');
 const {
@@ -168,6 +169,8 @@ function createPhoneVerificationService(options) {
 
       try {
         await consumePhoneVerificationSendLimits({ limiters, phone, ip });
+        // Count authorized send attempts, including uncertain provider failures.
+        await consumePhoneVerificationGlobalSendLimit({ limiters, now: now() });
       } catch (error) {
         throw normalizeKnownError(error);
       }

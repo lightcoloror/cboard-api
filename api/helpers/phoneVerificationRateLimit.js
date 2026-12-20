@@ -5,12 +5,25 @@ const {
   hashRateLimitIdentity
 } = require('./communicationEnhancementRateLimit');
 
+const { createGlobalDailyBudget, getUtcDailyWindow } = require('./globalDailyBudget');
+
+const DEFAULT_GLOBAL_DAILY_CAP = 100;
+const MAX_GLOBAL_DAILY_CAP = 10000000;
+
+function resolvePhoneVerificationGlobalDailyCap(env = process.env) {
+  const cap = Number(env.PHONE_VERIFICATION_GLOBAL_DAILY_CAP);
+  return Number.isSafeInteger(cap) && cap >= 1 && cap <= MAX_GLOBAL_DAILY_CAP
+    ? cap
+    : DEFAULT_GLOBAL_DAILY_CAP;
+}
+
 const RESEND_SECONDS = 60;
 const PHONE_DAILY_LIMIT = 2;
 const IP_HOURLY_LIMIT = 20;
 
 function createPhoneVerificationMongoLimiters({
   storeClient,
+  env,
   RateLimiterClass = RateLimiterMongo
 }) {
   if (!storeClient) {
@@ -19,6 +32,9 @@ function createPhoneVerificationMongoLimiters({
     );
   }
   return {
+    globalDaily: createGlobalDailyBudget(
+      storeClient, 'phoneVerificationGlobalDailyBudgets', resolvePhoneVerificationGlobalDailyCap(env)
+    ),
     resend: new RateLimiterClass({
       storeClient,
       keyPrefix: 'phone_verification_resend',
@@ -84,7 +100,29 @@ async function consumePhoneVerificationSendLimits({ limiters, phone, ip }) {
   await consumeLimiter(limiters.resend, phoneKey);
 }
 
+async function consumePhoneVerificationGlobalSendLimit({ limiters, now }) {
+  const { key, retryAfter } = getUtcDailyWindow(now);
+  let allowed;
+  try {
+    allowed = await limiters.globalDaily.consume(key, 1);
+  } catch (error) {
+    throw Object.assign(new Error('Phone verification rate limit store is unavailable.'), {
+      status: 503,
+      code: 'PHONE_VERIFICATION_RATE_LIMIT_UNAVAILABLE'
+    });
+  }
+  if (!allowed) {
+    throw Object.assign(new Error('今天的短信验证码发送额度已用完，请稍后再试。'), {
+      status: 429,
+      code: 'PHONE_VERIFICATION_GLOBAL_DAILY_CAP_EXCEEDED',
+      retryAfter
+    });
+  }
+}
+
 module.exports = {
+  consumePhoneVerificationGlobalSendLimit,
+  resolvePhoneVerificationGlobalDailyCap,
   IP_HOURLY_LIMIT,
   PHONE_DAILY_LIMIT,
   RESEND_SECONDS,

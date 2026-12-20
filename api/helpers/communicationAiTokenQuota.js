@@ -12,11 +12,16 @@ const {
   millisecondsUntilNextUtcMonth
 } = require('./communicationEnhancementRateLimit');
 
+const { createGlobalDailyBudget, getUtcDailyWindow } = require('./globalDailyBudget');
+
+const GLOBAL_QUOTA_EXCEEDED = 'COMMUNICATION_AI_GLOBAL_DAILY_TOKEN_QUOTA_EXCEEDED';
+const DEFAULT_GLOBAL_DAILY_TOKEN_QUOTA = 2000000;
 const DEFAULT_MONTHLY_TOKEN_QUOTA = 1000000;
 const DEFAULT_TEXT_TOKEN_RESERVATION = 4096;
 const DEFAULT_IMAGE_TOKEN_RESERVATION = 32768;
 const MAX_MONTHLY_TOKEN_QUOTA = 1000000000;
 const MONTH_RETENTION_SECONDS = 32 * 24 * 60 * 60;
+const OMNI_AUDIO_OPERATION = 'understandCommunicationOmniAudio';
 const AI_TOKEN_OPERATION_KINDS = Object.freeze({
   editPhrase: 'text',
   generateCommunicationSentences: 'text',
@@ -24,7 +29,8 @@ const AI_TOKEN_OPERATION_KINDS = Object.freeze({
   recognizeCommunicationImageText: 'image',
   resegmentCommunicationText: 'text',
   suggestCommunicationPictogramMetadata: 'image',
-  generateCommunicationPictogram: 'image'
+  generateCommunicationPictogram: 'image',
+  [OMNI_AUDIO_OPERATION]: 'image'
 });
 
 function boundedInteger(value, fallback, minimum, maximum) {
@@ -54,6 +60,12 @@ function resolveCommunicationAiTokenQuotaConfig(
   return Object.freeze({
     enabled,
     monthlyTokens,
+    globalDailyTokens: boundedInteger(
+      env.COMMUNICATION_AI_GLOBAL_DAILY_TOKEN_QUOTA,
+      DEFAULT_GLOBAL_DAILY_TOKEN_QUOTA,
+      1,
+      MAX_MONTHLY_TOKEN_QUOTA
+    ),
     textReservationTokens: Math.min(
       monthlyTokens,
       boundedInteger(
@@ -163,6 +175,7 @@ function runReservationExclusive(reservation, operation) {
 function createCommunicationAiTokenQuotaService({
   config = resolveCommunicationAiTokenQuotaConfig(),
   limiter,
+  globalBudget,
   storeClient,
   RateLimiterClass,
   lifecycle = null,
@@ -177,6 +190,20 @@ function createCommunicationAiTokenQuotaService({
         RateLimiterClass
       })
     : null;
+
+  const dailyBudget = config.enabled
+    ? globalBudget || createGlobalDailyBudget(
+        storeClient, 'communicationAiDailyTokenBudgets', config.globalDailyTokens
+      )
+    : null;
+
+  function unavailable() {
+    return createTokenQuotaError(
+      'COMMUNICATION_AI_TOKEN_QUOTA_UNAVAILABLE',
+      'Communication AI token quota is temporarily unavailable',
+      503
+    );
+  }
 
   async function withQuotaWrite(userId, operation) {
     if (!lifecycleEnabled()) return operation(quotaLimiter);
@@ -197,7 +224,7 @@ function createCommunicationAiTokenQuotaService({
     return buildMonthlyRateLimitKey(hashRateLimitIdentity(userId), date);
   }
 
-  async function reserve({ userId, operationId }) {
+  async function reserve({ userId, operationId, globalOnly = operationId === OMNI_AUDIO_OPERATION }) {
     const normalizedUserId = String(userId || '').trim();
     if (!normalizedUserId) {
       throw new TypeError('AI token quota requires a user');
@@ -210,14 +237,33 @@ function createCommunicationAiTokenQuotaService({
 
     const reservedAt = now();
     const key = createKey(normalizedUserId, reservedAt);
+    const daily = getUtcDailyWindow(reservedAt);
+    let allowed;
+    try {
+      allowed = await dailyBudget.consume(daily.key, reservationTokens);
+    } catch (error) {
+      throw unavailable();
+    }
+    if (!allowed) {
+      throw createTokenQuotaError(
+        GLOBAL_QUOTA_EXCEEDED,
+        '今天的全站云端 AI 额度已用完，请暂时使用本地分词或拼接。',
+        429,
+        daily.retryAfter
+      );
+    }
+
     const transactional = lifecycleEnabled();
     let result;
     try {
-      result = await withQuotaWrite(normalizedUserId, scopedLimiter =>
+      if (!globalOnly) result = await withQuotaWrite(normalizedUserId, scopedLimiter =>
         scopedLimiter.consume(key, reservationTokens, {
           customDuration: secondsUntilNextUtcMonth(reservedAt)
         }));
     } catch (error) {
+      // No upstream call can occur on this path. Failure to refund is safe
+      // for the cap because it leaves the global reservation charged.
+      await dailyBudget.adjust(daily.key, -reservationTokens).catch(() => {});
       rethrowLifecycleError(error);
       if (isRateLimitRejection(error)) {
         try {
@@ -247,6 +293,8 @@ function createCommunicationAiTokenQuotaService({
     return {
       userId: normalizedUserId,
       key,
+      dailyKey: daily.key,
+      globalOnly,
       month: getUtcMonth(reservedAt),
       tokens: reservationTokens,
       remainingTokens: Math.max(
@@ -256,6 +304,19 @@ function createCommunicationAiTokenQuotaService({
       state: 'reserved',
       pending: Promise.resolve()
     };
+  }
+
+  function markProviderStarted(reservation) {
+    if (!reservation) return;
+    if (reservation.state !== 'reserved') throw unavailable();
+    reservation.providerStarted = true;
+  }
+
+  async function adjustDailyOnce(reservation, difference) {
+    if (!difference || reservation.dailyAdjusted) return;
+    // Never replay an increment if Mongo applied it before a network error.
+    reservation.dailyAdjusted = true;
+    await dailyBudget.adjust(reservation.dailyKey, difference);
   }
 
   async function settleReservation(reservation, usage) {
@@ -270,7 +331,8 @@ function createCommunicationAiTokenQuotaService({
       const difference = reservation.tokens - actualTokens;
 
       try {
-        await withQuotaWrite(reservation.userId, async scopedLimiter => {
+        await adjustDailyOnce(reservation, -difference);
+        if (!reservation.globalOnly) await withQuotaWrite(reservation.userId, async scopedLimiter => {
           if (difference > 0) {
             await scopedLimiter.reward(reservation.key, difference);
           } else if (difference < 0) {
@@ -302,7 +364,10 @@ function createCommunicationAiTokenQuotaService({
       if (reservation.state !== 'reserved') return false;
       reservation.state = 'releasing';
       try {
-        await withQuotaWrite(reservation.userId, scopedLimiter =>
+        if (!reservation.providerStarted) {
+          await adjustDailyOnce(reservation, -reservation.tokens);
+        }
+        if (!reservation.globalOnly) await withQuotaWrite(reservation.userId, scopedLimiter =>
           scopedLimiter.reward(reservation.key, reservation.tokens));
         reservation.state = 'released';
         return true;
@@ -388,6 +453,7 @@ function createCommunicationAiTokenQuotaService({
     config,
     deleteUserQuota,
     getStatus,
+    markProviderStarted,
     releaseReservation,
     reserve,
     settleReservation
@@ -398,9 +464,10 @@ function sendQuotaError(res, error, config) {
   if (error.retryAfter) {
     res.set('Retry-After', String(error.retryAfter));
   }
-  res.set('X-RateLimit-Scope', 'ai-token-month');
-  res.set('X-AI-Token-Quota-Limit', String(config.monthlyTokens));
-  if (error.status === 429) {
+  const global = error.code === GLOBAL_QUOTA_EXCEEDED;
+  res.set('X-RateLimit-Scope', global ? 'ai-token-global-day' : 'ai-token-month');
+  if (!global) res.set('X-AI-Token-Quota-Limit', String(config.monthlyTokens));
+  if (!global && error.status === 429) {
     res.set('X-AI-Token-Quota-Remaining', '0');
   }
   return res.status(error.status || 503).json({
@@ -420,13 +487,13 @@ function createCommunicationAiTokenQuotaMiddleware(options = {}) {
     createCommunicationAiTokenQuotaService({
       config,
       limiter: options.limiter,
+      globalBudget: options.globalBudget,
       storeClient: options.storeClient,
       RateLimiterClass: options.RateLimiterClass,
       now: options.now
     });
 
   const middleware = async function communicationAiTokenQuota(req, res, next) {
-    if (req.careUsage) return next();
     req.communicationAiTokenQuotaService = service;
     const reservationTokens = getRequestTokenReservation(req, config);
     if (!config.enabled || !reservationTokens) return next();
@@ -441,27 +508,40 @@ function createCommunicationAiTokenQuotaMiddleware(options = {}) {
       });
     }
 
+    const operationId = getSwaggerOperationId(req);
+    const globalOnly = operationId === OMNI_AUDIO_OPERATION || Boolean(req.careUsage) ||
+      (options.env || process.env).CARE_NEXT_ENABLED === 'true';
     let reservation;
     try {
       reservation = await service.reserve({
         userId,
-        operationId: getSwaggerOperationId(req)
+        operationId,
+        globalOnly
       });
     } catch (error) {
       return sendQuotaError(res, error, config);
     }
 
     req.communicationAiTokenQuotaReservation = reservation;
-    res.set('X-AI-Token-Quota-Limit', String(config.monthlyTokens));
-    res.set('X-AI-Token-Quota-Remaining', String(reservation.remainingTokens));
-    res.set('X-AI-Token-Quota-Reserved', String(reservation.tokens));
+    if (!globalOnly) {
+      res.set('X-AI-Token-Quota-Limit', String(config.monthlyTokens));
+      res.set('X-AI-Token-Quota-Remaining', String(reservation.remainingTokens));
+      res.set('X-AI-Token-Quota-Reserved', String(reservation.tokens));
+    }
 
     const releaseUnusedReservation = () => {
       service.releaseReservation(reservation).catch(() => {});
     };
-    if (res && typeof res.once === 'function') {
+    if (res.destroyed) {
+      releaseUnusedReservation();
+      return;
+    }
+    if (typeof res.once === 'function') {
       res.once('finish', releaseUnusedReservation);
-      res.once('close', releaseUnusedReservation);
+      res.once('close', () => {
+        // A disconnected client can still leave a billable upstream call in flight.
+        if (!reservation.providerStarted) releaseUnusedReservation();
+      });
     }
     return next();
   };
@@ -473,6 +553,7 @@ function createCommunicationAiTokenQuotaMiddleware(options = {}) {
 
 module.exports = {
   AI_TOKEN_OPERATION_KINDS,
+  GLOBAL_QUOTA_EXCEEDED,
   DEFAULT_IMAGE_TOKEN_RESERVATION,
   DEFAULT_MONTHLY_TOKEN_QUOTA,
   DEFAULT_TEXT_TOKEN_RESERVATION,

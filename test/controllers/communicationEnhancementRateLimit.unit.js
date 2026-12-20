@@ -48,6 +48,7 @@ describe('Communication enhancement rate limit', function() {
   it('does not apply the old monthly cap when weekly funding is enabled', async function() {
     const calls = [];
     const middleware = createCommunicationEnhancementRateLimitMiddleware({
+      globalBudget: { consume: async () => true, adjust: async () => {} },
       env: { CARE_NEXT_ENABLED: 'true' }, config: { enabled: true, pointsPerMinute: 20, monthlyPoints: 1 },
       limiters: { minute: { consume: async () => { calls.push('minute'); return {}; } }, monthly: { consume: async () => { throw new Error('Old monthly billing must not execute'); } } }
     });
@@ -62,7 +63,8 @@ describe('Communication enhancement rate limit', function() {
     ).to.deep.equal({
       enabled: true,
       pointsPerMinute: 30,
-      monthlyPoints: 1000
+      monthlyPoints: 1000,
+      globalDailyPoints: 3000
     });
     expect(
       resolveCommunicationEnhancementRateLimitConfig({}, 'development')
@@ -83,7 +85,8 @@ describe('Communication enhancement rate limit', function() {
     ).to.deep.equal({
       enabled: true,
       pointsPerMinute: 45,
-      monthlyPoints: 2500
+      monthlyPoints: 2500,
+      globalDailyPoints: 3000
     });
     expect(
       resolveCommunicationEnhancementRateLimitConfig(
@@ -145,6 +148,7 @@ describe('Communication enhancement rate limit', function() {
       }
     };
     const middleware = createCommunicationEnhancementRateLimitMiddleware({
+      globalBudget: { consume: async () => true, adjust: async () => {} },
       config: { enabled: true, pointsPerMinute: 20, monthlyPoints: 1000 },
       limiters,
       now: () => new Date('2026-07-22T00:00:00Z')
@@ -195,6 +199,7 @@ describe('Communication enhancement rate limit', function() {
       }
     };
     const middleware = createCommunicationEnhancementRateLimitMiddleware({
+      globalBudget: { consume: async () => true, adjust: async () => {} },
       config: { enabled: true, pointsPerMinute: 20, monthlyPoints: 1000 },
       limiters: { minute: limiter, monthly: limiter }
     });
@@ -222,6 +227,7 @@ describe('Communication enhancement rate limit', function() {
 
   it('returns a bounded retry response when the minute limit is exceeded', async function() {
     const middleware = createCommunicationEnhancementRateLimitMiddleware({
+      globalBudget: { consume: async () => true, adjust: async () => {} },
       config: { enabled: true, pointsPerMinute: 20, monthlyPoints: 1000 },
       limiters: {
         minute: {
@@ -251,6 +257,7 @@ describe('Communication enhancement rate limit', function() {
 
   it('returns a separate monthly quota response', async function() {
     const middleware = createCommunicationEnhancementRateLimitMiddleware({
+      globalBudget: { consume: async () => true, adjust: async () => {} },
       config: { enabled: true, pointsPerMinute: 20, monthlyPoints: 1000 },
       now: () => new Date('2026-07-22T00:00:00Z'),
       limiters: {
@@ -281,6 +288,7 @@ describe('Communication enhancement rate limit', function() {
 
   it('fails closed without leaking a Mongo error', async function() {
     const middleware = createCommunicationEnhancementRateLimitMiddleware({
+      globalBudget: { consume: async () => true, adjust: async () => {} },
       config: { enabled: true, pointsPerMinute: 20, monthlyPoints: 1000 },
       limiters: {
         minute: {
