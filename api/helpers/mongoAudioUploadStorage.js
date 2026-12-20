@@ -72,14 +72,16 @@ function createMongoAudioUploadStorage(connection, { crypto, now = Date.now } = 
   async function revokeSealedRecognitions({ accountScope, turnId, activeFloorGeneration }, revokeRecognition) {
     const collection = await getCollection();
     const cursor = collection.find({
-      accountScope, turnId, status: 'sealed', generation: { $lt: activeFloorGeneration },
+      accountScope, turnId, generation: { $lt: activeFloorGeneration },
+      $or: [{ status: 'sealed' }, { status: 'uploading', protectedRecording: true }],
       recognitionStatus: { $ne: 'revoked' }, expiresAt: { $gt: new Date(now()) }
     }, { projection: { audioId: 1 }, readPreference: 'primary' });
     try {
       while (await cursor.hasNext()) {
         const { audioId } = await cursor.next();
         await transact({ accountScope, audioId }, session => {
-          if (!session || session.turnId !== turnId || session.status !== 'sealed' ||
+          if (!session || session.turnId !== turnId ||
+            (session.status !== 'sealed' && !session.protectedRecording) ||
             session.generation >= activeFloorGeneration || session.recognitionStatus === 'revoked') return {};
           return { session: revokeRecognition(session) };
         });

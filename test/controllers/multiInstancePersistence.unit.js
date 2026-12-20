@@ -21,6 +21,7 @@ function sharedMongo() {
     const uniqueIndexes = [];
     const ttlFields = [];
     const matches = (doc, query) => Object.entries(query).every(([key, value]) => {
+      if (key === '$or') return value.some(branch => matches(doc, branch));
       if (!value || typeof value !== 'object' || value instanceof Date) return doc[key] === value;
       return Object.entries(value).every(([operator, operand]) => {
         switch (operator) {

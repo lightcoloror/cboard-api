@@ -8,6 +8,8 @@ const MAX_CHUNK_BYTES = 512 * 1024;
 const MAX_CHUNKS = 256;
 const UPLOAD_IDLE_MS = 30 * 60 * 1000;
 const SEALED_RETENTION_MS = 24 * 60 * 60 * 1000;
+const FALLBACK_WINDOW_MS = 5 * 60 * 1000;
+const FALLBACK_ERRORS = new Set(['OMNI_TIMEOUT', 'OMNI_UNAVAILABLE']);
 const RECOGNITION_LEASE_MS = 5 * 60 * 1000;
 
 const sha256 = value => createHash('sha256').update(value).digest('hex');
@@ -114,6 +116,12 @@ function createMemoryAudioUploadStorage({
 function publicSession(session) {
   return {
     audioId: session.audioId,
+    ...(session.semantic && { recognitionGrant: {
+      protocol: 'omni-asr-v1', accountScope: session.accountScope, audioId: session.audioId,
+      purpose: session.purpose, authorized: session.recognitionStatus !== 'revoked',
+      omniAudioConfigured: true, asrFallback: true
+    } }),
+    ...(session.recognitionRoute && { recognitionRoute: session.recognitionRoute }),
     turnId: session.turnId,
     generation: session.generation,
     uploadOffset: session.uploadOffset,
@@ -139,12 +147,17 @@ async function isRecognitionRevoked(turnControl, turn) {
 
 function hideRevokedRecognition(status) {
   const { recognitionResult, recognitionError, ...transport } = status;
+  if (transport.recognitionGrant) {
+    transport.recognitionGrant = { ...transport.recognitionGrant, authorized: false };
+  }
   return { ...transport, recognitionStatus: 'revoked' };
 }
 
 function createAudioUploadSessionStore({
   turnControl, storage, now = Date.now, leaseMs = RECOGNITION_LEASE_MS, authorizeRecording
 } = {}) {
+  // A server-side decision for this recording and BOTH requested operations.
+  // Never treat client purpose, health, payment or a bearer alone as consent.
   async function permitted(session) {
     if (!authorizeRecording) return !session.protectedRecording && !session.semantic;
     const { accountScope, audioId, turnId, generation, purpose, sha256 } = session;
@@ -200,7 +213,11 @@ function createAudioUploadSessionStore({
     return await isRecognitionRevoked(turnControl, session) ? hideRevokedRecognition(status) : status;
   }
 
-  async function initSession(input) {
+  async function initSession(input, supportsOmni = false) {
+    const purpose = input.purpose ?? null;
+    if (purpose !== null && !['picture', 'price'].includes(purpose)) {
+      throw turnError(400, 'INVALID_RECOGNITION_PURPOSE');
+    }
     validateTurn(input);
     const { accountScope, audioId, totalBytes, turnId, generation } = input;
     const digest = normalizeDigest(input.sha256);
@@ -218,7 +235,7 @@ function createAudioUploadSessionStore({
       if (existing) {
         if (existing.sha256 !== digest || existing.totalBytes !== totalBytes ||
           existing.contentType !== contentType || existing.turnId !== turnId ||
-          existing.generation !== generation) {
+          existing.generation !== generation || (existing.purpose ?? null) !== purpose) {
           throw Object.assign(turnError(409, 'UPLOAD_METADATA_CONFLICT'), {
             uploadOffset: existing.uploadOffset
           });
@@ -229,10 +246,13 @@ function createAudioUploadSessionStore({
       await turnControl.assertTurnStillActive(input);
       const session = {
         accountScope, audioId, totalBytes, turnId, generation, contentType, sha256: digest,
+        purpose, protectedRecording: Boolean(authorizeRecording),
+        semantic: Boolean(authorizeRecording && accountScope !== 'guest' && purpose && supportsOmni === true),
         status: 'uploading', uploadOffset: 0, bufferedBytes: 0, chunks: [],
         expiresAt: now() + UPLOAD_IDLE_MS
       };
-      return { session, value: publicSession(session) };
+      const authorized = await permitted(session) ? session : revokeRecognition(session);
+      return { session: authorized, value: publicSession(authorized) };
     }, false);
   }
 
@@ -252,6 +272,9 @@ function createAudioUploadSessionStore({
     const computedDigest = sha256(bytes);
 
     return transact(input, session => {
+      if ((authorizeRecording || session.protectedRecording) && session.recognitionStatus === 'revoked') {
+        return { value: publicSession(session) };
+      }
       const conflict = code => Object.assign(turnError(409, code), {
         uploadOffset: session.uploadOffset
       });
@@ -280,8 +303,33 @@ function createAudioUploadSessionStore({
     });
   }
 
-  function commitUpload(input) {
+  function commitUpload(input, request = {}) {
     return transact(input, async session => {
+      if ((authorizeRecording || session.protectedRecording) && session.recognitionStatus === 'revoked') {
+        return { value: publicSession(session) };
+      }
+      if (!session.semantic && request.route !== undefined) throw turnError(403, 'NO_RECOGNITION_GRANT');
+      if (session.semantic && request.route === 'asr') {
+        if (!session.recognitionId || request.recognitionId !== session.recognitionId ||
+          request.idempotencyKey !== session.audioId + '-asr') {
+          throw turnError(409, 'INVALID_FALLBACK_ID');
+        }
+        if (session.recognitionRoute === 'asr') return { value: await statusOf(session) };
+        if (session.recognitionRoute !== 'omni' || !session.bufferedBytes ||
+          !(session.fallbackUntil > now()) || !(session.recognitionStatus === 'completed' ||
+            (session.recognitionStatus === 'failed' && FALLBACK_ERRORS.has(session.recognitionError)))) {
+          throw turnError(409, 'FALLBACK_NOT_AVAILABLE');
+        }
+        // Compare and transition in the storage transaction. Retain the original receipt and ID.
+        const { recognitionResult, recognitionError, fallbackUntil, ...retained } = session;
+        const fallback = { ...retained, recognitionRoute: 'asr', recognitionStatus: 'queued',
+          recognitionAttempt: 0, attemptId: null, leaseUntil: now() + leaseMs };
+        return { session: fallback, value: publicSession(fallback) };
+      }
+      if (session.semantic && (request.route !== 'omni' || request.purpose !== session.purpose ||
+        request.timeoutMs !== (session.purpose === 'price' ? 2400 : 9000))) {
+        throw turnError(409, 'INVALID_OMNI_REQUEST');
+      }
       if (session.status === 'sealed') return { value: await statusOf(session) };
       if (session.uploadOffset !== session.totalBytes) {
         throw Object.assign(turnError(409, 'UPLOAD_INCOMPLETE'), { uploadOffset: session.uploadOffset });
@@ -296,6 +344,7 @@ function createAudioUploadSessionStore({
       const sealed = {
         ...session, status: 'sealed', audioReceipt: 'audio_' + identity,
         recognitionId: 'asr_' + identity,
+        ...(session.semantic && { recognitionRoute: 'omni', timeoutMs: request.timeoutMs }),
         recognitionStatus: 'queued',
         expiresAt: now() + SEALED_RETENTION_MS
       };
@@ -304,9 +353,14 @@ function createAudioUploadSessionStore({
     });
   }
 
-  function takeRecognition(input) {
+  function takeRecognition(input, route, atCapacity = false) {
     return transact(input, session => {
-      const expired = session.recognitionStatus === 'running' && session.leaseUntil <= now();
+      if (session.recognitionRoute !== route) return { value: null };
+      if (atCapacity && route === 'asr' && session.recognitionStatus === 'queued') {
+        return { session: { ...releaseAudioBytes(session), recognitionStatus: 'failed',
+          recognitionError: 'ASR_CAPACITY_EXCEEDED', leaseUntil: null }, value: null };
+      }
+      const expired = !session.semantic && session.recognitionStatus === 'running' && session.leaseUntil <= now();
       if (session.recognitionStatus !== 'queued' && !expired) return { value: null };
       const buffer = Buffer.concat(session.chunks.map(chunk => chunk.bytes), session.totalBytes);
       const attemptId = randomUUID();
@@ -319,6 +373,7 @@ function createAudioUploadSessionStore({
         value: {
           audio: { buffer, mimetype: session.contentType },
           turnId: session.turnId, generation: session.generation,
+          route: session.recognitionRoute, purpose: session.purpose, timeoutMs: session.timeoutMs,
           attempt: running.recognitionAttempt, attemptId
         }
       };
@@ -339,6 +394,11 @@ function createAudioUploadSessionStore({
   function releaseUnstartedRecognition(input, attemptId) {
     return transact(input, session => {
       if (!ownsRecognition(session, attemptId)) return {};
+      if (session.recognitionRoute === 'asr') {
+        // REC only polls after an uncertain fallback ACK, never re-POSTs it.
+        return { session: { ...releaseAudioBytes(session), recognitionStatus: 'failed',
+          recognitionError: 'ASR_NOT_STARTED', attemptId: null, leaseUntil: null } };
+      }
       return { session: { ...session, recognitionStatus: 'queued', attemptId: null, leaseUntil: null } };
     });
   }
@@ -346,15 +406,23 @@ function createAudioUploadSessionStore({
   function finishRecognition(input, { attemptId, result, errorCode, retryable = false }) {
     return transact(input, async session => {
       if (!ownsRecognition(session, attemptId)) return { value: await statusOf(session) };
-      if (retryable) {
+      if (result?.refused || result?.revoked || result?.cancelled || errorCode === 'TURN_REVOKED') {
+        const revoked = revokeRecognition(session);
+        return { session: revoked, value: publicSession(revoked) };
+      }
+      if (retryable && !session.semantic) {
         const queued = {
           ...session, recognitionStatus: 'queued', attemptId: null, leaseUntil: null,
           recognitionAttempt: (session.recognitionAttempt || 0) + 1
         };
         return { session: queued, value: publicSession(queued) };
       }
+      // No ACK endpoint exists in REC. Limit use of retained bytes to five minutes.
+      // Drop on expiry at next access, or via the existing sealed-session TTL.
+      const retain = session.recognitionRoute === 'omni' && (result || FALLBACK_ERRORS.has(errorCode));
       const completed = {
-        ...releaseAudioBytes(session), leaseUntil: null,
+        ...(retain ? { ...session, fallbackUntil: now() + FALLBACK_WINDOW_MS } : releaseAudioBytes(session)),
+        leaseUntil: null,
         recognitionStatus: result ? 'completed' : 'failed',
         recognitionResult: result,
         recognitionError: errorCode

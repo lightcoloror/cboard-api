@@ -44,7 +44,32 @@ const { createMongoAudioUploadStorage } = require('./api/helpers/mongoAudioUploa
 const { createMongoAssetBaselineStorage } = require('./api/helpers/pictogramAssetIdentity');
 const { createPictogramSearch } = require('./api/helpers/pictogramSearch');
 const { fromEnvironment: loadCareEncryption } = require('./api/helpers/careCrypto');
+const {
+  createCommunicationOmniAudioProvider
+} = require('./api/helpers/communicationOmniAudioProvider');
 const { getCommunicationDialectAsrProvider } = require('./api/controllers/gpt');
+
+const OMNI_AUDIO_ENV_KEYS = [
+  'COMMUNICATION_OMNI_AUDIO_ENABLED',
+  'COMMUNICATION_OMNI_AUDIO_API_KEY',
+  'COMMUNICATION_OMNI_AUDIO_BASE_URL',
+  'COMMUNICATION_OMNI_AUDIO_MODEL',
+  'COMMUNICATION_OMNI_AUDIO_TIMEOUT_MS',
+  'DASHSCOPE_API_KEY'
+];
+let cachedOmniAudioProvider = null;
+let cachedOmniAudioProviderSignature = null;
+
+function getCommunicationOmniAudioProvider() {
+  const signature = OMNI_AUDIO_ENV_KEYS.map(
+    key => process.env[key] || ''
+  ).join('\n');
+  if (signature !== cachedOmniAudioProviderSignature) {
+    cachedOmniAudioProvider = createCommunicationOmniAudioProvider();
+    cachedOmniAudioProviderSignature = signature;
+  }
+  return cachedOmniAudioProvider;
+}
 
 const app = express();
 // Trust only explicitly configured proxy addresses. The default is false so
@@ -122,14 +147,28 @@ swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
     env: process.env,
     environment: config.env
   });
+  const aiTokenQuota = createCommunicationAiTokenQuotaMiddleware({
+    storeClient: db,
+    env: process.env,
+    environment: config.env
+  });
   const careAiMetering = require('./api/helpers/careAiMetering').createCareAiMetering();
   app.use('/gpt/communication', createAudioUploadRouter({
-    store: createAudioUploadSessionStore({ turnControl, storage: audioStorage }),
+    store: createAudioUploadSessionStore({
+      turnControl,
+      storage: audioStorage,
+      authorizeRecording:
+        typeof app.locals.authorizeCommunicationRecording === 'function'
+          ? app.locals.authorizeCommunicationRecording
+          : undefined
+    }),
     turnControl,
     authenticateBearer: authenticateCommunicationBearer,
     getAsrProvider: getCommunicationDialectAsrProvider,
+    getOmniProvider: getCommunicationOmniAudioProvider,
     meterRecognition: (req, res, next) =>
-      enhancementRateLimit(req, res, () => careAiMetering(req, res, next))
+      enhancementRateLimit(req, res, () =>
+        aiTokenQuota(req, res, () => careAiMetering(req, res, next)))
   }));
   app.use(middleware.swaggerMetadata()); // needs to go BEFORE swaggerSecurity
   app.use('/docs', middleware.swaggerUi());
@@ -165,13 +204,7 @@ swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
   app.use(createCommunicationTurnMiddleware(turnControl));
   app.use(enhancementRateLimit);
   // A daily circuit-breaker rejection must not become a durable Care receipt.
-  app.use(
-    createCommunicationAiTokenQuotaMiddleware({
-      storeClient: db,
-      env: process.env,
-      environment: config.env
-    })
-  );
+  app.use(aiTokenQuota);
   app.use(careAiMetering);
   //use sessions for tracking logins
   app.use(

@@ -3,6 +3,7 @@
 const express = require('express');
 const { createHash } = require('crypto');
 const { MAX_CHUNK_BYTES, isRecognitionRevoked, hideRevokedRecognition } = require('../helpers/audioUploadSessionStore');
+const { normalizeCommunicationAiUsage } = require('../helpers/communicationAiUsage');
 const { turnError } = require('../helpers/turnInterruptControl');
 
 const UPLOAD = '/audio-uploads/:audioId';
@@ -56,8 +57,64 @@ function createCommunicationTurnMiddleware(turnControl) {
   };
 }
 
+async function understandRecording(provider, job, metering) {
+  const controller = new AbortController();
+  let timer;
+  let started = false;
+  const markStarted = () => {
+    if (started) return;
+    started = true;
+    metering?.beforeProvider?.();
+  };
+  try {
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(turnError(504, 'OMNI_TIMEOUT'));
+        controller.abort();
+      }, job.timeoutMs);
+    });
+    // No board data, hints or vocabulary cross the upload boundary.
+    const providerCall = metering
+      ? provider.understand(
+          job.audio,
+          { purpose: job.purpose, signal: controller.signal },
+          { beforeProvider: markStarted, onUsage: metering.onUsage }
+        )
+      : provider.understand(job.audio, { purpose: job.purpose, signal: controller.signal });
+    const result = await Promise.race([providerCall, deadline]);
+    markStarted();
+    if (result?.refused || result?.revoked || result?.cancelled) return { revoked: true };
+    if (!result || (result.purpose != null && result.purpose !== job.purpose)) {
+      throw turnError(502, 'OMNI_UNAVAILABLE');
+    }
+    return {
+      purpose: job.purpose, transcript: result.transcript ?? result.text ?? '',
+      needClarify: Boolean(result.needClarify || result.guardStatus === 'blocked_reverted'),
+      ...(job.purpose === 'picture' && { concepts: result.concepts })
+    };
+  } catch (error) {
+    if (![400, 413, 415].includes(error?.status)) markStarted();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function recognitionFailure(route, error) {
+  if (error.refused || error.revoked || error.cancelled || [401, 403].includes(error.status) ||
+    ['TURN_REVOKED', 'RECORDING_REFUSED', 'RECORDING_REVOKED'].includes(error.code)) return 'TURN_REVOKED';
+  if (route === 'omni') {
+    if (error.status === 504 || ['OMNI_AUDIO_TIMEOUT', 'OMNI_TIMEOUT'].includes(error.code)) return 'OMNI_TIMEOUT';
+    if ([502, 503].includes(error.status) || ['OMNI_UNAVAILABLE', 'OMNI_AUDIO_INVALID_OUTPUT'].includes(error.code)) {
+      return 'OMNI_UNAVAILABLE';
+    }
+    return 'OMNI_RECOGNITION_FAILED';
+  }
+  return 'ASR_RECOGNITION_FAILED';
+}
+
 function createAudioUploadRouter({
-  store, turnControl, authenticateBearer, getAsrProvider,
+  store, turnControl, authenticateBearer, getAsrProvider, getOmniProvider = () => null,
   meterRecognition = (req, res, next) => next(),
   maxConcurrentRecognitions = 16
 }) {
@@ -106,7 +163,8 @@ function createAudioUploadRouter({
 
   router.post(UPLOAD, requireBearer, handle(async (req, res) => {
     const key = uploadKey(req);
-    const status = await store.initSession({ ...req.body, ...key });
+    const supportsOmni = Boolean(req.body?.purpose && getOmniProvider()?.understand && getAsrProvider()?.recognize);
+    const status = await store.initSession({ ...req.body, ...key }, supportsOmni);
     await sendStatus(res, key, status);
   }));
 
@@ -131,14 +189,25 @@ function createAudioUploadRouter({
 
   router.post(UPLOAD + '/commit', requireBearer, handle(async (req, res) => {
     const key = uploadKey(req);
-    const status = await store.commitUpload(key);
-    if (status.recognitionStatus !== 'queued') return sendStatus(res, key, status);
-    if (activeRecognitions >= maxConcurrentRecognitions) return sendStatus(res, key, status);
+    const { route, recognitionId, purpose, timeoutMs } = req.body || {};
+    const status = await store.commitUpload(key, {
+      route, recognitionId, purpose, timeoutMs, idempotencyKey: req.get('Idempotency-Key')
+    });
+    if (status.recognitionStatus !== 'queued' || status.recognitionRoute !== route) {
+      return sendStatus(res, key, status);
+    }
+    if (activeRecognitions >= maxConcurrentRecognitions) {
+      if (route === 'asr') {
+        await store.takeRecognition(key, route, true);
+        return sendStatus(res, key, await store.getSessionStatus(key));
+      }
+      return sendStatus(res, key, status);
+    }
 
     activeRecognitions += 1;
     let job;
     try {
-      job = await store.takeRecognition(key);
+      job = await store.takeRecognition(key, route);
     } catch (error) {
       activeRecognitions -= 1;
       throw error;
@@ -148,9 +217,9 @@ function createAudioUploadRouter({
       return sendStatus(res, key, await store.getSessionStatus(key));
     }
 
-    // Reuse the existing dialect ASR billing policy for the request that
-    // claimed the job. Replays and status reads never re-enter metering.
-    req.swagger = { operation: { operationId: ASR_OPERATION } };
+    // Charge only the actual claimed operation. Replays and reads never re-enter metering.
+    const operationId = job.route === 'omni' ? 'understandCommunicationOmniAudio' : ASR_OPERATION;
+    req.swagger = { operation: { operationId } };
     req.body = { recognitionId: status.recognitionId };
     const requestId = req.get('Idempotency-Key');
     if (job.attempt && requestId) {
@@ -165,26 +234,68 @@ function createAudioUploadRouter({
       // Metering either awaits run or handles the rejection itself. A rejected
       // or abandoned request can release its claim before calling the provider.
       await meterRecognition(req, res, async () => {
-        if (res.destroyed) {
+        const releaseUnexecuted = async () => {
+          if (req.communicationAiTokenQuotaService) {
+            await req.communicationAiTokenQuotaService
+              .releaseReservation(req.communicationAiTokenQuotaReservation)
+              .catch(() => {});
+          }
           if (req.careUsage) await req.careUsage.releaseUnexecuted();
+        };
+        if (res.destroyed) {
+          await releaseUnexecuted();
           return;
         }
 
         const turn = { ...key, turnId: job.turnId, generation: job.generation };
         if (await isRecognitionRevoked(turnControl, turn)) {
-          if (req.careUsage) await req.careUsage.releaseUnexecuted();
+          await releaseUnexecuted();
           if (!res.destroyed) return sendStatus(res, key, await store.getSessionStatus(key));
           return;
         }
         if (!await store.renewRecognition(key, job.attemptId)) {
-          if (req.careUsage) await req.careUsage.releaseUnexecuted();
+          await releaseUnexecuted();
           if (!res.destroyed) return sendStatus(res, key, await store.getSessionStatus(key));
           return;
         }
-        const provider = getAsrProvider();
-        if (!provider) throw turnError(503, 'ASR_NOT_CONFIGURED');
-        if (req.careUsage) req.careUsage.markProviderStarted();
+        const provider = job.route === 'omni' ? getOmniProvider() : getAsrProvider();
+        if (!provider && job.route) {
+          await releaseUnexecuted();
+          const failed = await store.finishRecognition(key, {
+            attemptId: job.attemptId, errorCode: job.route === 'omni' ? 'OMNI_UNAVAILABLE' : 'ASR_NOT_CONFIGURED'
+          });
+          return sendStatus(res, key, failed);
+        }
+        if (!provider) {
+          await releaseUnexecuted();
+          throw turnError(503, 'ASR_NOT_CONFIGURED');
+        }
         providerStarted = true;
+        let omniUpstreamStarted = false;
+        const omniMetering =
+          job.route === 'omni' && (req.communicationAiTokenQuotaService || req.careUsage)
+            ? {
+                beforeProvider: () => {
+                  omniUpstreamStarted = true;
+                  req.communicationAiTokenQuotaService?.markProviderStarted?.(
+                    req.communicationAiTokenQuotaReservation
+                  );
+                  if (req.careUsage?.markProviderStarted) req.careUsage.markProviderStarted();
+                },
+                onUsage: async usage => {
+                  if (req.careUsage?.observe) {
+                    await req.careUsage.observe(normalizeCommunicationAiUsage(usage));
+                  }
+                  await req.communicationAiTokenQuotaService?.settleReservation?.(
+                    req.communicationAiTokenQuotaReservation,
+                    usage
+                  );
+                }
+              }
+            : undefined;
+        if (job.route !== 'omni' && req.careUsage?.markProviderStarted) {
+          req.careUsage.markProviderStarted();
+        }
         heartbeat = setInterval(() => {
           if (renewal) return;
           renewal = store.renewRecognition(key, job.attemptId).catch(() => false).finally(() => { renewal = null; });
@@ -192,13 +303,20 @@ function createAudioUploadRouter({
         heartbeat.unref();
         let result;
         try {
-          result = await provider.recognize(job.audio);
+          result = job.route === 'omni'
+            ? await understandRecording(provider, job, omniMetering)
+            : await provider.recognize(job.audio);
         } catch (error) {
+          if (job.route === 'omni' && omniMetering && !omniUpstreamStarted) {
+            await releaseUnexecuted();
+          }
           const failed = await store.finishRecognition(key, {
             attemptId: job.attemptId,
-            errorCode: error.code || 'ASR_RECOGNITION_FAILED',
-            retryable: !TERMINAL_ASR_STATUSES.has(error.status)
+            errorCode: job.route ? recognitionFailure(job.route, error) : error.code || 'ASR_RECOGNITION_FAILED',
+            retryable: !job.route && !TERMINAL_ASR_STATUSES.has(error.status)
           });
+          // Return the sealed receipt even on a negotiated timeout. REC decides whether to fall back.
+          if (job.route && !res.destroyed) return sendStatus(res, key, failed);
           if (!res.destroyed) {
             if (await isRecognitionRevoked(turnControl, turn)) return sendStatus(res, key, failed);
             return sendError(res, error);
