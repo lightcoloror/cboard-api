@@ -581,8 +581,7 @@ async function syncConfirmedReceiverRecords(req, res) {
       });
     }
     return res.status(409).json({
-      message: 'Error syncing confirmed receiver records',
-      error: error.message
+      message: 'Error syncing confirmed receiver records'
     });
   }
 }
@@ -672,8 +671,7 @@ async function deleteConfirmedReceiverRecords(req, res) {
       });
     }
     return res.status(409).json({
-      message: 'Error deleting confirmed receiver records',
-      error: error.message
+      message: 'Error deleting confirmed receiver records'
     });
   }
 }

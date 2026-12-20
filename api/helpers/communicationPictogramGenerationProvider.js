@@ -10,6 +10,10 @@ const {
   isPngBuffer,
   normalizePublicPictogramImage
 } = require('./pictogramImage');
+const {
+  extractRetryAfterSeconds,
+  markSafeClientError
+} = require('./errorSanitizer');
 
 const DEFAULT_IMAGE_TIMEOUT_MS = 120000;
 const MIN_IMAGE_TIMEOUT_MS = 10000;
@@ -29,10 +33,11 @@ function normalizeTimeout(value) {
   );
 }
 
-function createHttpError(message, status) {
+function createHttpError(message, status, extras) {
   const error = new Error(message);
   error.status = status;
-  return error;
+  if (extras && typeof extras === 'object') Object.assign(error, extras);
+  return markSafeClientError(error);
 }
 
 function normalizeGenerationLabel(value) {
@@ -171,6 +176,11 @@ function createCommunicationPictogramGenerationProvider({
           { timeout: timeoutMs }
         );
       } catch (error) {
+        if (Number(error && error.status) === 429) {
+          throw createHttpError('Pictogram generation rate limit reached', 429, {
+            retryAfter: extractRetryAfterSeconds(error, 30)
+          });
+        }
         throw createHttpError('Pictogram generation provider failed', 502);
       }
 

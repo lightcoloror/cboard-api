@@ -1,6 +1,12 @@
 'use strict';
 
 const { randomUUID } = require('crypto');
+const { isRedirectStatus, validateOutboundUrl } = require('./outboundUrlGuard');
+const {
+  extractRetryAfterSeconds,
+  isSafeClientError,
+  markSafeClientError
+} = require('./errorSanitizer');
 
 const DEFAULT_VOLCENGINE_TTS_BASE_URL =
   'https://openspeech.bytedance.com/api/v3/tts/unidirectional/sse';
@@ -16,15 +22,18 @@ function normalizeText(value) {
   return String(value || '').trim();
 }
 
-function normalizeBaseUrl(value) {
+function normalizeBaseUrl(value, env = process.env) {
   const candidate = normalizeText(value) || DEFAULT_VOLCENGINE_TTS_BASE_URL;
-  try {
-    const url = new URL(candidate);
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
-    return url.toString().replace(/\/+$/, '');
-  } catch (error) {
-    return '';
-  }
+  const allowLoopback =
+    env &&
+    env.OUTBOUND_ALLOW_LOOPBACK_PROVIDERS === 'true' &&
+    String(env.NODE_ENV || process.env.NODE_ENV || '').toLowerCase() !==
+      'production';
+  const url = validateOutboundUrl(candidate, {
+    allowHttp: allowLoopback,
+    allowLoopback
+  });
+  return url ? url.toString().replace(/\/+$/, '') : '';
 }
 
 function normalizeTimeout(value) {
@@ -55,17 +64,18 @@ function normalizeVoiceList(value, defaultVoice) {
     .slice(0, MAX_VOLCENGINE_TTS_VOICES);
 }
 
-function createProviderError(status, message) {
+function createProviderError(status, message, extras) {
   const error = new Error(message);
   error.status = status;
-  return error;
+  if (extras && typeof extras === 'object') Object.assign(error, extras);
+  return markSafeClientError(error);
 }
 
 function resolveVolcengineTtsConfig(env = process.env) {
   const apiKey = normalizeText(env.VOLCENGINE_TTS_API_KEY);
   if (!apiKey) return null;
 
-  const baseUrl = normalizeBaseUrl(env.VOLCENGINE_TTS_BASE_URL);
+  const baseUrl = normalizeBaseUrl(env.VOLCENGINE_TTS_BASE_URL, env);
   if (!baseUrl) return null;
 
   const voice = normalizeVoice(env.VOLCENGINE_TTS_VOICE);
@@ -157,7 +167,11 @@ async function readBoundedResponseText(response) {
 }
 
 function mapVolcengineTtsError(error) {
-  if (error && Number(error.status) >= 400 && Number(error.status) < 600) {
+  if (
+    isSafeClientError(error) &&
+    Number(error.status) >= 400 &&
+    Number(error.status) < 600
+  ) {
     return error;
   }
   const detail = [error && error.name, error && error.code, error && error.message]
@@ -166,8 +180,10 @@ function mapVolcengineTtsError(error) {
   if (/abort|timeout/i.test(detail)) {
     return createProviderError(504, 'Speech provider request timed out');
   }
-  if (/quota|concurr|rate.?limit/i.test(detail)) {
-    return createProviderError(429, 'Speech provider rate limit reached');
+  if (/quota|concurr|rate.?limit/i.test(detail) || Number(error && error.status) === 429) {
+    return createProviderError(429, 'Speech provider rate limit reached', {
+      retryAfter: extractRetryAfterSeconds(error, 30)
+    });
   }
   return createProviderError(502, 'Speech provider request failed');
 }
@@ -203,6 +219,7 @@ function createCommunicationVolcengineTtsProvider({
       try {
         response = await fetchImpl(config.baseUrl, {
           method: 'POST',
+          redirect: 'error',
           headers: {
             Accept: 'text/event-stream',
             'Content-Type': 'application/json',
@@ -228,12 +245,15 @@ function createCommunicationVolcengineTtsProvider({
         throw mapVolcengineTtsError(error);
       }
 
-      if (!response || !response.ok) {
+      if (!response || !response.ok || isRedirectStatus(response.status)) {
         throw createProviderError(
           response && response.status === 429 ? 429 : 502,
           response && response.status === 429
             ? 'Speech provider rate limit reached'
-            : 'Speech provider request failed'
+            : 'Speech provider request failed',
+          response && response.status === 429
+            ? { retryAfter: extractRetryAfterSeconds(response, 30) }
+            : undefined
         );
       }
 

@@ -9,6 +9,12 @@ const {
 } = require('./pictogramAttribution');
 const { assertPictogramDigest } = require('./pictogramAssetIdentity');
 const { normalizePublicPictogramImage } = require('./pictogramImage');
+const {
+  defaultSafeAgents,
+  isRedirectStatus,
+  validateOutboundUrl
+} = require('./outboundUrlGuard');
+const { markSafeClientError } = require('./errorSanitizer');
 
 const DEFAULT_API_V2 = 'https://globalsymbols.com/api/v2';
 const DEFAULT_API_V1 = 'https://globalsymbols.com/api/v1';
@@ -28,9 +34,11 @@ function normalizePositiveInteger(value, fallback) {
 }
 
 function normalizeBaseUrl(value, fallback) {
-  return String(value || fallback)
+  const candidate = String(value || fallback || '')
     .trim()
     .replace(/\/+$/, '');
+  const parsed = validateOutboundUrl(candidate, { allowHttp: false });
+  return parsed ? parsed.toString().replace(/\/+$/, '') : '';
 }
 
 function normalizeQuery(value) {
@@ -55,22 +63,12 @@ function normalizeLanguage(value) {
 }
 
 function normalizeImageUrl(value) {
-  try {
-    const parsed = new URL(String(value || '').trim());
-    const hostname = parsed.hostname.toLowerCase();
-    if (
-      parsed.protocol !== 'https:' ||
-      parsed.username ||
-      parsed.password ||
-      (hostname !== GLOBAL_SYMBOLS_HOST &&
-        !hostname.endsWith(`.${GLOBAL_SYMBOLS_HOST}`))
-    ) {
-      return null;
-    }
-    return parsed.toString();
-  } catch (error) {
-    return null;
-  }
+  const parsed = validateOutboundUrl(value, {
+    allowHttp: false,
+    disallowPort: true,
+    allowedHostSuffixes: [GLOBAL_SYMBOLS_HOST]
+  });
+  return parsed ? parsed.toString() : null;
 }
 
 function encodeBase64Url(value) {
@@ -154,11 +152,17 @@ function buildAttribution(item) {
 function createHttpError(status, message) {
   const error = new Error(message);
   error.status = status;
-  return error;
+  return markSafeClientError(error);
 }
 
 function createGlobalSymbolsProvider(options = {}) {
   const http = options.http || axios;
+  const safeTransportOptions = options.http
+    ? {}
+    : {
+        httpAgent: defaultSafeAgents.httpAgent,
+        httpsAgent: defaultSafeAgents.httpsAgent
+      };
   const timeoutMs = normalizePositiveInteger(options.timeoutMs, 8000);
   const now = typeof options.now === 'function' ? options.now : Date.now;
   const apiKey = String(
@@ -231,10 +235,15 @@ function createGlobalSymbolsProvider(options = {}) {
     if (cached) return cached;
     if (inFlight.has(key)) return inFlight.get(key);
 
+    const baseUrl = useV2 ? apiV2 : apiV1;
+    if (!baseUrl) return [];
+
     const pending = Promise.resolve()
       .then(() =>
-        http.get(`${useV2 ? apiV2 : apiV1}/labels/search`, {
+        http.get(`${baseUrl}/labels/search`, {
           timeout: timeoutMs,
+          maxRedirects: 0,
+          ...safeTransportOptions,
           params: {
             query,
             language,
@@ -300,13 +309,20 @@ function createGlobalSymbolsProvider(options = {}) {
     let symbolsets = readCache(key);
     if (!symbolsets) {
       if (!inFlight.has(key)) {
+        const symbolsetBaseUrl = apiKey ? apiV2 : apiV1;
         const pending = Promise.resolve()
-          .then(() => http.get(`${apiKey ? apiV2 : apiV1}/symbolsets`, {
-            timeout: timeoutMs, headers: {
-              Accept: 'application/json',
-              ...(apiKey ? { 'X-Api-Key': apiKey } : {})
-            }
-          }))
+          .then(() => {
+            if (!symbolsetBaseUrl) return { data: [] };
+            return http.get(`${symbolsetBaseUrl}/symbolsets`, {
+              timeout: timeoutMs,
+              maxRedirects: 0,
+              ...safeTransportOptions,
+              headers: {
+                Accept: 'application/json',
+                ...(apiKey ? { 'X-Api-Key': apiKey } : {})
+              }
+            });
+          })
           .then(response => Array.isArray(response && response.data) ? response.data : [])
           .catch(error => { if (strict) throw error; return []; })
           .then(value => { writeCache(key, value); return value; })
@@ -382,12 +398,16 @@ function createGlobalSymbolsProvider(options = {}) {
         timeout: timeoutMs,
         responseType: 'arraybuffer',
         signal,
-        ...(signal || expectedSha256 !== undefined ? { maxRedirects: 0 } : {}),
+        maxRedirects: 0,
+        ...safeTransportOptions,
         maxContentLength: MAX_IMAGE_BYTES,
         maxBodyLength: MAX_IMAGE_BYTES,
         headers: { Accept: 'image/*' }
       });
     } catch (error) {
+      throw createHttpError(502, 'Unable to load Global Symbols pictogram');
+    }
+    if (isRedirectStatus(response && response.status)) {
       throw createHttpError(502, 'Unable to load Global Symbols pictogram');
     }
     const contentType = String(

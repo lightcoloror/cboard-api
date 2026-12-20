@@ -31,6 +31,13 @@ const {
   resolveCommunicationAiTokenQuotaConfig
 } = require('../helpers/communicationAiTokenQuota');
 const communicationAiUsage = require('../helpers/communicationAiUsage');
+const {
+  extractRetryAfterSeconds,
+  mapUpstreamAiError,
+  markSafeClientError,
+  sanitizeErrorCode,
+  sanitizeHttpErrorMessage
+} = require('../helpers/errorSanitizer');
 
 const AI_ENV_KEYS = [
   'AI_API_KEY',
@@ -119,7 +126,7 @@ function getCommunicationAiProvider() {
 function createCommunicationAiUsageError() {
   const error = new Error('AI usage accounting is temporarily unavailable');
   error.status = 503;
-  return error;
+  return markSafeClientError(error);
 }
 
 async function recordCommunicationAiUsage(req, provider, event) {
@@ -302,13 +309,35 @@ async function getCommunicationAiUsage(req, res) {
 }
 
 function sendCommunicationAiError(res, error) {
-  const status = error && Number.isInteger(error.status) ? error.status : 502;
+  const isPlainDescriptor =
+    Boolean(error) &&
+    typeof error === 'object' &&
+    !(error instanceof Error);
+  const candidate = isPlainDescriptor ? markSafeClientError({ ...error }) : error;
+  const rawStatus = candidate && Number(candidate.status);
+  const status =
+    Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus <= 599
+      ? rawStatus
+      : 502;
+  setCommunicationPrivateResponseHeaders(res);
+  if (status === 429) {
+    res.set('Retry-After', String(extractRetryAfterSeconds(candidate, 30)));
+  }
+  const safeCode = sanitizeErrorCode(candidate && candidate.code, '');
+  const fallbackMessage =
+    status === 429
+      ? 'Communication AI rate limit reached'
+      : status === 503
+        ? 'Communication AI service is temporarily unavailable'
+        : status === 504
+          ? 'Communication AI request timed out'
+          : 'Communication AI request failed';
   return res.status(status).json({
     error: {
-      ...(error && error.code ? { code: error.code } : {}),
-      ...(error && error.activeFloorGeneration !== undefined
-        ? { activeFloorGeneration: error.activeFloorGeneration } : {}),
-      message: (error && error.message) || 'Communication AI request failed'
+      ...(safeCode ? { code: safeCode } : {}),
+      ...(candidate && candidate.activeFloorGeneration !== undefined
+        ? { activeFloorGeneration: candidate.activeFloorGeneration } : {}),
+      message: sanitizeHttpErrorMessage(candidate, status, fallbackMessage)
     }
   });
 }
@@ -632,17 +661,25 @@ async function editPhrase(req, res) {
     await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     markTokenProviderStarted(req);
-    const response = await provider.client.chat.completions.create({
-      model: provider.model,
-      messages: [
+    let response;
+    try {
+      response = await provider.client.chat.completions.create(
         {
-          role: 'user',
-          content: `grammatically improve this phrase: '${phraseToEdit}'. The result should be in '${phraseLanguage}'. Don't add additional information to the phrase.`
-        }
-      ],
-      max_tokens: 50,
-      temperature: 0
-    });
+          model: provider.model,
+          messages: [
+            {
+              role: 'user',
+              content: `grammatically improve this phrase: '${phraseToEdit}'. The result should be in '${phraseLanguage}'. Don't add additional information to the phrase.`
+            }
+          ],
+          max_tokens: 50,
+          temperature: 0
+        },
+        { maxRetries: 0 }
+      );
+    } catch (upstreamError) {
+      throw mapUpstreamAiError(upstreamError);
+    }
 
     await recordCommunicationAiUsage(req, provider, {
       operation: 'edit-phrase',

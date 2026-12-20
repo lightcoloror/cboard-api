@@ -1,6 +1,7 @@
 'use strict';
 
 const { sms } = require('tencentcloud-sdk-nodejs-sms');
+const { markSafeClientError } = require('./errorSanitizer');
 
 const PROVIDER_NAME = 'tencentcloud';
 const PROVIDER_ID = 'tencentcloud-sms';
@@ -82,11 +83,12 @@ function resolveTencentCloudSmsConfiguration(env = process.env) {
   });
 }
 
-function createHttpError(message, status, code) {
+function createHttpError(message, status, code, extras) {
   const error = new Error(message);
   error.status = status;
   error.code = code;
-  return error;
+  if (extras && typeof extras === 'object') Object.assign(error, extras);
+  return markSafeClientError(error);
 }
 
 function mapProviderError(error) {
@@ -96,7 +98,8 @@ function mapProviderError(error) {
     return createHttpError(
       'Phone verification is temporarily rate limited.',
       429,
-      'PHONE_VERIFICATION_PROVIDER_RATE_LIMITED'
+      'PHONE_VERIFICATION_PROVIDER_RATE_LIMITED',
+      { retryAfter: 60 }
     );
   }
   if (

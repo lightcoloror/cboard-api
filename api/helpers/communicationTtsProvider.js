@@ -4,6 +4,11 @@ const { OpenAI } = require('openai');
 const {
   createCommunicationVolcengineTtsProvider
 } = require('./communicationVolcengineTtsProvider');
+const { validateOutboundUrl } = require('./outboundUrlGuard');
+const {
+  extractRetryAfterSeconds,
+  markSafeClientError
+} = require('./errorSanitizer');
 
 const DEFAULT_TTS_BASE_URL = 'https://api.openai.com/v1';
 const DEFAULT_TTS_MODEL = 'gpt-4o-mini-tts';
@@ -19,15 +24,18 @@ function normalizeText(value) {
   return String(value || '').trim();
 }
 
-function normalizeBaseUrl(value) {
+function normalizeBaseUrl(value, env = process.env) {
   const candidate = normalizeText(value) || DEFAULT_TTS_BASE_URL;
-  try {
-    const url = new URL(candidate);
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
-    return url.toString().replace(/\/+$/, '');
-  } catch (error) {
-    return '';
-  }
+  const allowLoopback =
+    env &&
+    env.OUTBOUND_ALLOW_LOOPBACK_PROVIDERS === 'true' &&
+    String(env.NODE_ENV || process.env.NODE_ENV || '').toLowerCase() !==
+      'production';
+  const url = validateOutboundUrl(candidate, {
+    allowHttp: allowLoopback,
+    allowLoopback
+  });
+  return url ? url.toString().replace(/\/+$/, '') : '';
 }
 
 function normalizeTimeout(value) {
@@ -61,10 +69,11 @@ function normalizeVoiceList(value, defaultVoice) {
     .slice(0, MAX_TTS_VOICES);
 }
 
-function createProviderError(status, message) {
+function createProviderError(status, message, extras) {
   const error = new Error(message);
   error.status = status;
-  return error;
+  if (extras && typeof extras === 'object') Object.assign(error, extras);
+  return markSafeClientError(error);
 }
 
 function mapProviderError(error) {
@@ -73,7 +82,9 @@ function mapProviderError(error) {
   const name = String((error && error.name) || '');
   const message = String((error && error.message) || '');
   if (status === 429) {
-    return createProviderError(429, 'Speech provider rate limit reached');
+    return createProviderError(429, 'Speech provider rate limit reached', {
+      retryAfter: extractRetryAfterSeconds(error, 30)
+    });
   }
   if (/timeout/i.test([code, name, message].join(' '))) {
     return createProviderError(504, 'Speech provider request timed out');
@@ -87,7 +98,8 @@ function resolveCommunicationTtsConfig(env = process.env) {
   if (!apiKey) return null;
 
   const baseUrl = normalizeBaseUrl(
-    normalizeText(env.AI_TTS_BASE_URL) || normalizeText(env.AI_BASE_URL)
+    normalizeText(env.AI_TTS_BASE_URL) || normalizeText(env.AI_BASE_URL),
+    env
   );
   if (!baseUrl) return null;
 

@@ -3,6 +3,12 @@
 const axios = require('axios');
 const config = require('../../config');
 const {
+  defaultSafeAgents,
+  isPrivateOrReservedHostname,
+  isRedirectStatus,
+  validateOutboundUrl
+} = require('./outboundUrlGuard');
+const {
   PublicBoardLibraryError,
   findPublicBoard
 } = require('./publicBoardLibrary');
@@ -25,9 +31,16 @@ function normalizeHost(value) {
     const url = text.includes('://')
       ? new URL(text)
       : new URL(`https://${text}`);
-    return url.protocol === 'https:' && !url.port
-      ? url.hostname.toLocaleLowerCase()
-      : '';
+    if (
+      url.protocol !== 'https:' ||
+      url.port ||
+      url.username ||
+      url.password
+    ) {
+      return '';
+    }
+    const hostname = url.hostname.toLocaleLowerCase();
+    return isPrivateOrReservedHostname(hostname) ? '' : hostname;
   } catch (error) {
     return '';
   }
@@ -51,23 +64,12 @@ function getAllowedPublicBoardImageHosts(values = {}) {
 }
 
 function validatePublicBoardImageUrl(value, allowedHosts) {
-  const text = String(value || '').trim();
-  if (!text || text.length > MAX_PUBLIC_BOARD_IMAGE_URL_LENGTH) return null;
-  try {
-    const url = new URL(text);
-    if (
-      url.protocol !== 'https:' ||
-      url.port ||
-      url.username ||
-      url.password ||
-      !allowedHosts.has(url.hostname.toLocaleLowerCase())
-    ) {
-      return null;
-    }
-    return url;
-  } catch (error) {
-    return null;
-  }
+  return validateOutboundUrl(value, {
+    allowHttp: false,
+    disallowPort: true,
+    allowedHosts,
+    maxLength: MAX_PUBLIC_BOARD_IMAGE_URL_LENGTH
+  });
 }
 
 function findPublicBoardTile(board, tileId) {
@@ -187,6 +189,12 @@ function createPublicBoardImageLoader(defaultOptions = {}) {
     const pending = Promise.resolve()
       .then(async () => {
         const http = options.http || axios;
+        const safeTransportOptions = options.http
+          ? {}
+          : {
+              httpAgent: defaultSafeAgents.httpAgent,
+              httpsAgent: defaultSafeAgents.httpsAgent
+            };
         let response;
         try {
           response = await http.get(imageUrl.href, {
@@ -195,9 +203,17 @@ function createPublicBoardImageLoader(defaultOptions = {}) {
             maxContentLength: MAX_PICTOGRAM_IMAGE_BYTES,
             maxBodyLength: MAX_PICTOGRAM_IMAGE_BYTES,
             maxRedirects: 0,
+            ...safeTransportOptions,
             headers: { Accept: 'image/*' }
           });
         } catch (error) {
+          throw new PublicBoardLibraryError(
+            'Unable to load public board image',
+            502,
+            'PUBLIC_BOARD_IMAGE_LOAD_FAILED'
+          );
+        }
+        if (isRedirectStatus(response && response.status)) {
           throw new PublicBoardLibraryError(
             'Unable to load public board image',
             502,

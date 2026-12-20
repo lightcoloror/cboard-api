@@ -129,8 +129,7 @@ async function createCommunicator(req, res) {
     }
 
     return res.status(409).json({
-      message: 'Error saving communicator',
-      error: err.message
+      message: 'Error saving communicator'
     });
   }
 }
@@ -182,8 +181,7 @@ function getCommunicator(req, res) {
   ) {
     if (err) {
       return res.status(500).json({
-        message: 'Error getting board. ',
-        error: err.message
+        message: 'Error getting communicator.'
       });
     }
 
@@ -213,8 +211,7 @@ async function updateCommunicator(req, res) {
     }
   } catch (err) {
     return res.status(500).json({
-      message: 'Error updating communicator.',
-      error: err.message
+      message: 'Error updating communicator.'
     });
   }
 
@@ -291,8 +288,7 @@ async function updateCommunicator(req, res) {
     const rejected = lifecycleFailure(err, res);
     if (rejected) return rejected;
     return res.status(500).json({
-      message: 'Error saving communicator.',
-      error: err.message
+      message: 'Error saving communicator.'
     });
   }
 }
@@ -324,7 +320,7 @@ async function removeCommunicator(req, res) {
                   status: 404,
                   body: {
                     message: `Communicator not found. Communicator Id: ${id}`,
-                    error: err ? err.message : 'Communicator not found.'
+                    error: 'Communicator not found.'
                   }
                 });
                 return;
@@ -355,7 +351,7 @@ async function removeCommunicator(req, res) {
     if (rejected) return rejected;
     return res.status(404).json({
       message: `Communicator not found. Communicator Id: ${id}`,
-      error: err.message
+      error: 'Communicator not found.'
     });
   }
 }

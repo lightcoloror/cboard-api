@@ -20,18 +20,20 @@ function resolvePhoneVerificationGlobalDailyCap(env = process.env) {
 const RESEND_SECONDS = 60;
 const PHONE_DAILY_LIMIT = 2;
 const IP_HOURLY_LIMIT = 20;
+const CONFIRM_IP_HOURLY_LIMIT = 60;
 
 function createPhoneVerificationMongoLimiters({
   storeClient,
   env,
-  RateLimiterClass = RateLimiterMongo
+  RateLimiterClass = RateLimiterMongo,
+  includeConfirmLimiter = false
 }) {
   if (!storeClient) {
     throw new TypeError(
       'Mongo connection is required for phone verification limits'
     );
   }
-  return {
+  const limiters = {
     globalDaily: createGlobalDailyBudget(
       storeClient, 'phoneVerificationGlobalDailyBudgets', resolvePhoneVerificationGlobalDailyCap(env)
     ),
@@ -57,6 +59,16 @@ function createPhoneVerificationMongoLimiters({
       duration: 60 * 60
     })
   };
+  if (includeConfirmLimiter) {
+    limiters.confirmIpHourly = new RateLimiterClass({
+      storeClient,
+      keyPrefix: 'phone_verification_confirm_ip_hour',
+      tableName: 'phoneVerificationConfirmIpHourlyLimits',
+      points: CONFIRM_IP_HOURLY_LIMIT,
+      duration: 60 * 60
+    });
+  }
+  return limiters;
 }
 
 function isLimiterRejection(value) {
@@ -120,7 +132,15 @@ async function consumePhoneVerificationGlobalSendLimit({ limiters, now }) {
   }
 }
 
+async function consumePhoneVerificationConfirmLimit({ limiters, ip }) {
+  if (!limiters || !limiters.confirmIpHourly) return;
+  const ipKey = hashRateLimitIdentity(`confirm-ip:${String(ip || 'unknown')}`);
+  await consumeLimiter(limiters.confirmIpHourly, ipKey);
+}
+
 module.exports = {
+  CONFIRM_IP_HOURLY_LIMIT,
+  consumePhoneVerificationConfirmLimit,
   consumePhoneVerificationGlobalSendLimit,
   resolvePhoneVerificationGlobalDailyCap,
   IP_HOURLY_LIMIT,

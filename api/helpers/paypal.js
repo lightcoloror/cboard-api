@@ -1,8 +1,11 @@
 'use strict';
 
 const axios = require('axios');
+const { defaultSafeAgents } = require('./outboundUrlGuard');
 const devConfig = require('../../config/env/development');
 const prodConfig = require('../../config/env/production');
+
+const PAYPAL_TIMEOUT_MS = 15000;
 
 const BASE_URL =
   process.env.SUBDOMAINS === 'app,api.app,wiki' &&
@@ -34,6 +37,9 @@ async function getAccessToken() {
     BASE_URL + '/oauth2/token',
     new URLSearchParams({ grant_type: 'client_credentials' }),
     {
+      timeout: PAYPAL_TIMEOUT_MS,
+      maxRedirects: 0,
+      httpsAgent: defaultSafeAgents.httpsAgent,
       auth: {
         username: clientId,
         password: clientSecret
@@ -58,6 +64,9 @@ module.exports = class Paypal {
   constructor(config = {}) {
     this.axiosInstance = axios.create({
       baseURL: BASE_URL,
+      timeout: PAYPAL_TIMEOUT_MS,
+      maxRedirects: 0,
+      httpsAgent: defaultSafeAgents.httpsAgent,
       ...config
     });
   }

@@ -88,8 +88,7 @@ async function createBoard(req, res) {
     const rejected = lifecycleFailure(error, res);
     if (rejected) return rejected;
     return res.status(409).json({
-      message: 'Error saving board',
-      error: error.message
+      message: 'Error saving board'
     });
   }
 }
@@ -152,8 +151,7 @@ async function getBoardsSync(req, res) {
     return res.status(200).json({ total: data.length, data });
   } catch (err) {
     return res.status(500).json({
-      message: 'Error getting boards for sync.',
-      error: err.message
+      message: 'Error getting boards for sync.'
     });
   }
 }
@@ -193,8 +191,7 @@ async function getBoardsByIds(req, res) {
     return res.status(200).json({ total: data.length, data });
   } catch (err) {
     return res.status(500).json({
-      message: 'Error getting boards by ids.',
-      error: err.message
+      message: 'Error getting boards by ids.'
     });
   }
 }
@@ -289,7 +286,7 @@ async function deleteBoard(req, res) {
         if (err || !boards) {
           resolve(res.status(404).json({
             message: 'Board not found. Board Id: ' + id,
-            error: err ? err.message : 'Board not found.'
+            error: 'Board not found.'
           }));
           return;
         }
@@ -316,7 +313,7 @@ async function deleteBoard(req, res) {
   } catch (error) {
     const rejected = lifecycleFailure(error, res);
     if (rejected) return rejected;
-    return res.status(404).json({ message: 'Board not found. Board Id: ' + id, error: error.message });
+    return res.status(404).json({ message: 'Board not found. Board Id: ' + id, error: 'Board not found.' });
   }
 }
 
@@ -331,8 +328,7 @@ function getBoard(req, res) {
   Board.findOne({ _id: id }, function(err, boards) {
     if (err) {
       return res.status(500).json({
-        message: 'Error getting board. ',
-        error: err.message
+        message: 'Error getting board.'
       });
     }
     if (!boards) {
@@ -444,24 +440,22 @@ async function updateBoard(req, res) {
       const rejected = lifecycleFailure(err, res);
       if (rejected) return rejected;
       return res.status(500).json({
-        message: 'Error saving board. ',
-        error: err.message
+        message: 'Error saving board.'
       });
     }
   } catch (err) {
     return res.status(500).json({
-      message: 'Error updating board. ',
-      error: err.message
+      message: 'Error updating board.'
     });
   }
 }
 
 function reportPublicBoard(req, res) {
   const { nev } = require('../mail');
-  nev.sendReportEmail(req.body, function(err, info) {
+  nev.sendReportEmail(req.body, function(err) {
     if (err) {
       return res.status(500).json({
-        message: 'ERROR: sending report email FAILED ' + info
+        message: 'ERROR: sending report email FAILED'
       });
     }
     return res.status(200).json({ message: 'Email sent successfuly' });
@@ -474,10 +468,10 @@ async function getCbuilderBoard(req, res) {
     const board = await getCbuilderBoardbyId(id);
     if (!board) {
       return res.status(404).json({
-        message: 'Cbuilder Board not found. Board Id: ' + id
+        message: 'Cbuilder Board not found.'
       });
     }
-    if (!req.user.isAdmin && req.auth.email !== board.email) {
+    if (!req.user || (!req.user.isAdmin && (!req.auth || req.auth.email !== board.email))) {
       return res.status(401).json({
         message: 'You are not authorized to get this board.'
       });
@@ -485,9 +479,13 @@ async function getCbuilderBoard(req, res) {
     const newBoard = new Board(board);
     return res.status(200).json(newBoard.toJSON());
   } catch (err) {
-    return res.status(500).json({
-      message: 'Error getting Cbuilder Board ',
-      error: err.message
+    const status =
+      Number.isInteger(err && err.status) && err.status >= 400 && err.status <= 599
+        ? err.status
+        : 500;
+    res.set('Cache-Control', 'no-store');
+    return res.status(status).json({
+      message: 'Error getting Cbuilder Board.'
     });
   }
 }

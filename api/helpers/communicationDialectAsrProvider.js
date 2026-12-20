@@ -5,6 +5,10 @@ const {
   createCommunicationVolcengineAsrProvider,
   resolveVolcengineAsrConfig
 } = require('./communicationVolcengineAsrProvider');
+const {
+  extractRetryAfterSeconds,
+  markSafeClientError
+} = require('./errorSanitizer');
 
 const MAX_DIALECT_ASR_INPUT_BYTES = 3 * 1024 * 1024;
 const MAX_DIALECT_ASR_TEXT_LENGTH = 120;
@@ -26,10 +30,11 @@ const DIALECT_ASR_AUDIO_TYPES = Object.freeze({
   'audio/x-wav': 'wav'
 });
 
-function createHttpError(message, status) {
+function createHttpError(message, status, extras) {
   const error = new Error(message);
   error.status = status;
-  return error;
+  if (extras && typeof extras === 'object') Object.assign(error, extras);
+  return markSafeClientError(error);
 }
 
 function normalizeText(value) {
@@ -141,7 +146,9 @@ function mapProviderError(error) {
   const code = String((error && (error.code || error.Code)) || '');
   const message = String((error && error.message) || '');
   if (/RequestLimitExceeded/i.test(code)) {
-    return createHttpError('Dialect ASR rate limit reached', 429);
+    return createHttpError('Dialect ASR rate limit reached', 429, {
+      retryAfter: extractRetryAfterSeconds(error, 30)
+    });
   }
   if (/Audio|Voice|Data/i.test(code)) {
     return createHttpError('Dialect ASR rejected the audio', 422);

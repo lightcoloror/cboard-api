@@ -86,8 +86,7 @@ async function batchGet(req, res) {
     return res.status(200).json(report.data);
   } catch (err) {
     return res.status(409).json({
-      message: 'Error getting analytics',
-      error: err.message
+      message: 'Error getting analytics'
     });
   }
 }
@@ -98,8 +97,7 @@ async function userActivity(req, res) {
     return res.status(200).json({});
   } catch (err) {
     return res.status(409).json({
-      message: 'Error getting analytics',
-      error: err.message
+      message: 'Error getting analytics'
     });
   }
 }

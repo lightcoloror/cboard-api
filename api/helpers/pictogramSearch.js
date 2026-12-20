@@ -18,6 +18,12 @@ const {
   assertPictogramDigest, createAssetSourceRegistry, createPictogramAssetIdentity, normalizePerceptualHash
 } = require('./pictogramAssetIdentity');
 const { assessCompositionRelease } = require('./compositionReleaseGate');
+const {
+  defaultSafeAgents,
+  isRedirectStatus,
+  validateOutboundUrl
+} = require('./outboundUrlGuard');
+const { markSafeClientError } = require('./errorSanitizer');
 
 const ARASAAC_API = 'https://api.arasaac.org/v1';
 const ARASAAC_STATIC = 'https://static.arasaac.org/pictograms';
@@ -59,7 +65,7 @@ const SKIP_TOKENS = new Set([
 function createHttpError(status, message) {
   const error = new Error(message);
   error.status = status;
-  return error;
+  return markSafeClientError(error);
 }
 
 function normalizeToken(value) {
@@ -139,26 +145,12 @@ function buildArasaacPictogram(token, query, locale, id, item = {}) {
 }
 
 function normalizeOpenSymbolsImageUrl(value) {
-  try {
-    const parsed = new URL(String(value || '').trim());
-    const hostname = parsed.hostname.toLowerCase();
-    const allowedHost = OPENSYMBOLS_IMAGE_HOST_SUFFIXES.some(
-      suffix => hostname === suffix || hostname.endsWith(`.${suffix}`)
-    );
-
-    if (
-      parsed.protocol !== 'https:' ||
-      parsed.username ||
-      parsed.password ||
-      !allowedHost
-    ) {
-      return null;
-    }
-
-    return parsed.toString();
-  } catch (error) {
-    return null;
-  }
+  const parsed = validateOutboundUrl(value, {
+    allowHttp: false,
+    disallowPort: true,
+    allowedHostSuffixes: OPENSYMBOLS_IMAGE_HOST_SUFFIXES
+  });
+  return parsed ? parsed.toString() : null;
 }
 
 function encodeBase64Url(value) {
@@ -308,6 +300,13 @@ function createPictogramSearch(options = {}) {
   const imageTimeoutMs = normalizePositiveInteger(options.imageTimeoutMs, 1500);
   const visualTimeoutMs = normalizePositiveInteger(options.visualTimeoutMs, 1500);
   const http = (options && options.http) || axios;
+  const safeTransportOptions =
+    options && options.http
+      ? {}
+      : {
+          httpAgent: defaultSafeAgents.httpAgent,
+          httpsAgent: defaultSafeAgents.httpsAgent
+        };
   const timeoutMs = (options && options.timeoutMs) || REQUEST_TIMEOUT_MS;
   const now =
     options && typeof options.now === 'function' ? options.now : Date.now;
@@ -330,7 +329,7 @@ function createPictogramSearch(options = {}) {
       : process.env.OPENSYMBOLS_SECRET || ''
   ).trim();
   const globalSymbols = createGlobalSymbolsProvider({
-    http,
+    ...(options && options.http ? { http: options.http } : {}),
     timeoutMs,
     now,
     apiKey:
@@ -397,6 +396,8 @@ function createPictogramSearch(options = {}) {
       try {
         const response = await http.get(url, {
           timeout: timeoutMs,
+          maxRedirects: 0,
+          ...safeTransportOptions,
           headers: { Accept: 'application/json' }
         });
         const items = response && response.data;
@@ -453,6 +454,8 @@ function createPictogramSearch(options = {}) {
       .then(() =>
         http.post(`${OPENSYMBOLS_API}/api/v2/token`, null, {
           timeout: timeoutMs,
+          maxRedirects: 0,
+          ...safeTransportOptions,
           params: { secret: opensymbolsSecret },
           headers: { Accept: 'application/json' }
         })
@@ -479,6 +482,8 @@ function createPictogramSearch(options = {}) {
   async function requestOpenSymbolsItems(query, locale, accessToken) {
     const response = await http.get(`${OPENSYMBOLS_API}/api/v2/symbols`, {
       timeout: timeoutMs,
+      maxRedirects: 0,
+      ...safeTransportOptions,
       params: { q: query, locale, safe: 1 },
       headers: {
         Accept: 'application/json',
@@ -917,12 +922,16 @@ function createPictogramSearch(options = {}) {
         timeout: timeoutMs,
         responseType: 'arraybuffer',
         signal,
-        ...(signal || expectedSha256 !== undefined ? { maxRedirects: 0 } : {}),
+        maxRedirects: 0,
+        ...safeTransportOptions,
         maxContentLength: MAX_IMAGE_BYTES,
         maxBodyLength: MAX_IMAGE_BYTES,
         headers: { Accept: 'image/png' }
       });
     } catch (error) {
+      throw createHttpError(502, 'Unable to load ARASAAC pictogram');
+    }
+    if (isRedirectStatus(response && response.status)) {
       throw createHttpError(502, 'Unable to load ARASAAC pictogram');
     }
 
@@ -957,12 +966,16 @@ function createPictogramSearch(options = {}) {
         timeout: timeoutMs,
         responseType: 'arraybuffer',
         signal,
-        ...(signal || expectedSha256 !== undefined ? { maxRedirects: 0 } : {}),
+        maxRedirects: 0,
+        ...safeTransportOptions,
         maxContentLength: MAX_IMAGE_BYTES,
         maxBodyLength: MAX_IMAGE_BYTES,
         headers: { Accept: 'image/*' }
       });
     } catch (error) {
+      throw createHttpError(502, 'Unable to load OpenSymbols pictogram');
+    }
+    if (isRedirectStatus(response && response.status)) {
       throw createHttpError(502, 'Unable to load OpenSymbols pictogram');
     }
 

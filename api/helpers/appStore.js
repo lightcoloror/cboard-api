@@ -1,7 +1,11 @@
 const axios = require('axios');
-
 const fs = require('fs');
 const jwt = require('jsonwebtoken');
+const { defaultSafeAgents } = require('./outboundUrlGuard');
+const { sanitizeLogError } = require('./errorSanitizer');
+
+const APP_STORE_TRANSACTION_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
+const APP_STORE_TIMEOUT_MS = 15000;
 
 const setSubscriptionState = (status, autoRenewStatus) => {
   const ACTIVE = 'active';
@@ -49,17 +53,19 @@ const verifyAppStorePurchase = async ({ transactionId }) => {
     );
     return transaction;
   } catch (error) {
-    console.error(error);
+    console.error('Error verifying App Store purchase:', sanitizeLogError(error));
     throw {
       code: 6778001,
-      message: error.message
-        ? error.message
-        : 'error verifying purchase. Check if the appStoreReceipt is valid'
+      message: 'error verifying purchase. Check if the appStoreReceipt is valid'
     };
   }
 };
 
 const getTransactionData = async (transactionId, isSandbox = false) => {
+  const normalizedTransactionId = String(transactionId || '').trim();
+  if (!APP_STORE_TRANSACTION_ID_PATTERN.test(normalizedTransactionId)) {
+    throw new Error('Invalid App Store transaction id');
+  }
   const AUTH_TOKEN = generateAppleAppStoreJWT();
 
   const headers = {
@@ -67,12 +73,16 @@ const getTransactionData = async (transactionId, isSandbox = false) => {
     Authorization: `Bearer ${AUTH_TOKEN}`
   };
 
+  const encodedTransactionId = encodeURIComponent(normalizedTransactionId);
   const getTransactionURl = isSandbox
-    ? `https://api.storekit-sandbox.itunes.apple.com/inApps/v1/subscriptions/${transactionId}`
-    : `https://api.storekit.itunes.apple.com/inApps/v1/subscriptions/${transactionId}`;
+    ? `https://api.storekit-sandbox.itunes.apple.com/inApps/v1/subscriptions/${encodedTransactionId}`
+    : `https://api.storekit.itunes.apple.com/inApps/v1/subscriptions/${encodedTransactionId}`;
   try {
     const res = await axios.get(getTransactionURl, {
-      headers
+      headers,
+      timeout: APP_STORE_TIMEOUT_MS,
+      maxRedirects: 0,
+      httpsAgent: defaultSafeAgents.httpsAgent
     });
     const lastTransaction = res.data?.data[0]?.lastTransactions[0];
     if (lastTransaction) {
@@ -100,11 +110,11 @@ const getTransactionData = async (transactionId, isSandbox = false) => {
       try {
         return await getTransactionData(transactionId, isSandboxReceipt);
       } catch (err) {
-        console.log('Error verifying App Store receipt:', err);
+        console.log('Error verifying App Store receipt:', sanitizeLogError(err));
         throw err;
       }
     }
-    console.log('Error verifying App Store receipt:', err);
+    console.log('Error verifying App Store receipt:', sanitizeLogError(err));
     throw err;
   }
 };

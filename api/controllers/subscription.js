@@ -9,6 +9,7 @@ const {
 const {
   reconcileStaleLocalSubscriptions
 } = require('../helpers/subscriptionCatalogReconciliation');
+const { sanitizeLogError } = require('../helpers/errorSanitizer');
 const paypal = new PayPal({});
 
 const { google } = require('googleapis');
@@ -30,10 +31,9 @@ async function createSubscription(req, res) {
   const subscription = new Subscription(newSubscription);
   await subscription.save(function (err, subscription) {
     if (err) {
-      console.error('error', err);
+      console.error('Error saving subscription:', sanitizeLogError(err));
       return res.status(409).json({
-        message: 'Error saving subscription',
-        error: err.message,
+        message: 'Error saving subscription'
       });
     }
     return res.status(200).json(subscription.toJSON());
@@ -46,8 +46,7 @@ function getSubscription(req, res) {
   Subscription.findOne({ subscriptionId }, function (err, subscription) {
     if (err) {
       return res.status(500).json({
-        message: 'Error getting Subscription. ',
-        error: err.message,
+        message: 'Error getting Subscription.'
       });
     }
     if (!subscription) {
@@ -66,8 +65,7 @@ function updateSubscription(req, res) {
   Subscription.findOne({ subscriptionId }, async function (err, subscription) {
     if (err) {
       return res.status(500).json({
-        message: 'Error updating subscription. ',
-        error: err.message,
+        message: 'Error updating subscription.'
       });
     }
     if (!subscription) {
@@ -82,8 +80,7 @@ function updateSubscription(req, res) {
     await subscription.save(function (err, subscription) {
       if (err) {
         return res.status(500).json({
-          message: 'Error saving subscription. ',
-          error: err.message,
+          message: 'Error saving subscription.'
         });
       }
       if (!subscription) {
@@ -106,8 +103,7 @@ function deleteSubscription(req, res) {
   ) {
     if (err) {
       return res.status(500).json({
-        message: 'Error deleting subscription. ',
-        error: err.message,
+        message: 'Error deleting subscription.'
       });
     }
     if (!subscription) {
@@ -129,7 +125,7 @@ async function syncSubscriptions(req, res) {
   try {
     paypalPlans = await paypal.listPlans();
   } catch (err) {
-    console.log(err.message);
+    console.log(sanitizeLogError(err));
   }
   try {
     // get subscriptions from Google API
@@ -158,7 +154,7 @@ async function syncSubscriptions(req, res) {
           console.log("Subscription updated: " + result.name);
         }
       } catch (err) {
-        console.error('Error processing subscription:', err);
+        console.error('Error processing subscription:', sanitizeLogError(err));
       }
     }
     
@@ -182,10 +178,9 @@ async function syncSubscriptions(req, res) {
     );
     return res.status(200).json(localSubscrs);
   } catch (err) {
-    console.log(err.message);
+    console.log(sanitizeLogError(err));
     return res.status(500).json({
-      message: 'Error synchronizing subscriptions',
-      error: err.message
+      message: 'Error synchronizing subscriptions'
     });
   }
 }
@@ -235,9 +230,9 @@ async function listSubscriptions(req, res) {
     const response = await paginatedResponse(Subscription, { query }, req.query);
     return res.status(200).json(response);
   } catch (err) {
-    console.log(err.message);
+    console.log(sanitizeLogError(err));
     return res.status(500).json({
-      message: err.message
+      message: 'Error listing subscriptions'
     });
   }
 }

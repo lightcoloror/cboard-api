@@ -21,7 +21,7 @@ function lifecycleResponse(error, res, fallbackMessage) {
   if (error && error.code === 'ACCOUNT_CLOSED') {
     return res.status(403).json({ message: 'Account is closed', error: { code: 'ACCOUNT_CLOSED' } });
   }
-  return res.status(500).json({ message: fallbackMessage, error: error.message });
+  return res.status(500).json({ message: fallbackMessage });
 }
 
 module.exports = {
@@ -79,7 +79,7 @@ async function updateSettings(req, res) {
     if (err && (err.code === 'ACCOUNT_CLOSING' || err.code === 'ACCOUNT_CLOSED')) {
       return lifecycleResponse(err, res, 'Error saving settings');
     }
-    return res.status(409).json({ message: 'Error saving settings', error: err.message });
+    return res.status(409).json({ message: 'Error saving settings' });
   }
 }
 
@@ -100,6 +100,6 @@ async function getSettings(req, res) {
     if (err && (err.code === 'ACCOUNT_CLOSING' || err.code === 'ACCOUNT_CLOSED')) {
       return lifecycleResponse(err, res, 'Error loading settings');
     }
-    return res.status(500).json({ message: 'Error loading settings', error: err.message });
+    return res.status(500).json({ message: 'Error loading settings' });
   }
 }

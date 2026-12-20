@@ -4,6 +4,7 @@ const pictogramSearch = require('../helpers/pictogramSearch');
 const { createPictogramAssetIdentity } = require('../helpers/pictogramAssetIdentity');
 const { assessCompositionRelease } = require('../helpers/compositionReleaseGate');
 const pictogramComposer = require('../helpers/pictogramComposer');
+const { sanitizeHttpErrorMessage } = require('../helpers/errorSanitizer');
 
 module.exports = {
   composePictogram,
@@ -127,8 +128,20 @@ async function getArasaacImage(req, res) {
     res.set('Cache-Control', 'public, max-age=86400, immutable');
     return res.status(200).send(image.buffer);
   } catch (error) {
-    const status = error.status || 502;
-    return res.status(status).json({ error: { message: error.message } });
+    const status =
+      Number.isInteger(error && error.status) && error.status >= 400 && error.status <= 599
+        ? error.status
+        : 502;
+    res.set('Cache-Control', 'no-store');
+    return res.status(status).json({
+      error: {
+        message: sanitizeHttpErrorMessage(
+          error,
+          status,
+          'Unable to load ARASAAC pictogram'
+        )
+      }
+    });
   }
 }
 
@@ -144,8 +157,20 @@ async function getOpenSymbolsImage(req, res) {
     res.set('Cache-Control', 'public, max-age=86400, immutable');
     return res.status(200).send(image.buffer);
   } catch (error) {
-    const status = error.status || 502;
-    return res.status(status).json({ error: { message: error.message } });
+    const status =
+      Number.isInteger(error && error.status) && error.status >= 400 && error.status <= 599
+        ? error.status
+        : 502;
+    res.set('Cache-Control', 'no-store');
+    return res.status(status).json({
+      error: {
+        message: sanitizeHttpErrorMessage(
+          error,
+          status,
+          'Unable to load OpenSymbols pictogram'
+        )
+      }
+    });
   }
 }
 
@@ -161,7 +186,19 @@ async function getGlobalSymbolsImage(req, res) {
     res.set('Cache-Control', 'public, max-age=86400, immutable');
     return res.status(200).send(image.buffer);
   } catch (error) {
-    const status = error.status || 502;
-    return res.status(status).json({ error: { message: error.message } });
+    const status =
+      Number.isInteger(error && error.status) && error.status >= 400 && error.status <= 599
+        ? error.status
+        : 502;
+    res.set('Cache-Control', 'no-store');
+    return res.status(status).json({
+      error: {
+        message: sanitizeHttpErrorMessage(
+          error,
+          status,
+          'Unable to load Global Symbols pictogram'
+        )
+      }
+    });
   }
 }

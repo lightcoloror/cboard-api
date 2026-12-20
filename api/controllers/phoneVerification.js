@@ -3,6 +3,10 @@
 const {
   phoneVerificationService
 } = require('../helpers/phoneVerificationRuntime');
+const {
+  extractRetryAfterSeconds,
+  sanitizeHttpErrorMessage
+} = require('../helpers/errorSanitizer');
 
 function sendError(res, error) {
   const status =
@@ -16,11 +20,17 @@ function sendError(res, error) {
   )
     ? error.code
     : 'PHONE_VERIFICATION_FAILED';
+  res.set('Cache-Control', 'no-store');
   if (error && error.retryAfter) {
-    res.set('Retry-After', String(error.retryAfter));
+    res.set('Retry-After', String(extractRetryAfterSeconds(error, 60)));
+  } else if (status === 429) {
+    res.set('Retry-After', '60');
   }
   return res.status(status).json({
-    message: status === 500 ? 'Phone verification failed.' : error.message,
+    message:
+      status === 500
+        ? 'Phone verification failed.'
+        : sanitizeHttpErrorMessage(error, status, 'Phone verification failed.'),
     error: { code }
   });
 }
@@ -52,7 +62,8 @@ function createPhoneVerificationController(service) {
           challengeId: body.challengeId,
           phone: body.phone,
           code: body.code,
-          purpose: body.purpose
+          purpose: body.purpose,
+          ip: req.ip
         });
         return res.status(200).json(value);
       } catch (error) {

@@ -74,8 +74,9 @@ async function uploadMedia(req, res) {
     );
     url = fileUrl;
   } catch (err) {
+    res.set('Cache-Control', 'no-store');
     return res.status(500).json({
-      message: 'ERROR: Unable to upload media file . ' + err.message
+      message: 'ERROR: Unable to upload media file.'
     });
   }
   return res.status(200).json({ url });

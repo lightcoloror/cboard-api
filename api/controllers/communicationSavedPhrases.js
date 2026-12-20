@@ -376,8 +376,7 @@ async function syncCommunicationSavedPhrases(req, res) {
       });
     }
     return res.status(409).json({
-      message: 'Error syncing communication saved phrases',
-      error: error.message
+      message: 'Error syncing communication saved phrases'
     });
   }
 }
@@ -528,8 +527,7 @@ async function deleteCommunicationSavedPhrases(req, res) {
       });
     }
     return res.status(409).json({
-      message: 'Error deleting communication saved phrases',
-      error: error.message
+      message: 'Error deleting communication saved phrases'
     });
   }
 }

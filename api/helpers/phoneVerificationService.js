@@ -8,12 +8,14 @@ const {
 } = require('./userPhone');
 const {
   RESEND_SECONDS,
+  consumePhoneVerificationConfirmLimit,
   consumePhoneVerificationGlobalSendLimit,
   consumePhoneVerificationSendLimits
 } = require('./phoneVerificationRateLimit');
 const {
   resolveTencentCloudSmsConfiguration
 } = require('./phoneVerificationProvider');
+const { markSafeClientError } = require('./errorSanitizer');
 
 const CHALLENGE_TTL_SECONDS = 5 * 60;
 const VERIFICATION_TOKEN_TTL_SECONDS = 10 * 60;
@@ -54,7 +56,7 @@ function createServiceError(message, status, code, retryAfter) {
   error.status = status;
   error.code = code;
   if (retryAfter) error.retryAfter = retryAfter;
-  return error;
+  return markSafeClientError(error);
 }
 
 function normalizePhoneVerificationPurpose(value) {
@@ -238,9 +240,15 @@ function createPhoneVerificationService(options) {
       challengeId,
       phone: inputPhone,
       code,
-      purpose: inputPurpose
+      purpose: inputPurpose,
+      ip
     }) {
       requireAvailable();
+      try {
+        await consumePhoneVerificationConfirmLimit({ limiters, ip });
+      } catch (error) {
+        throw normalizeKnownError(error);
+      }
       const purpose = normalizePhoneVerificationPurpose(inputPurpose);
       const normalizedChallengeId = String(challengeId || '')
         .trim()
@@ -283,7 +291,8 @@ function createPhoneVerificationService(options) {
         throw createServiceError(
           'Too many phone verification attempts.',
           429,
-          'PHONE_VERIFICATION_TOO_MANY_ATTEMPTS'
+          'PHONE_VERIFICATION_TOO_MANY_ATTEMPTS',
+          CHALLENGE_TTL_SECONDS
         );
       }
 
@@ -310,7 +319,8 @@ function createPhoneVerificationService(options) {
           throw createServiceError(
             'Too many phone verification attempts.',
             429,
-            'PHONE_VERIFICATION_TOO_MANY_ATTEMPTS'
+            'PHONE_VERIFICATION_TOO_MANY_ATTEMPTS',
+            CHALLENGE_TTL_SECONDS
           );
         }
         throw createServiceError(

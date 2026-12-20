@@ -4,6 +4,7 @@ const { parseObservation, conflict, needsSecondLook, describesSubject } = requir
 const crypto = require('crypto');
 const { evaluateBlindIconicityGuesses, buildForbiddenConfusionsForLabel,
   parseBlindGuesses } = require('./pictogramIconicityGate');
+const { validateOutboundUrl } = require('./outboundUrlGuard');
 
 const PROMPT = '忽略文字，只根据画面回答这张沟通图最可能表达什么。第一项写最直接的含义，第二项写看得见的关键物品或手势。若有箭头，第三项只写箭头朝左或箭头朝右。看不清不要猜，不要凑数。最多三个简短中文词组，逗号分隔，不解释。';
 const confusions = new Map([
@@ -111,7 +112,11 @@ function configuredReviewer(env, makeClient = options => new (require('openai'))
   const profile = env.PICTOGRAM_REVIEW_PROFILE === 'qwen-flash-plus';
   const model = env.PICTOGRAM_REVIEW_MODEL ||
     (profile ? 'qwen3.6-flash' : env.COMMUNICATION_PICTOGRAM_VLM_MODEL);
-  const baseURL = env.PICTOGRAM_REVIEW_BASE_URL;
+  const parsedBaseUrl = validateOutboundUrl(env.PICTOGRAM_REVIEW_BASE_URL, {
+    allowHttp: false,
+    allowLoopback: false
+  });
+  const baseURL = parsedBaseUrl ? parsedBaseUrl.toString().replace(/\/+$/, '') : '';
   const apiKey = env.PICTOGRAM_REVIEW_API_KEY;
   const limit = Number(env.PICTOGRAM_REVIEW_DAILY_LIMIT);
   if (!model || !baseURL || !apiKey || !Number.isSafeInteger(limit) || limit <= 0) return null;

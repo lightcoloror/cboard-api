@@ -10,6 +10,7 @@ async function location(req, res) {
         delete location.ip;
         res.status(200).json(location);
     } catch (error) {
-        res.status(404).json({ message: `Cannot get the location, ${error.message}` });
+        res.set('Cache-Control', 'no-store');
+        res.status(404).json({ message: 'Cannot get the location.' });
     }
 }

@@ -1,6 +1,18 @@
 'use strict';
 
 const axios = require('axios');
+const {
+  createSafeHttpAgents,
+  defaultSafeAgents,
+  isRedirectStatus,
+  validateOutboundUrl
+} = require('./outboundUrlGuard');
+const {
+  extractRetryAfterSeconds,
+  markSafeClientError
+} = require('./errorSanitizer');
+
+const rembgLoopbackAgents = createSafeHttpAgents({ allowLoopback: true });
 
 const MAX_BACKGROUND_REMOVAL_INPUT_BYTES = 2 * 1024 * 1024;
 const MAX_BACKGROUND_REMOVAL_OUTPUT_BYTES = 4 * 1024 * 1024;
@@ -24,10 +36,13 @@ const PNG_SIGNATURE = Buffer.from([
   0x0a
 ]);
 
-function createHttpError(message, status) {
+function createHttpError(message, status, extras) {
   const error = new Error(message);
   error.status = status;
-  return error;
+  if (extras && typeof extras === 'object') {
+    Object.assign(error, extras);
+  }
+  return markSafeClientError(error);
 }
 
 function boundedTimeout(value) {
@@ -36,20 +51,18 @@ function boundedTimeout(value) {
   return Math.max(5000, Math.min(60000, Math.round(timeout)));
 }
 
-function normalizeEndpoint(value, fallback) {
+function normalizeEndpoint(value, fallback, provider) {
   const endpoint = String(value || fallback || '')
     .trim()
     .replace(/\/+$/, '');
   if (!endpoint) return '';
 
-  try {
-    const parsed = new URL(endpoint);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
-      ? endpoint
-      : '';
-  } catch (error) {
-    return '';
-  }
+  const isLocalSidecarProvider = provider === 'rembg';
+  const parsed = validateOutboundUrl(endpoint, {
+    allowHttp: isLocalSidecarProvider,
+    allowLoopback: isLocalSidecarProvider
+  });
+  return parsed ? parsed.toString().replace(/\/+$/, '') : '';
 }
 
 function resolveBackgroundRemovalConfiguration(env = process.env) {
@@ -62,7 +75,8 @@ function resolveBackgroundRemovalConfiguration(env = process.env) {
     env.BACKGROUND_REMOVAL_API_URL,
     provider === 'removebg'
       ? 'https://api.remove.bg/v1.0/removebg'
-      : 'http://127.0.0.1:7000/api/remove'
+      : 'http://127.0.0.1:7000/api/remove',
+    provider
   );
   const apiKey = String(env.BACKGROUND_REMOVAL_API_KEY || '').trim();
   if (!endpoint || (provider === 'removebg' && !apiKey)) return null;
@@ -228,6 +242,17 @@ function createCommunicationBackgroundRemovalProvider(options = {}) {
   if (!configuration) return null;
 
   const request = options.request || axios;
+  const safeTransportOptions = options.request
+    ? {}
+    : configuration.provider === 'rembg'
+      ? {
+          httpAgent: rembgLoopbackAgents.httpAgent,
+          httpsAgent: rembgLoopbackAgents.httpsAgent
+        }
+      : {
+          httpAgent: defaultSafeAgents.httpAgent,
+          httpsAgent: defaultSafeAgents.httpsAgent
+        };
   const boundaryFactory =
     options.boundaryFactory ||
     (() =>
@@ -264,6 +289,8 @@ function createCommunicationBackgroundRemovalProvider(options = {}) {
           headers,
           responseType: 'arraybuffer',
           timeout: configuration.timeoutMs,
+          maxRedirects: 0,
+          ...safeTransportOptions,
           maxBodyLength: MAX_BACKGROUND_REMOVAL_INPUT_BYTES + 4096,
           maxContentLength: MAX_BACKGROUND_REMOVAL_OUTPUT_BYTES
         });
@@ -278,7 +305,16 @@ function createCommunicationBackgroundRemovalProvider(options = {}) {
             ? 429
             : error && error.code === 'ECONNABORTED'
               ? 504
-              : 502
+              : 502,
+          upstreamStatus === 429
+            ? { retryAfter: extractRetryAfterSeconds(error, 30) }
+            : undefined
+        );
+      }
+      if (isRedirectStatus(response && response.status)) {
+        throw createHttpError(
+          'Background removal provider request failed',
+          502
         );
       }
 

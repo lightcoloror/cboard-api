@@ -1,6 +1,8 @@
 'use strict';
 
 const { OpenAI, AzureOpenAI } = require('openai');
+const { validateOutboundUrl } = require('./outboundUrlGuard');
+const { markSafeClientError } = require('./errorSanitizer');
 
 const DEFAULT_AI_BASE_URL = 'https://api.openai.com/v1';
 const DEFAULT_AI_MODEL = 'gpt-4o-mini';
@@ -12,10 +14,10 @@ const MAX_AI_TIMEOUT_MS = 60000;
 // server configuration, never request-body input or a model-routing override.
 function resolveResegmentRequestOptions(value) {
   if (value === undefined || value === '') return {};
-  const invalid = () => Object.assign(
+  const invalid = () => markSafeClientError(Object.assign(
     new Error('Invalid server resegmentation request options'),
     { status: 503, code: 'AI_RESEGMENT_CONFIGURATION_INVALID' }
-  );
+  ));
   let raw;
   try { raw = JSON.parse(value); } catch (_) { throw invalid(); }
   const allowed = ['enable_thinking', 'thinking_budget', 'reasoning_effort',
@@ -76,9 +78,9 @@ function resolveSentenceRequestOptions(value, resegmentValue) {
       throw new Error('Sentence output must use the existing text contract');
     }
   } catch (_) {
-    throw Object.assign(new Error('Invalid server sentence request options'), {
+    throw markSafeClientError(Object.assign(new Error('Invalid server sentence request options'), {
       status: 503, code: 'AI_SENTENCE_CONFIGURATION_INVALID'
-    });
+    }));
   }
   if (options.response_format) options.response_format = { type: 'text' };
   return options;
@@ -88,15 +90,18 @@ function normalizeText(value) {
   return String(value || '').trim();
 }
 
-function normalizeBaseUrl(value, fallback) {
+function normalizeBaseUrl(value, fallback, env = process.env) {
   const candidate = normalizeText(value) || fallback;
-  try {
-    const url = new URL(candidate);
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
-    return url.toString().replace(/\/+$/, '');
-  } catch (error) {
-    return '';
-  }
+  const allowLoopback =
+    env &&
+    env.OUTBOUND_ALLOW_LOOPBACK_PROVIDERS === 'true' &&
+    String(env.NODE_ENV || process.env.NODE_ENV || '').toLowerCase() !==
+      'production';
+  const url = validateOutboundUrl(candidate, {
+    allowHttp: allowLoopback,
+    allowLoopback
+  });
+  return url ? url.toString().replace(/\/+$/, '') : '';
 }
 
 function normalizeTimeout(value) {
@@ -113,7 +118,8 @@ function resolveCommunicationAiConfig(env = process.env) {
   if (compatibleKey) {
     const baseUrl = normalizeBaseUrl(
       env.AI_BASE_URL,
-      DEFAULT_AI_BASE_URL
+      DEFAULT_AI_BASE_URL,
+      env
     );
     if (!baseUrl) return null;
 
@@ -129,7 +135,7 @@ function resolveCommunicationAiConfig(env = process.env) {
   const azureKey = normalizeText(env.AZURE_OPENAI_API_KEY);
   if (!azureKey) return null;
 
-  const baseUrl = normalizeBaseUrl(env.AZURE_OPENAI_ENDPOINT, '');
+  const baseUrl = normalizeBaseUrl(env.AZURE_OPENAI_ENDPOINT, '', env);
   if (!baseUrl) return null;
 
   return {

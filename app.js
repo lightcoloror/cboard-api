@@ -32,6 +32,9 @@ const {
   createCommunicationAiTokenQuotaMiddleware
 } = require('./api/helpers/communicationAiTokenQuota');
 const {
+  createPublicCostRouteRateLimitMiddleware
+} = require('./api/helpers/publicCostRouteRateLimit');
+const {
   configureApplicationInsights
 } = require('./api/helpers/applicationInsightsPrivacy');
 const { createTrustedProxyTrust } = require('./api/helpers/trustedProxy');
@@ -152,6 +155,11 @@ swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
     env: process.env,
     environment: config.env
   });
+  const publicCostRouteRateLimit = createPublicCostRouteRateLimitMiddleware({
+    storeClient: db,
+    env: process.env,
+    environment: config.env
+  });
   const careAiMetering = require('./api/helpers/careAiMetering').createCareAiMetering();
   app.use('/gpt/communication', createAudioUploadRouter({
     store: createAudioUploadSessionStore({
@@ -202,6 +210,7 @@ swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
     })
   );
   app.use(createCommunicationTurnMiddleware(turnControl));
+  app.use(publicCostRouteRateLimit);
   app.use(enhancementRateLimit);
   // A daily circuit-breaker rejection must not become a durable Care receipt.
   app.use(aiTokenQuota);

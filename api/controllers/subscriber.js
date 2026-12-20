@@ -8,6 +8,7 @@ const mongoose = require('mongoose');
 
 const Subscriber = require('../models/Subscribers');
 const Subscription = require('../models/Subscription');
+const { sanitizeLogError } = require('../helpers/errorSanitizer');
 const PayPal = require('../helpers/paypal');
 const paypal = new PayPal({});
 const {
@@ -186,8 +187,7 @@ async function getSubscriber(req, res) {
     if (err) {
       return res.status(409).json({
         success: false,
-        message: 'Error getting subscriber',
-        error: err.message,
+        message: 'Error getting subscriber'
       });
     }
 
@@ -248,7 +248,7 @@ async function getSubscriber(req, res) {
           nativePurchase: remoteData
         }).nativePurchase;
       } catch (err) {
-        console.log(err.message);
+        console.log(sanitizeLogError(err));
       }
       if (status) {
         subscriber.status = status;
@@ -351,8 +351,7 @@ async function getSubscriber(req, res) {
       }
       return res.status(500).json({
         success: false,
-        message: 'Error saving subscriber.',
-        error: err.message,
+        message: 'Error saving subscriber.'
       });
     }
 

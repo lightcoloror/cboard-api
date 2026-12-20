@@ -2,6 +2,12 @@
 
 const { OpenAI } = require('openai');
 const { NEGATION, guardHighRiskSpans } = require('./highRiskSpanGuard');
+const { validateOutboundUrl } = require('./outboundUrlGuard');
+const {
+  extractRetryAfterSeconds,
+  isSafeClientError,
+  markSafeClientError
+} = require('./errorSanitizer');
 
 const DEFAULT_OMNI_AUDIO_BASE_URL =
   'https://dashscope.aliyuncs.com/compatible-mode/v1';
@@ -38,11 +44,12 @@ const ALLOWED_POLARITIES = new Set([
   'mixed'
 ]);
 
-function createHttpError(message, status, code) {
+function createHttpError(message, status, code, extras) {
   const error = new Error(message);
   error.status = status;
   if (code) error.code = code;
-  return error;
+  if (extras && typeof extras === 'object') Object.assign(error, extras);
+  return markSafeClientError(error);
 }
 
 function normalizeText(value, maxLength) {
@@ -125,15 +132,18 @@ function normalizeTimeoutMs(value) {
   );
 }
 
-function normalizeBaseUrl(value, fallback) {
+function normalizeBaseUrl(value, fallback, env = process.env) {
   const candidate = normalizeText(value) || fallback;
-  try {
-    const parsed = new URL(candidate);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
-    return parsed.toString().replace(/\/+$/, '');
-  } catch (_) {
-    return '';
-  }
+  const allowLoopback =
+    env &&
+    env.OUTBOUND_ALLOW_LOOPBACK_PROVIDERS === 'true' &&
+    String(env.NODE_ENV || process.env.NODE_ENV || '').toLowerCase() !==
+      'production';
+  const parsed = validateOutboundUrl(candidate, {
+    allowHttp: allowLoopback,
+    allowLoopback
+  });
+  return parsed ? parsed.toString().replace(/\/+$/, '') : '';
 }
 
 function normalizeStringList(values, maxItems, maxLength) {
@@ -173,7 +183,8 @@ function resolveOmniAudioConfiguration(env = process.env) {
 
   const baseUrl = normalizeBaseUrl(
     env.COMMUNICATION_OMNI_AUDIO_BASE_URL,
-    DEFAULT_OMNI_AUDIO_BASE_URL
+    DEFAULT_OMNI_AUDIO_BASE_URL,
+    env
   );
   if (!baseUrl) return null;
 
@@ -268,18 +279,28 @@ function parseOmniAudioResponse(rawContent, model) {
 }
 
 function mapOmniAudioError(error) {
-  if (error && error.status) return error;
+  if (isSafeClientError(error)) return error;
+  const status = Number(error && (error.status || error.statusCode));
   const code = String((error && (error.code || error.type)) || '');
   const message = String((error && error.message) || '');
-  if (/abort|timeout|timed out/i.test(code + ' ' + message)) {
+  if (status === 429) {
+    return createHttpError('Omni audio rate limit reached', 429, undefined, {
+      retryAfter: extractRetryAfterSeconds(error, 30)
+    });
+  }
+  if (status === 504 || /abort|timeout|timed out/i.test(code + ' ' + message)) {
     return createHttpError(
       'Omni audio understanding request timed out',
       504,
       'OMNI_AUDIO_TIMEOUT'
     );
   }
-  if (error && Number(error.status) === 429) {
-    return createHttpError('Omni audio rate limit reached', 429);
+  if (status === 503) {
+    return createHttpError(
+      'Omni audio provider is temporarily unavailable',
+      503,
+      'OMNI_UNAVAILABLE'
+    );
   }
   return createHttpError('Omni audio provider request failed', 502);
 }
@@ -411,6 +432,7 @@ module.exports = {
   OMNI_AUDIO_TYPES,
   buildOmniAudioSystemPrompt,
   createCommunicationOmniAudioProvider,
+  mapOmniAudioError,
   parseOmniAudioResponse,
   resolveOmniAudioConfiguration,
   validateOmniAudioFile

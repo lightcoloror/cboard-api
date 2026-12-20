@@ -1,6 +1,12 @@
 'use strict';
 
 const { randomUUID } = require('crypto');
+const { isRedirectStatus, validateOutboundUrl } = require('./outboundUrlGuard');
+const {
+  extractRetryAfterSeconds,
+  isSafeClientError,
+  markSafeClientError
+} = require('./errorSanitizer');
 
 const DEFAULT_VOLCENGINE_ASR_BASE_URL =
   'https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash';
@@ -14,15 +20,18 @@ function normalizeText(value) {
   return String(value || '').trim();
 }
 
-function normalizeBaseUrl(value) {
+function normalizeBaseUrl(value, env = process.env) {
   const candidate = normalizeText(value) || DEFAULT_VOLCENGINE_ASR_BASE_URL;
-  try {
-    const url = new URL(candidate);
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
-    return url.toString().replace(/\/+$/, '');
-  } catch (error) {
-    return '';
-  }
+  const allowLoopback =
+    env &&
+    env.OUTBOUND_ALLOW_LOOPBACK_PROVIDERS === 'true' &&
+    String(env.NODE_ENV || process.env.NODE_ENV || '').toLowerCase() !==
+      'production';
+  const url = validateOutboundUrl(candidate, {
+    allowHttp: allowLoopback,
+    allowLoopback
+  });
+  return url ? url.toString().replace(/\/+$/, '') : '';
 }
 
 function normalizeTimeoutMs(value) {
@@ -31,10 +40,11 @@ function normalizeTimeoutMs(value) {
   return Math.max(5000, Math.min(60000, Math.round(seconds * 1000)));
 }
 
-function createProviderError(status, message) {
+function createProviderError(status, message, extras) {
   const error = new Error(message);
   error.status = status;
-  return error;
+  if (extras && typeof extras === 'object') Object.assign(error, extras);
+  return markSafeClientError(error);
 }
 
 function resolveVolcengineAsrConfig(env = process.env) {
@@ -43,7 +53,7 @@ function resolveVolcengineAsrConfig(env = process.env) {
   const accessKey = normalizeText(env.VOLCENGINE_ASR_ACCESS_KEY);
   if (!apiKey && (!appKey || !accessKey)) return null;
 
-  const baseUrl = normalizeBaseUrl(env.VOLCENGINE_ASR_BASE_URL);
+  const baseUrl = normalizeBaseUrl(env.VOLCENGINE_ASR_BASE_URL, env);
   if (!baseUrl) return null;
 
   return {
@@ -91,9 +101,11 @@ function parseProviderResponse(body) {
   }
 }
 
-function mapVolcengineAsrStatus(statusCode, httpStatus) {
+function mapVolcengineAsrStatus(statusCode, httpStatus, response) {
   if (Number(httpStatus) === 429) {
-    return createProviderError(429, 'Dialect ASR rate limit reached');
+    return createProviderError(429, 'Dialect ASR rate limit reached', {
+      retryAfter: extractRetryAfterSeconds(response, 30)
+    });
   }
   if (Number(httpStatus) >= 500) {
     return createProviderError(
@@ -117,7 +129,11 @@ function mapVolcengineAsrStatus(statusCode, httpStatus) {
 }
 
 function mapVolcengineAsrError(error) {
-  if (error && Number(error.status) >= 400 && Number(error.status) < 600) {
+  if (
+    isSafeClientError(error) &&
+    Number(error.status) >= 400 &&
+    Number(error.status) < 600
+  ) {
     return error;
   }
   const detail = [
@@ -129,6 +145,11 @@ function mapVolcengineAsrError(error) {
     .join(' ');
   if (/abort|timeout/i.test(detail)) {
     return createProviderError(504, 'Dialect ASR request timed out');
+  }
+  if (Number(error && error.status) === 429) {
+    return createProviderError(429, 'Dialect ASR rate limit reached', {
+      retryAfter: extractRetryAfterSeconds(error, 30)
+    });
   }
   return createProviderError(502, 'Dialect ASR provider request failed');
 }
@@ -172,6 +193,7 @@ function createCommunicationVolcengineAsrProvider({
       try {
         response = await fetchImpl(configuration.baseUrl, {
           method: 'POST',
+          redirect: 'error',
           headers: {
             Accept: 'application/json',
             'Content-Type': 'application/json',
@@ -200,8 +222,13 @@ function createCommunicationVolcengineAsrProvider({
       }
 
       const statusCode = getResponseHeader(response, 'X-Api-Status-Code');
-      if (!response || !response.ok || statusCode !== '20000000') {
-        throw mapVolcengineAsrStatus(statusCode, response && response.status);
+      if (
+        !response ||
+        !response.ok ||
+        isRedirectStatus(response.status) ||
+        statusCode !== '20000000'
+      ) {
+        throw mapVolcengineAsrStatus(statusCode, response && response.status, response);
       }
 
       let payload;

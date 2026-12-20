@@ -33,7 +33,8 @@ function createPhoneVerificationRuntime(options = {}) {
     ? options.limiters ||
       createPhoneVerificationMongoLimiters({
         env,
-        storeClient: options.storeClient || mongoose.connection
+        storeClient: options.storeClient || mongoose.connection,
+        includeConfirmLimiter: true
       })
     : null;
   return createPhoneVerificationService({

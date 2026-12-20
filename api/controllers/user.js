@@ -38,6 +38,10 @@ const {
 } = require('../helpers/passwordReset');
 const { requireAdmin, requireSelfOrAdmin } = require('../helpers/userAccess');
 const { configuredEmailAppOrigin } = require('../helpers/emailLinkOrigin');
+const {
+  sanitizeHttpErrorMessage,
+  sanitizeLogError
+} = require('../helpers/errorSanitizer');
 const { createCareFamilyLifecycle } = require('../helpers/careFamilyLifecycle');
 
 // Only Mongo writes belong in this callback: transactions can retry it.
@@ -235,8 +239,13 @@ async function createUser(req, res) {
       req.body.phone = phoneInput.phone;
     } catch (error) {
       if (/^PHONE_VERIFICATION_[A-Z_]+$/.test(String(error.code || ''))) {
-        return res.status(error.status || 503).json({
-          message: error.message,
+        const status = error.status || 503;
+        return res.status(status).json({
+          message: sanitizeHttpErrorMessage(
+            error,
+            status,
+            'Unable to validate the phone number.'
+          ),
           error: { code: error.code }
         });
       }
@@ -252,7 +261,7 @@ async function createUser(req, res) {
   try {
     if (!isLocalIp(req.ip)) serverLocation = await findIpLocation(req.ip);
   } catch (error) {
-    console.error(error.message);
+    console.error(sanitizeLogError(error));
   }
   const user = new User(buildRegistrationUserData(req.body, serverLocation));
   nev.createTempUser(user, function(err, existingPersistentUser, newTempUser) {
@@ -341,7 +350,7 @@ async function passportLogin(
       try {
         await updateUserLocation(ip, user);
       } catch (error) {
-        console.error(error.message);
+        console.error(sanitizeLogError(error));
       }
 
     const { _id: userId, email } = user;
@@ -367,7 +376,7 @@ async function passportLogin(
 
     done(null, response);
   } catch (err) {
-    console.error('Passport Login error', err);
+    console.error('Passport Login error:', sanitizeLogError(err));
     return done(err);
   }
 }
@@ -567,8 +576,7 @@ async function getUser(req, res) {
     return res.status(200).json(response);
   } catch (err) {
     return res.status(500).json({
-      message: 'Error getting user.',
-      error: err.message
+      message: 'Error getting user.'
     });
   }
 }
@@ -610,7 +618,7 @@ async function updateUser(req, res) {
           try {
             changes.location = await findIpLocation(req.ip);
           } catch (error) {
-            console.error(error.message);
+            console.error(sanitizeLogError(error));
             continue;
           }
         } else {
@@ -671,7 +679,7 @@ async function completeUserLogin(req, res, user) {
     try {
       await updateUserLocation(req.ip, user);
     } catch (error) {
-      console.error(error.message);
+      console.error(sanitizeLogError(error));
     }
 
   const settings = await getSettings(user);
@@ -805,7 +813,7 @@ async function updateUserLocation(ip, user) {
         }
       }
     } catch (error) {
-      console.error(error.message);
+      console.error(sanitizeLogError(error));
     }
   }
 }
