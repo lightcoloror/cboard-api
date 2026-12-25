@@ -21,9 +21,19 @@ const EXPECTED_EXPOSED_HEADERS = [
   'X-RateLimit-Scope'
 ];
 
-function createApp(env) {
+const EXPECTED_APP_EXPOSED_HEADERS = [
+  ...EXPECTED_EXPOSED_HEADERS,
+  'Upload-Offset',
+  'Upload-Length',
+  'Upload-Status',
+  'Audio-Receipt',
+  'Recognition-Id',
+  'Recognition-Status'
+];
+
+function createApp(env, optionsFactory = webCorsOptions) {
   const app = express();
-  app.use(cors(webCorsOptions(env)));
+  app.use(cors(optionsFactory(env)));
   app.get('/', (_req, res) => res.sendStatus(200));
   return app;
 }
@@ -76,6 +86,40 @@ describe('Web channel CORS', function() {
     }
 
     for (const blocked of [beta, `${ios}.invalid`, `${builder}.invalid`]) {
+      const rejected = await request(app).get('/').set('Origin', blocked);
+      expect(rejected.headers).not.to.have.property('access-control-allow-origin');
+    }
+  });
+
+  it('deduplicates merged app CORS exposed headers while preserving the four-origin allowlist', async function() {
+    const env = {
+      CBOARD_APP_URL: stable,
+      CBOARD_BETA_APP_URL: beta,
+      CBOARD_IOS_APP_URL: ios,
+      CBUILDER_APP_URL: builder
+    };
+    const options = webCorsOptions.createAppCorsOptions(env);
+    expect(options.origin).to.deep.equal([stable, beta, ios, builder]);
+    expect(options.exposedHeaders).to.deep.equal(EXPECTED_APP_EXPOSED_HEADERS);
+    expect(options.exposedHeaders).to.have.lengthOf(13);
+    expect(new Set(options.exposedHeaders).size).to.equal(13);
+
+    const app = createApp(env, webCorsOptions.createAppCorsOptions);
+    for (const origin of [stable, beta, ios, builder]) {
+      const response = await request(app)
+        .get('/')
+        .set('Origin', origin)
+        .expect(200)
+        .expect('Access-Control-Allow-Origin', origin);
+      const exposed = response.headers['access-control-expose-headers']
+        .split(',')
+        .map(header => header.trim())
+        .filter(Boolean);
+      expect(exposed).to.deep.equal(EXPECTED_APP_EXPOSED_HEADERS);
+      expect(new Set(exposed).size).to.equal(13);
+    }
+
+    for (const blocked of [`${stable}.invalid`, `${beta}.invalid`, `${ios}.invalid`, `${builder}.invalid`]) {
       const rejected = await request(app).get('/').set('Origin', blocked);
       expect(rejected.headers).not.to.have.property('access-control-allow-origin');
     }

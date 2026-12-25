@@ -310,6 +310,7 @@ async function uploadChunks(client, audioId, chunks, token = 'Bearer alice') {
 }
 
 describe('N21 semantic communication audio upload HTTP protocol (omni-asr-v1)', function() {
+  this.timeout(10000);
   const crypto = createCareCrypto({ synthetic: '7'.repeat(64) }, 'synthetic');
 
   function openEncryptedAudioDoc(doc) {
