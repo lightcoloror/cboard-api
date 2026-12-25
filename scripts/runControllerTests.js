@@ -4,9 +4,14 @@ const mochaPath = require.resolve('mocha/bin/mocha');
 const cliArgs = process.argv.slice(2);
 const unitOnly = cliArgs.includes('--unit');
 const forwardedArgs = cliArgs.filter(argument => argument !== '--unit');
+const unitPatterns = [
+  './test/controllers/**/*.unit.js',
+  './test/helpers/**/*.unit.js',
+  './test/models/**/*.unit.js'
+];
 const mochaArgs = [
   mochaPath,
-  unitOnly ? './test/controllers/**/*.unit.js' : './test/controllers',
+  ...(unitOnly ? unitPatterns : ['./test/controllers']),
   '--exit',
   ...forwardedArgs
 ];

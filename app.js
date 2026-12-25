@@ -115,23 +115,7 @@ swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
   if (persistence) app.locals.pictogramSearch = createPictogramSearch({
     assetBaselineStorage: createMongoAssetBaselineStorage(db)
   });
-  const corsOptions = webCorsOptions();
-  app.use(
-    cors({
-      ...corsOptions,
-      exposedHeaders: [
-        ...corsOptions.exposedHeaders,
-        'Upload-Offset',
-        'Upload-Length',
-        'Upload-Status',
-        'Audio-Receipt',
-        'Recognition-Id',
-        'Recognition-Status',
-        'Retry-After',
-        'X-RateLimit-Scope'
-      ]
-    })
-  );
+  app.use(cors(webCorsOptions.createAppCorsOptions()));
 
   // Log only request method, fixed route metadata, status, and duration.
   registerHttpLoggerTokens(morgan);

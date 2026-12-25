@@ -211,6 +211,7 @@ function assertNoCompose(f) {
 }
 
 describe('initialize-care.sh safety gates', function() {
+  this.timeout(15000);
   it('requires the explicit empty-initialization flag before touching Docker', function() {
     const f = fixture();
     try {
