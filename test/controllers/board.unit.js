@@ -268,6 +268,25 @@ describe('Board write ownership', function() {
     expect(foundBoard.email).to.equal('new-owner@example.com');
   });
 
+  it('W20 scopes board writes to the actor despite conflicting body claims', () =>
+    require('../testProperty')(20102, 64, pick =>
+      Array.from({ length: 1 + pick(6) }, () => [pick(4), pick(4), !!pick(2)]),
+    async events => {
+      for (const [actor, owner, isAdmin] of events) {
+        const email = 'actor' + actor + '@example.com';
+        const target = 'actor' + owner + '@example.com';
+        const id = 'board-' + owner;
+        const body = { email: target, isAdmin: true };
+        foundBoard = null;
+        findQuery = deleteQuery = null;
+        const query = isAdmin ? { _id: id } : { _id: id, email };
+        await controller.updateBoard(createRequest({ email, id, isAdmin, body }), createResponse());
+        expect(findQuery).to.deep.equal(query);
+        controller.deleteBoard(createRequest({ email, id, isAdmin, body }), createResponse());
+        expect(deleteQuery).to.deep.equal(query);
+      }
+    }));
+
   it('deletes a regular user board through an owner-filtered query', function() {
     deleteResult = { id: 'board-1', email: 'owner@example.com' };
     const res = createResponse();
