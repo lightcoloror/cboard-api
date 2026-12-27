@@ -688,9 +688,13 @@ describe('N21 semantic communication audio upload HTTP protocol (omni-asr-v1)', 
 
     // Case B: Omni timeout (504 / deadline abort) -> sealed OMNI_TIMEOUT receipt -> ASR fallback; late Omni cannot overwrite.
     const hung = deferred();
+    const { timers } = require('node:test').mock;
     let capturedSignal = null;
     omniHandler = (_file, input) => {
       capturedSignal = input.signal;
+      timers.tick(2399);
+      assert.equal(capturedSignal.aborted, false);
+      timers.tick(1);
       return hung.promise;
     };
     await client
@@ -707,11 +711,18 @@ describe('N21 semantic communication audio upload HTTP protocol (omni-asr-v1)', 
       .expect(200);
     await uploadChunks(client, 'timeout-price', [WAV]);
 
-    const timedOut = await client
-      .post(`${BASE_PATH}/audio-uploads/timeout-price/commit`)
-      .set('Authorization', 'Bearer alice')
-      .send({ route: 'omni', purpose: 'price', timeoutMs: 2400 })
-      .expect(200);
+    // Advance only after the provider receives the controller's abort signal.
+    let timedOut;
+    timers.enable({ apis: ['setTimeout'] });
+    try {
+      timedOut = await client
+        .post(`${BASE_PATH}/audio-uploads/timeout-price/commit`)
+        .set('Authorization', 'Bearer alice')
+        .send({ route: 'omni', purpose: 'price', timeoutMs: 2400 })
+        .expect(200);
+    } finally {
+      timers.reset();
+    }
     assert.equal(timedOut.body.recognitionStatus, 'failed');
     assert.equal(timedOut.body.recognitionError, 'OMNI_TIMEOUT');
     assert.equal(capturedSignal.aborted, true);

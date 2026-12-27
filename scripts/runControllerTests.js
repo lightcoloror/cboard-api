@@ -6,7 +6,8 @@ const unitOnly = cliArgs.includes('--unit');
 const forwardedArgs = cliArgs.filter(argument => argument !== '--unit');
 const unitPatterns = [
   './test/controllers/**/*.unit.js',
-  './test/helpers/**/*.unit.js'
+  './test/helpers/**/*.unit.js',
+  './test/models/**/*.unit.js'
 ];
 const mochaArgs = [
   mochaPath,

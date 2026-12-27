@@ -81,3 +81,60 @@ describe('Web channel CORS', function() {
     }
   });
 });
+
+// Load the actual app bootstrap with a private require, without changing
+// process.env or the module cache. Stop at the first post-CORS dependency.
+async function mountAppCors() {
+  const filename = require.resolve('../../app');
+  const app = express();
+  const mounted = new Error('reached HTTP logger');
+  let initialize;
+  const dependencies = {
+    'dotenv-defaults': { config() {} },
+    express: () => app,
+    cors,
+    'swagger-tools': { initializeMiddleware: (_, callback) => { initialize = callback; } },
+    yamljs: { load: () => ({}) },
+    'connect-mongo': () => class {},
+    './config': { env: 'test' },
+    './db': { readyState: 0 },
+    './api/helpers/trustedProxy': { createTrustedProxyTrust: () => false },
+    './api/helpers/authenticateBearer': { createBearerAuthenticator: () => async () => false },
+    './api/helpers/turnInterruptControl': { createTurnInterruptControl: () => ({}) },
+    './api/helpers/webCorsOptions': () => webCorsOptions({ CBOARD_APP_URL: stable }),
+    './api/helpers/httpLogger': { registerHttpLoggerTokens() { throw mounted; } }
+  };
+  const bootstrap = require('node:vm').compileFunction(
+    require('node:fs').readFileSync(filename, 'utf8'), ['require', 'module'], { filename }
+  );
+  const isolated = {};
+  bootstrap(name => dependencies[name] || {}, isolated);
+  expect(isolated.exports).to.equal(app);
+  await require('node:assert/strict').rejects(initialize({}), error => error === mounted);
+  app.get('/probe', (_, res) => res.sendStatus(200));
+  return app;
+}
+
+describe('app.js merged CORS policy', function() {
+  it('exposes both quota and upload/recognition headers only to allowed browser origins', async function() {
+    const app = await mountAppCors();
+    await request(app).options('/probe')
+      .set('Origin', stable)
+      .set('Access-Control-Request-Method', 'PATCH')
+      .set('Access-Control-Request-Headers', 'upload-offset,authorization')
+      .expect(204)
+      .expect('Access-Control-Allow-Origin', stable)
+      .expect('Access-Control-Allow-Headers', 'upload-offset,authorization');
+    const response = await request(app).get('/probe').set('Origin', stable)
+      .expect(200).expect('Access-Control-Allow-Origin', stable);
+    const exposed = response.headers['access-control-expose-headers'].split(',').map(s => s.trim());
+    expect([...new Set(exposed)]).to.have.members([
+      ...EXPECTED_EXPOSED_HEADERS, 'Upload-Offset', 'Upload-Length', 'Upload-Status',
+      'Audio-Receipt', 'Recognition-Id', 'Recognition-Status'
+    ]);
+    for (const method of ['get', 'options']) {
+      const blocked = await request(app)[method]('/probe').set('Origin', stable + '.invalid');
+      expect(blocked.headers).not.to.have.property('access-control-allow-origin');
+    }
+  });
+});

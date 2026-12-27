@@ -19,11 +19,6 @@ const bash = process.platform === 'win32' ? gitBash : 'bash';
 if (!bash) throw new Error('Git Bash is required for Care initialization shell tests');
 
 const sourceRoot = path.resolve(__dirname, '../../deploy');
-const sourceScript = path.join(sourceRoot, 'scripts', 'initialize-care.sh');
-
-function writeExecutable(file, source) {
-  fs.writeFileSync(file, source, { mode: 0o755 });
-}
 
 function toGitPath(file) {
   const normalized = file.replace(/\\/g, '/');
@@ -33,21 +28,18 @@ function toGitPath(file) {
 
 function fixture(options = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cboard-care-init-test-'));
-  const bin = path.join(root, 'bin');
   const scripts = path.join(root, 'deploy', 'scripts');
   const keyFile = path.join(root, 'care-mongo-key');
   const environment = path.join(root, 'deploy', '.env.care');
   const log = path.join(root, 'docker.log');
   const bashEnv = path.join(root, 'bash.env');
-  fs.mkdirSync(bin);
   fs.mkdirSync(scripts, { recursive: true });
   fs.writeFileSync(keyFile, 'synthetic mongo key\n');
   fs.chmodSync(keyFile, 0o400);
   fs.writeFileSync(log, '');
-  // BASH_ENV makes the Linux permission metadata shim apply even when Git
-  // Bash resolves its own stat.exe before the fixture PATH entry.
-  fs.writeFileSync(bashEnv, `export PATH="$FAKE_BIN:$PATH"
-${process.platform === 'win32' ? 'python3() { python "$@"; }' : ''}
+  // Git Bash lacks Linux mode and owner metadata.
+  fs.writeFileSync(bashEnv, `
+${process.platform === 'win32' ? 'python3() { python -S "$@"; }' : ''}
 stat() {
   case "$*" in
     *"%a"*) echo 400 ;;
@@ -65,110 +57,61 @@ stat() {
     `CARE_MONGO_KEY_FILE=${toGitPath(keyFile)}`,
     ''
   ].join('\n'));
-  for (const name of ['initialize-care.sh', 'docker-runtime.sh', 'read-deployment-env.sh']) {
+  for (const name of ['initialize-care.sh', 'docker-runtime.sh']) {
     fs.copyFileSync(path.join(sourceRoot, 'scripts', name), path.join(scripts, name));
   }
 
-  writeExecutable(path.join(bin, 'node'), `#!/usr/bin/env bash
-set -euo pipefail
-if [[ "\${1:-}" == *readDeploymentEnvironment.js ]]; then
-  fields=""
-  while [[ \"\${1:-}\" != \"\" ]]; do
-    if [[ \"\${1:-}\" == --fields ]]; then fields=\"\${2:-}\"; shift 2; else shift; fi
-  done
-  IFS=, read -ra requested <<< \"\$fields\"
-  for field in \"\${requested[@]}\"; do
-    case \"\$field\" in
-      DEPLOYMENT_PROJECT_NAME) printf '%s\\n' \"DEPLOYMENT_PROJECT_NAME=\${FAKE_PROJECT_NAME}\" ;;
-      CARE_MONGO_KEY_FILE) printf '%s\\n' \"CARE_MONGO_KEY_FILE=\${FAKE_KEY_FILE}\" ;;
-      CARE_COLLABORATION_ENABLED|CARE_NEXT_ENABLED|CARE_LIFECYCLE_TRANSACTIONS_ENABLED) printf '%s\\n' \"\${field}=true\" ;;
-      MONGO_URL)
-        if [[ "\${FAKE_REPLICA_VALID:-true}" == true ]]; then
-          printf '%s\\n' 'MONGO_URL=mongodb://root:password@mongo:27017/care?replicaSet=care-rs'
-        else
-          printf '%s\\n' 'MONGO_URL=mongodb://root:password@mongo:27017/care?replicaSet=wrong'
-        fi
-        ;;
-      *) exit 1 ;;
-    esac
-  done
-  exit 0
-fi
-if [[ "\${1:-}" == "-e" ]]; then
-  key="\${5:-}"
-  case "\${key}" in
-    DEPLOYMENT_PROJECT_NAME) printf '%s' "\${FAKE_PROJECT_NAME}" ;;
-    CARE_MONGO_KEY_FILE) printf '%s' "\${FAKE_KEY_FILE}" ;;
-    CARE_COLLABORATION_ENABLED|CARE_NEXT_ENABLED|CARE_LIFECYCLE_TRANSACTIONS_ENABLED) printf 'true' ;;
-    '') [[ "\${FAKE_REPLICA_VALID:-true}" == true ]] ;;
-    *) exit 1 ;;
-  esac
-  exit 0
-fi
-# The deployment checker itself is stubbed: this test targets shell ordering and guards.
-exit 0
-`);
-
-  writeExecutable(path.join(bin, 'sleep'), '#!/usr/bin/env bash\nexit 0\n');
-  // Git Bash on Windows does not expose Linux mode/owner metadata. Keep the
-  // shell contract deterministic with a fixture-only stat shim.
-  const statShim = `#!/usr/bin/env bash
-set -euo pipefail
-case "$*" in
-  *"%a"*) echo 400 ;;
-  *"%u"*) echo 0 ;;
-  *) exit 2 ;;
-esac
-`;
-  writeExecutable(path.join(bin, 'stat'), statShim);
-  writeExecutable(path.join(bin, 'docker'), `#!/usr/bin/env bash
-set -euo pipefail
-printf '%s\\n' "$*" >> "$FAKE_DOCKER_LOG"
-if [[ "\${1:-}" == "info" ]]; then exit 0; fi
-if [[ "$*" == *"ps -aq --filter"* ]]; then
-  if [[ "\${FAKE_RESOURCE_STATE:-}" == "inventory-error" ]]; then exit 17; fi
-  if [[ "\${FAKE_RESOURCE_STATE:-}" == "existing-container" ]]; then echo care-api; fi
-  exit 0
-fi
-if [[ "$*" == *"volume ls -q --filter"* && "$*" == *"label=com.docker.compose.project"* ]]; then
-  if [[ "\${FAKE_RESOURCE_STATE:-}" == "inventory-error" ]]; then exit 17; fi
-  if [[ "\${FAKE_RESOURCE_STATE:-}" == "existing-labeled-volume" ]]; then echo care-volume; fi
-  exit 0
-fi
-if [[ "$*" == *"volume ls -q --filter"* && "$*" == *"name=^"* ]]; then
-  if [[ "\${FAKE_RESOURCE_STATE:-}" == "inventory-error" ]]; then exit 17; fi
-  if [[ "\${FAKE_RESOURCE_STATE:-}" == "existing-volume" ]]; then echo care-volume; fi
-  exit 0
-fi
-if [[ "$*" == *"network ls -q --filter"* ]]; then
-  if [[ "\${FAKE_RESOURCE_STATE:-}" == "inventory-error" ]]; then exit 17; fi
-  if [[ "\${FAKE_RESOURCE_STATE:-}" == "existing-network" ]]; then echo care-network; fi
-  exit 0
-fi
-if [[ "$*" == *"config --quiet"* ]]; then exit 0; fi
-if [[ "$*" == *"build api"* ]]; then exit 0; fi
-if [[ "$*" == *"--entrypoint id mongo"* ]]; then
-  stat -c '%u' "$FAKE_KEY_FILE"
-  exit 0
-fi
-if [[ "$*" == *"--entrypoint sh api"* ]]; then exit 0; fi
-if [[ "$*" == *"exec -T mongo"* ]]; then
-  if [[ "$*" == *"rs.initiate"* && "\${FAKE_MONGO_STATE:-ready}" == "mongo-failure" ]]; then exit 17; fi
-  exit 0
-fi
-if [[ "$*" == *"up -d --no-deps mongo"* ]]; then exit 0; fi
-if [[ "$*" == *"up -d --no-deps --wait --wait-timeout 90 api"* ]]; then
-  if [[ "\${FAKE_MONGO_STATE:-ready}" == "api-failure" ]]; then exit 17; fi
-  exit 0
-fi
-echo "unexpected docker command: $*" >&2
-exit 19
+  require('../helpers/stubCareEnvironment')(scripts);
+  // Use shell functions instead of starting an executable for every probe.
+  fs.appendFileSync(bashEnv, `
+node() { [[ "$1" == */checkProductionDeployment.js ]]; }
+sleep() { :; }
+docker() {
+  printf '%s\\n' "$*" >> "$FAKE_DOCKER_LOG"
+  if [[ "\${1:-}" == "info" ]]; then return 0; fi
+  if [[ "$*" == *"ps -aq --filter"* ]]; then
+    if [[ "\${FAKE_RESOURCE_STATE:-}" == "inventory-error" ]]; then return 17; fi
+    if [[ "\${FAKE_RESOURCE_STATE:-}" == "existing-container" ]]; then echo care-api; fi
+    return 0
+  fi
+  if [[ "$*" == *"volume ls -q --filter"* && "$*" == *"label=com.docker.compose.project"* ]]; then
+    if [[ "\${FAKE_RESOURCE_STATE:-}" == "inventory-error" ]]; then return 17; fi
+    if [[ "\${FAKE_RESOURCE_STATE:-}" == "existing-labeled-volume" ]]; then echo care-volume; fi
+    return 0
+  fi
+  if [[ "$*" == *"volume ls -q --filter"* && "$*" == *"name=^"* ]]; then
+    if [[ "\${FAKE_RESOURCE_STATE:-}" == "inventory-error" ]]; then return 17; fi
+    if [[ "\${FAKE_RESOURCE_STATE:-}" == "existing-volume" ]]; then echo care-volume; fi
+    return 0
+  fi
+  if [[ "$*" == *"network ls -q --filter"* ]]; then
+    if [[ "\${FAKE_RESOURCE_STATE:-}" == "inventory-error" ]]; then return 17; fi
+    if [[ "\${FAKE_RESOURCE_STATE:-}" == "existing-network" ]]; then echo care-network; fi
+    return 0
+  fi
+  if [[ "$*" == *"config --quiet"* ]]; then return 0; fi
+  if [[ "$*" == *"build api"* ]]; then return 0; fi
+  if [[ "$*" == *"--entrypoint id mongo"* ]]; then
+    stat -c '%u' "$FAKE_KEY_FILE"
+    return 0
+  fi
+  if [[ "$*" == *"--entrypoint sh api"* ]]; then return 0; fi
+  if [[ "$*" == *"exec -T mongo"* ]]; then
+    if [[ "$*" == *"rs.initiate"* && "\${FAKE_MONGO_STATE:-ready}" == "mongo-failure" ]]; then return 17; fi
+    return 0
+  fi
+  if [[ "$*" == *"up -d --no-deps mongo"* ]]; then return 0; fi
+  if [[ "$*" == *"up -d --no-deps --wait --wait-timeout 90 api"* ]]; then
+    if [[ "\${FAKE_MONGO_STATE:-ready}" == "api-failure" ]]; then return 17; fi
+    return 0
+  fi
+  echo "unexpected docker command: $*" >&2
+  return 19
+}
 `);
 
   return {
     root,
-    bin,
-    fakeBin: toGitPath(bin),
     environment,
     keyFile: toGitPath(keyFile),
     log,
@@ -185,15 +128,12 @@ function run(f, args = ['--initialize-empty'], options = {}) {
     timeout: 15000,
     env: {
       ...process.env,
+      FAKE_ENV: toGitPath(f.environment),
       FAKE_DOCKER_LOG: f.log,
       FAKE_KEY_FILE: f.keyFile,
-      FAKE_PROJECT_NAME: f.project,
       FAKE_RESOURCE_STATE: options.resourceState || '',
       FAKE_MONGO_STATE: options.mongoState || 'ready',
-      FAKE_REPLICA_VALID: options.replicaValid === false ? 'false' : 'true',
-      BASH_ENV: f.bashEnv,
-      FAKE_BIN: f.fakeBin,
-      PATH: `${f.bin}${path.delimiter}${process.env.PATH || ''}`
+      BASH_ENV: f.bashEnv
     }
   });
 }
@@ -289,7 +229,6 @@ describe('initialize-care.sh safety gates', function() {
 });
 
 describe('initialize-care.sh orchestration', function() {
-  this.timeout(30000);
   it('runs the fresh path in build, UID, media-permission, Mongo, primary, transaction, API order without Caddy', function() {
     const f = fixture();
     try {
