@@ -511,6 +511,19 @@ Note: you will need a deployed and well configured cboard-api instance running o
 
 ![Cboard API Postman](public/images/postman.png)
 
+### Focused unit tests
+
+Run one file under test/controllers, test/helpers or test/models. Supply an
+optional case-sensitive literal fragment of the full suite and test title.
+
+    npm run test:focus -- test/controllers/careBackupShell.unit.js
+    npm run test:focus -- test/controllers/careBackupShell.unit.js "propagates busy"
+
+Only the selected file is loaded. Missing files, zero passing tests and
+exclusive tests (.only) fail the command. Run npm run test:unit before merging
+to check the other files and their interactions. The full suite expects the
+cboard web checkout alongside cboard-api.
+
 ### Mocha Tests
 
 Mocha is a javascript framework for Node.js which allows Asynchronous testing. We have developed a few Mocha test suites that are running everytime a new Pull Request is created / updated.
