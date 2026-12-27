@@ -86,6 +86,7 @@
     "seed:local-runtime-user": "node ./scripts/seedLocalRuntimeUser.js",
     "test": "node ./scripts/runControllerTests.js",
     "test:unit": "node ./scripts/runControllerTests.js --unit",
+    "test:focus": "node ./scripts/runFocusedUnit.js",
     "test:passport-utils": "mocha ./test/passport/strategyUtils.test.js --exit",
     "verify:background-removal": "node ./scripts/verifyBackgroundRemovalProvider.js",
     "verify:communication-background-removal-http-mongo": "mocha ./test/integration/communicationBackgroundRemovalHttp.mongo.integration.js --exit",

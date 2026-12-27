@@ -151,6 +151,8 @@ function assertNoCompose(f) {
 }
 
 describe('initialize-care.sh safety gates', function() {
+  // Allow Git Bash startup and cleanup around the 15s subprocess deadline.
+  if (process.platform === 'win32') this.timeout(20000);
   it('requires the explicit empty-initialization flag before touching Docker', function() {
     const f = fixture();
     try {
@@ -229,6 +231,8 @@ describe('initialize-care.sh safety gates', function() {
 });
 
 describe('initialize-care.sh orchestration', function() {
+  // Allow Git Bash startup and cleanup around the 15s subprocess deadline.
+  if (process.platform === 'win32') this.timeout(20000);
   it('runs the fresh path in build, UID, media-permission, Mongo, primary, transaction, API order without Caddy', function() {
     const f = fixture();
     try {
