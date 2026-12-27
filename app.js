@@ -88,6 +88,12 @@ async function authenticateCommunicationBearer(req, token) {
     // Older users can still select a role via the existing migration path.
     const refreshedUser = await User.ensureBearerRole(req.user);
     if (!refreshedUser) throw new Error('Authentication storage unavailable');
+    // Role migration awaits storage. Recheck before admitting the request.
+    if (!auth.isTokenCurrentForUser(req.auth, refreshedUser) ||
+        !await require('./api/helpers/deviceSessions').valid(req.auth)) {
+      delete req.user;
+      return false;
+    }
     req.user = refreshedUser.toJSON ? refreshedUser.toJSON() : refreshedUser;
   }
   return true;
