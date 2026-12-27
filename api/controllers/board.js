@@ -16,6 +16,7 @@ const {
 } = require('../helpers/publicBoardLibrary');
 const { loadPublicBoardTileImage } = require('../helpers/publicBoardImage');
 const { withLegacyAccountWrite } = require('../helpers/legacyAccountWrite');
+const { assertBoardWriteAccess } = require('../helpers/boardWriteAccess');
 
 const BLOB_CONTAINER_NAME = process.env.BLOB_CONTAINER_NAME || 'cblob';
 // Upper bound on ids per /board/byids request. Guards against runaway clients
@@ -24,6 +25,8 @@ const MAX_BOARDS_BY_IDS = 3000;
 
 function lifecycleFailure(error, res) {
   if (error && [
+    'LOGIN_REQUIRED',
+    'SESSION_STORAGE_UNAVAILABLE',
     'ACCOUNT_CLOSING',
     'ACCOUNT_CLOSED',
     'LEGACY_OWNER_UNAVAILABLE',
@@ -48,6 +51,22 @@ function queryWithSession(query, session) {
     throw new Error('Board query does not support transaction sessions');
   }
   return query.session(session);
+}
+
+async function saveBoard(req, board, session) {
+  // An insert or owner transfer performs an asynchronous user lookup during
+  // Mongoose validation. In standalone mode there is no transaction holding
+  // the authority records, so re-read them after that lookup, before writing.
+  const checkAfterValidation = !session && board.$locals &&
+    (board.isNew || board.isModified('email'));
+  if (checkAfterValidation) {
+    board.$locals.checkBoardWrite = () => assertBoardWriteAccess(req);
+  }
+  try {
+    return await board.save(session ? { session } : undefined);
+  } finally {
+    if (checkAfterValidation) delete board.$locals.checkBoardWrite;
+  }
 }
 
 module.exports = {
@@ -79,7 +98,8 @@ async function createBoard(req, res) {
       req.user.id,
       [boardData.email],
       async session => {
-        const saved = await board.save(session ? { session } : undefined);
+        await assertBoardWriteAccess(req, session);
+        const saved = await saveBoard(req, board, session);
         return { status: 200, body: saved.toJSON() };
       }
     );
@@ -281,6 +301,11 @@ async function deleteBoard(req, res) {
   if (!lifecycleEnabled()) {
     const query = { _id: id };
     if (!req.user.isAdmin) query.email = req.user.email;
+    try {
+      await assertBoardWriteAccess(req);
+    } catch (error) {
+      return lifecycleFailure(error, res) || res.status(503).json({ message: 'Authorization unavailable' });
+    }
     return new Promise(resolve => {
       Board.findOneAndRemove(query, function(err, boards) {
         if (err || !boards) {
@@ -303,6 +328,7 @@ async function deleteBoard(req, res) {
       error: 'Board not found.'
     });
     const result = await withLegacyAccountWrite(req.user.id, [authorized.email], async session => {
+      await assertBoardWriteAccess(req, session);
       const removeQuery = Board.findOneAndDelete({ _id: id, email: authorized.email });
       const deleted = await queryWithSession(removeQuery, session).exec();
       return deleted
@@ -393,6 +419,7 @@ async function updateBoard(req, res) {
       }
     }
     if (hasImages) {
+      await assertBoardWriteAccess(req);
       try {
         const imageProcessResult = await processBase64Images(
           updateData.tiles,
@@ -426,9 +453,17 @@ async function updateBoard(req, res) {
               throw ownerError;
             }
           }
-          for (const key in updateData) current[key] = updateData[key];
+          await assertBoardWriteAccess(req, session);
+          const previousOwner = current.email;
+          for (const key of Object.keys(updateData)) {
+            if (key.startsWith('$') || key === '__proto__' || key === 'constructor') continue;
+            if (Board.schema && !Object.prototype.hasOwnProperty.call(Board.schema.paths, key)) continue;
+            current[key] = updateData[key];
+          }
+          // Retain the original resource scope in Mongoose's actual save query.
+          current.$where = { email: previousOwner };
           current.lastEdited = moment().format();
-          const savedBoard = await current.save(session ? { session } : undefined);
+          const savedBoard = await saveBoard(req, current, session);
           if (!savedBoard) return { status: 404, body: { message: 'Unable to find board. board id: ' + id } };
           const response = savedBoard.toJSON();
           response.isLocalUpdateNeeded = isLocalUpdateNeeded;
@@ -444,6 +479,8 @@ async function updateBoard(req, res) {
       });
     }
   } catch (err) {
+    const rejected = lifecycleFailure(err, res);
+    if (rejected) return rejected;
     return res.status(500).json({
       message: 'Error updating board.'
     });

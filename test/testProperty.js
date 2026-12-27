@@ -37,3 +37,10 @@ async function property(seed, count, generate, check) {
 }
 
 module.exports = property;
+
+// Use one independent stream per trace; the reported seed replays on its own.
+module.exports.seeds = async function seeds(first, count, generate, check) {
+  for (let seed = first; seed < first + count; seed++) {
+    await property(seed, 1, generate, check);
+  }
+};

@@ -124,9 +124,9 @@ boardSchema.path('email').validate(async function(email) {
  * Pre-save hook
  */
 
-boardSchema.pre('save', function(next) {
-  if (!this.isNew) return next();
-  next();
+boardSchema.pre('save', async function() {
+  // Runs after built-in validation. $locals is never serialized to MongoDB.
+  if (this.$locals.checkBoardWrite) await this.$locals.checkBoardWrite();
 });
 
 /**

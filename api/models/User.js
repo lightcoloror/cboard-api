@@ -65,6 +65,7 @@ const USER_SCHEMA_DEFINITION = {
     default: 0,
     min: 0
   },
+  boardWriteRev: { type: Number, select: false },
   lastlogin: {
     type: Date,
     default: Date.now
@@ -133,6 +134,7 @@ const USER_SCHEMA_OPTIONS = {
       delete ret._id;
       delete ret.password;
       delete ret.authVersion;
+      delete ret.boardWriteRev;
       ret.phoneMasked = maskMainlandChinaPhone(ret.phone);
       delete ret.phone;
       if (ret.authToken) {

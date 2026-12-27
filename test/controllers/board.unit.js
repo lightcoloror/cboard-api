@@ -30,7 +30,8 @@ function createRequest({
 } = {}) {
   return {
     body,
-    user: { email, isAdmin },
+    user: { id: 'actor-1', email, isAdmin, role: isAdmin ? 'admin' : 'user' },
+    auth: { id: 'actor-1', email, sid: 'a'.repeat(48), authVersion: 0 },
     swagger: { params: { id: { value: id } } }
   };
 }
@@ -129,6 +130,13 @@ describe('Board write ownership', function() {
       useCleanCache: true
     });
     mockery.registerMock('../models/Board', MockBoard);
+    // These tests isolate resource ownership and lifecycle. The companion
+    // boardRevocation suite exercises the real write gate and storage predicates.
+    mockery.registerMock('../helpers/boardWriteAccess', {
+      async assertBoardWriteAccess(req) {
+        expect(req.user.id).to.equal(req.auth.id);
+      }
+    });
     mockery.registerMock('../helpers/imageProcessor', {
       hasBase64Images() {
         return base64Present;
@@ -282,16 +290,16 @@ describe('Board write ownership', function() {
         const query = isAdmin ? { _id: id } : { _id: id, email };
         await controller.updateBoard(createRequest({ email, id, isAdmin, body }), createResponse());
         expect(findQuery).to.deep.equal(query);
-        controller.deleteBoard(createRequest({ email, id, isAdmin, body }), createResponse());
+        await controller.deleteBoard(createRequest({ email, id, isAdmin, body }), createResponse());
         expect(deleteQuery).to.deep.equal(query);
       }
     }));
 
-  it('deletes a regular user board through an owner-filtered query', function() {
+  it('deletes a regular user board through an owner-filtered query', async function() {
     deleteResult = { id: 'board-1', email: 'owner@example.com' };
     const res = createResponse();
 
-    controller.deleteBoard(createRequest(), res);
+    await controller.deleteBoard(createRequest(), res);
 
     expect(deleteQuery).to.deep.equal({
       _id: 'board-1',
@@ -300,10 +308,10 @@ describe('Board write ownership', function() {
     expect(res.statusCode).to.equal(200);
   });
 
-  it('returns 404 when no board matches the caller ownership', function() {
+  it('returns 404 when no board matches the caller ownership', async function() {
     const res = createResponse();
 
-    controller.deleteBoard(createRequest(), res);
+    await controller.deleteBoard(createRequest(), res);
 
     expect(deleteQuery).to.deep.equal({
       _id: 'board-1',
@@ -312,11 +320,11 @@ describe('Board write ownership', function() {
     expect(res.statusCode).to.equal(404);
   });
 
-  it('lets an admin delete a board without an owner filter', function() {
+  it('lets an admin delete a board without an owner filter', async function() {
     deleteResult = { id: 'board-1', email: 'managed-user@example.com' };
     const res = createResponse();
 
-    controller.deleteBoard(
+    await controller.deleteBoard(
       createRequest({ email: 'admin@example.com', isAdmin: true }),
       res
     );

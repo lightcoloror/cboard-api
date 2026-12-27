@@ -6,6 +6,7 @@ const schema = new mongoose.Schema({
   label: String,
   createdAt: { type: Date, required: true },
   expiresAt: { type: Date, required: true },
+  boardWriteRev: { type: Number, select: false },
   revokedAt: { type: Date, default: null }
 });
 schema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });

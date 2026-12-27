@@ -11,6 +11,11 @@ const accountLifecycle = {
   }
 };
 
+function activeDeviceFilter(token, at) {
+  if (!token || typeof token.sid !== 'string' || !/^[a-f0-9]{48}$/.test(token.sid)) return null;
+  return { _id: token.sid, user: token.id, revokedAt: null, expiresAt: { $gt: at } };
+}
+
 function createDeviceSessions(Model = DeviceSession, now = () => new Date(), lifecycle = accountLifecycle) {
   return {
     async create(user, label = '图语家设备') {
@@ -28,10 +33,9 @@ function createDeviceSessions(Model = DeviceSession, now = () => new Date(), lif
       return session._id;
     },
     async valid(token) {
-      if (!token || !/^[a-f0-9]{48}$/.test(token.sid || '')) return false;
+      if (!activeDeviceFilter(token, now())) return false;
       if (lifecycle.enabled() && !await lifecycle.isOpen(token.id)) return false;
-      return Boolean(await Model.findOne({ _id: token.sid, user: token.id,
-        revokedAt: null, expiresAt: { $gt: now() } }).lean().exec());
+      return Boolean(await Model.findOne(activeDeviceFilter(token, now())).lean().exec());
     },
     list(user) {
       return Model.find({ user, revokedAt: null, expiresAt: { $gt: now() } })
@@ -43,4 +47,4 @@ function createDeviceSessions(Model = DeviceSession, now = () => new Date(), lif
     }
   };
 }
-module.exports = { ...createDeviceSessions(), createDeviceSessions, TTL_SECONDS };
+module.exports = { ...createDeviceSessions(), createDeviceSessions, TTL_SECONDS, activeDeviceFilter };
