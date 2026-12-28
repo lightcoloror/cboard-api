@@ -4,9 +4,16 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const bash = process.platform === 'win32'
-  ? ['D:/Program Files/Git/bin/bash.exe', 'C:/Program Files/Git/bin/bash.exe'].find(p => fs.existsSync(p))
-  : 'bash';
+const gitBash = [
+  process.env.RESTORE_TEST_BASH,
+  process.env.GIT_BASH_PATH,
+  'D:\\Program Files\\Git\\bin\\bash.exe',
+  'D:\\Program Files\\Git\\usr\\bin\\bash.exe',
+  'C:\\Program Files\\Git\\bin\\bash.exe',
+  'C:\\Program Files\\Git\\usr\\bin\\bash.exe'
+].find(candidate => candidate && fs.existsSync(candidate));
+const bash = process.platform === 'win32' ? gitBash : 'bash';
+if (!bash) throw new Error('Git Bash is required for Care backup shell tests');
 const unix = p => p.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => '/' + d.toLowerCase());
 
 describe('Care backup shell orchestration', function() {
