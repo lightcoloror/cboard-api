@@ -1,5 +1,5 @@
 'use strict';
-// Standalone synthetic acceptance; never imports db.js or seeds a production account.
+// Standalone synthetic acceptance using an explicit, isolated database.
 const assert = require('assert').strict;
 const crypto = require('crypto');
 const fs = require('fs').promises;
@@ -14,6 +14,12 @@ async function main() {
   const uri = process.env.CARE_TEST_MONGO_URI;
   if (!uri || !/^mongodb:\/\/[^/]+\/care_test_[a-f0-9]+$/.test(uri)) throw new Error('Explicit isolated care_test database required');
   const databaseName = uri.split('/').pop();
+  // Swagger also loads the health controller, which imports db.js. Keep its
+  // connection on the same test database and don't read local credentials.
+  require('dotenv').config = () => ({ parsed: {} });
+  process.env.NODE_ENV = 'test';
+  process.env.MONGO_URL = uri;
+  process.env.JWT_SECRET = crypto.randomBytes(32).toString('hex');
   const mediaRoot = path.join(process.env.TEST_TMP_ROOT || require('os').tmpdir(), databaseName);
   process.env.CARE_COLLABORATION_ENABLED = 'true';
   process.env.CARE_INVITATION_ACCEPT_ACCOUNT_HOURLY_LIMIT = '2';
@@ -142,10 +148,13 @@ async function main() {
       assert.equal((await request(tokens[2], `/care/funding?profileId=${profile.body.id}`)).body.items.length, 1);
       const aiPath = Object.keys(spec.paths).find(p => spec.paths[p].post && spec.paths[p].post.operationId === 'generateCommunicationSentences');
       const headers = { 'x-care-funding-id': 'synthetic-funding', 'x-care-profile-id': profile.body.id, 'idempotency-key': 'synthetic-ai-one' };
-      assert.equal((await request(tokens[2], aiPath, 'POST', { labels: ['合成'] })).body.code, 'EXPLICIT_FUNDING_REQUIRED');
-      assert.equal((await request(tokens[2], aiPath, 'POST', { labels: ['合成'] }, headers)).status, 200);
-      const replay = await request(tokens[2], aiPath, 'POST', { labels: ['合成'] }, headers);
+      const sentenceRequest = { pictogramLabels: ['合成'] };
+      assert.equal((await request(tokens[2], aiPath, 'POST', sentenceRequest)).body.code, 'EXPLICIT_FUNDING_REQUIRED');
+      const generated = await request(tokens[2], aiPath, 'POST', sentenceRequest, headers);
+      assert.equal(generated.status, 200);
+      const replay = await request(tokens[2], aiPath, 'POST', sentenceRequest, headers);
       assert.equal(replay.status, 200); assert.equal(replay.replayed, 'true');
+      assert.deepStrictEqual(replay.body, generated.body);
       for (let attempt = 0; attempt < 30; attempt++) {
         if ((await budget.snapshot('synthetic-funding', b, profile.body.id)).weeklyUsed === 2) break;
         await new Promise(resolve => setTimeout(resolve, 20));

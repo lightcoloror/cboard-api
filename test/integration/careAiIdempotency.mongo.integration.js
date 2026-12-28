@@ -94,6 +94,7 @@ async function main() {
     provider = await createCareAiTestProvider();
     process.env.AI_API_KEY = 'synthetic-care-ai-provider';
     process.env.AI_BASE_URL = `${provider.origin}/v1`;
+    process.env.OUTBOUND_ALLOW_LOOPBACK_PROVIDERS = 'true';
     process.env.AI_MODEL = 'synthetic-care-model';
     process.env.AI_REQUEST_TIMEOUT_MS = '3000';
     delete process.env.AI_RESEGMENT_REQUEST_OPTIONS;
@@ -301,7 +302,9 @@ async function main() {
       const unknownCalls = provider.stats.calls;
       provider.enqueue({ content: content(kind), timeout: true });
       const timedOut = await submit(unknown, kind, unknownId).promise;
-      assert.equal(timedOut.status, 502); assert.equal(timedOut.headers['x-care-usage-state'], 'pending');
+      assert.equal(timedOut.status, 504);
+      assert.equal(timedOut.body.error.code, 'AI_UPSTREAM_TIMEOUT');
+      assert.equal(timedOut.headers['x-care-usage-state'], 'pending');
       const retried = await submit(unknown, kind, unknownId).promise;
       assert.equal(retried.status, 409); assert.equal(retried.body.code, 'AI_REQUEST_PENDING_RECONCILIATION');
       assert.equal((await snapshot(unknown)).weeklyUsed, 10);
