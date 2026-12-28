@@ -1,5 +1,5 @@
 'use strict';
-// Standalone synthetic acceptance; never imports db.js or seeds a production account.
+// Standalone synthetic acceptance using an explicit, isolated database.
 const assert = require('assert').strict;
 const crypto = require('crypto');
 const fs = require('fs').promises;
@@ -14,6 +14,12 @@ async function main() {
   const uri = process.env.CARE_TEST_MONGO_URI;
   if (!uri || !/^mongodb:\/\/[^/]+\/care_test_[a-f0-9]+$/.test(uri)) throw new Error('Explicit isolated care_test database required');
   const databaseName = uri.split('/').pop();
+  // Swagger also loads the health controller, which imports db.js. Keep its
+  // connection on the same test database and don't read local credentials.
+  require('dotenv').config = () => ({ parsed: {} });
+  process.env.NODE_ENV = 'test';
+  process.env.MONGO_URL = uri;
+  process.env.JWT_SECRET = crypto.randomBytes(32).toString('hex');
   const mediaRoot = path.join(process.env.TEST_TMP_ROOT || require('os').tmpdir(), databaseName);
   process.env.CARE_COLLABORATION_ENABLED = 'true';
   process.env.CARE_INVITATION_ACCEPT_ACCOUNT_HOURLY_LIMIT = '2';
