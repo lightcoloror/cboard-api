@@ -142,10 +142,13 @@ async function main() {
       assert.equal((await request(tokens[2], `/care/funding?profileId=${profile.body.id}`)).body.items.length, 1);
       const aiPath = Object.keys(spec.paths).find(p => spec.paths[p].post && spec.paths[p].post.operationId === 'generateCommunicationSentences');
       const headers = { 'x-care-funding-id': 'synthetic-funding', 'x-care-profile-id': profile.body.id, 'idempotency-key': 'synthetic-ai-one' };
-      assert.equal((await request(tokens[2], aiPath, 'POST', { labels: ['合成'] })).body.code, 'EXPLICIT_FUNDING_REQUIRED');
-      assert.equal((await request(tokens[2], aiPath, 'POST', { labels: ['合成'] }, headers)).status, 200);
-      const replay = await request(tokens[2], aiPath, 'POST', { labels: ['合成'] }, headers);
+      const sentenceRequest = { pictogramLabels: ['合成'] };
+      assert.equal((await request(tokens[2], aiPath, 'POST', sentenceRequest)).body.code, 'EXPLICIT_FUNDING_REQUIRED');
+      const generated = await request(tokens[2], aiPath, 'POST', sentenceRequest, headers);
+      assert.equal(generated.status, 200);
+      const replay = await request(tokens[2], aiPath, 'POST', sentenceRequest, headers);
       assert.equal(replay.status, 200); assert.equal(replay.replayed, 'true');
+      assert.deepStrictEqual(replay.body, generated.body);
       for (let attempt = 0; attempt < 30; attempt++) {
         if ((await budget.snapshot('synthetic-funding', b, profile.body.id)).weeklyUsed === 2) break;
         await new Promise(resolve => setTimeout(resolve, 20));
