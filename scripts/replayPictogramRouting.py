@@ -72,7 +72,7 @@ def replay(taxonomy, blind):
         if code not in images:
             images[code] = digest(blind.parent / (code + "-72.png"))
         require(images[code] == x["图哈希"].lower(), "Candidate hash mismatch " + code)
-        first = re.split(r"[,，、;；\n]", x["原话"], 1)[0].strip()
+        first = re.split(r"[,，、;；\n]", x["原话"], maxsplit=1)[0].strip()
         rows.append(dict(key=code, label=x["目标"], guess=first))
     require(len(images) == 30, "Incomplete candidate pool")
     result = subprocess.run(["node", "-e", NODE], input=json.dumps(rows).encode("utf-8"),
