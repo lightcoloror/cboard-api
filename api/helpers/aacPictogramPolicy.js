@@ -37,6 +37,22 @@ function stateDirection(text) {
   return '';
 }
 
+// Include symptom and care-role terms when the caller supplies only text.
+const medicalCues = [
+  /[医醫药藥痛疼晕暈咳痰血病癌]|[护護]士|救[护護]|急[救诊診]/u,
+  /呼吸|喘|窒息|抽搐|骨折|挂号|掛號/u,
+  /手术|手術|治疗|治療|输液|輸液|打针|打針|注射|过敏|過敏/u,
+  /体温|體溫|发烧|發燒|发热|缺氧|吸氧|氧气|氧氣|止吐|想吐|恶心|噁心|不舒服/u,
+  /说不出话|說不出話|胸闷|心悸|受伤|创口|伤口|轮椅|輪椅|助[听聽]器/u,
+  /导管|導管|胰[岛島]素|阿司匹林|布洛芬|抗生素/u,
+  /剂量|劑量|服用|用量|处方|處方|麻醉|中风|中風|关节|關節/u,
+  /吞咽障碍|吞嚥障礙|复诊|復診|腹泻|腹瀉|癫痫|癲癇|感染|中毒|昏迷|昏倒|休克|止咳|止泻/u,
+  /对乙酰氨基酚|二甲双胍|阿莫西林|青霉素/u,
+  /[护護]工|^[护護]理$|[护護]理(?:人[员員]|[师師员員站床院垫墊])|理[疗療]|康[复復]/u,
+  /疹|[伤傷][疤痕]|[蜇蟄刺割扭摔烧燒烫燙抓咬擦碰][伤傷]|中暑|[呕嘔]吐|水[肿腫]|[肿腫][胀脹]|失[语語]|吞[咽嚥]困[难難]/u,
+  /doctor|nurse|medicine|pain(?!t)|insulin|ambulance|emergency/u
+];
+
 function analyzeLabel(text, category = '') {
   const label = compactLabel(text);
   const direction = stateDirection(label);
@@ -44,8 +60,9 @@ function analyzeLabel(text, category = '') {
   if (direction) risks.push('opposite_action');
   const negated = /不(?!丹)|[没沒唔冇勿毋]|^[别別](?!针|針|人)|[请請你][别別]|拒[绝絕]|禁[止忌]|停[止药藥服]|停一下|暂停|暫停|[无無](?:法|需|痛|糖)|^(?:否|未|非|无|無|no|not|never)$|^(?:don['’]?t|no(?:t|more))/u.test(label);
   if (negated) risks.push('negation');
-  if (/^(?:medical|medicine|health|emergency|healthcareMedicalConditions|healthcareMedicalItems|clinic)$/i.test(category) ||
-      /[医醫药藥痛疼晕暈咳痰血病癌]|[护護]士|救[护護]|急[救诊診]|呼吸|喘|窒息|抽搐|骨折|挂号|掛號|手术|手術|治疗|治療|输液|輸液|打针|打針|注射|过敏|過敏|体温|體溫|发烧|發燒|发热|缺氧|吸氧|氧气|氧氣|止吐|想吐|恶心|噁心|不舒服|说不出话|說不出話|胸闷|心悸|受伤|创口|伤口|轮椅|輪椅|助[听聽]器|导管|導管|胰[岛島]素|阿司匹林|布洛芬|抗生素|剂量|劑量|服用|用量|处方|處方|麻醉|中风|中風|关节|關節|吞咽障碍|吞嚥障礙|复诊|復診|腹泻|腹瀉|癫痫|癲癇|感染|中毒|昏迷|昏倒|休克|止咳|止泻|对乙酰氨基酚|二甲双胍|阿莫西林|青霉素|doctor|nurse|medicine|pain(?!t)|insulin|ambulance|emergency/u.test(label)) risks.push('medical');
+  const itchy = /[痒癢]/u.test(label) && !/^[挠撓][痒癢]{1,2}$/u.test(label);
+  if (itchy || /^(?:medical|medicine|health|emergency|healthcareMedicalConditions|healthcareMedicalItems|clinic)$/i.test(category) ||
+      medicalCues.some(cue => cue.test(label))) risks.push('medical');
   if (/^(?:我|本人)?(?:很|好|有点|有些|非常)?(?:冷|热|熱|饿|餓|渴|难受|難受|累|害怕|不适|不適)(?:了)?$/u.test(label)) risks.push('sensation');
   const request = /危险|危險|求助|救命|帮忙|幫忙|帮帮我|幫幫我|请叫|請叫|请帮|請幫|^sos$|^120$|helpme/u.test(label);
   if (request) risks.push('help');

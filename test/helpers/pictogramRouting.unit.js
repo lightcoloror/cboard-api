@@ -55,6 +55,16 @@ describe('AAC routing, historical targets with independently specified decisions
     assert.equal(routePictogram({ label: '别针' }).strategy, 'original');
   });
 
+  it('distinguishes symptoms and care roles from grooming items and unrelated actions', () => {
+    for (const label of ['痒', '发痒', '蜜蜂蜇伤', '伤疤', '护理人员', '理疗师', '護理員', '護工', '呕吐']) {
+      const route = routePictogram({ label, libraryStatus: 'missing' });
+      assert.ok(route.risks.includes('medical') && route.requiresBlindAB && route.requiresHumanReview, label);
+    }
+    for (const label of ['美甲护理', '护目镜', '护理品', '挠痒', '画画', '烧杯', '针织衫', 'IT助理']) {
+      assert.equal(routePictogram({ label }).bucket, 'original', label);
+    }
+  });
+
   it('also rejects implicit state changes and preserves negation over the action', () => {
     for (const label of ['拿掉盖子', '解开纽扣', '解锁', '锁上', '关冰箱', '开冰箱', '打开开关',
       '闭上的眼睛', '睁眼', '开合', '关门窗', '开和关', '衣柜门合上', '开冷气', '關冷氣', 'open the lid']) {

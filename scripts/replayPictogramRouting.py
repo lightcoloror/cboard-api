@@ -16,6 +16,11 @@ RISK_TARGETS = set(OPPOSITES) | {"不舒服", "我很热", "帮忙", "调亮", "
 # Entire archive strata, selected from the source, independent of routing output.
 STATE_TARGETS = {"解锁", "开启", "关掉", "关闭", "拿掉盖子", "解开纽扣", "解开束缚",
                  "解开安全带", "切换开关", "打开计算机文件夹"}
+# A second, explicit sample of original medical, symptom and care-role labels.
+# No category hint is available at the HTTP text-only entry point.
+CARE_IDS = set(("G06-053 G06-063 G11-067 G11-082 G12-030 G13-030 G14-004 G14-032 G14-057 G17-056 "
+                "G21-056 G22-016 G23-032 G25-098 G26-071 G29-067 G30-061 G32-052 G35-082 G37-016").split())
+NEGATIVE_IDS = {"G01-008", "G01-037", "G04-072"}
 NODE = """
 const fs = require('node:fs');
 const { routePictogram } = require('./api/helpers/pictogramRouting');
@@ -88,6 +93,13 @@ def replay(taxonomy, blind):
     drift = [o for r, o in changed if r["key"] not in punctuation]
     grammar = [o for r, o in zip(rows, archived) if archive[r["key"]][2] == "G"]
     states = [(r, o) for r, o in zip(rows, archived) if r["label"] in STATE_TARGETS]
+    def missing_controls(ids, tag):
+        require(ids.issubset(archive), "Missing control samples")
+        return [r["key"] for r, o in zip(rows, archived) if r["key"] in ids and
+                (tag not in o["risks"] or not o["requiresBlindAB"] or not o["requiresHumanReview"]
+                 or (tag == "negation" and o["allowedAfterMiss"]))]
+    care_misses = missing_controls(CARE_IDS, "medical")
+    negative_misses = missing_controls(NEGATIVE_IDS, "negation")
     grammar_blocked = sum(o["guarded"] == "use_sentence_card" and not o["allowSingleImage"] for o in grammar)
     states_blocked = sum(o["strategy"] == "dual_state" and not o["allowedAfterMiss"]
                          and o["requiresBlindAB"] and o["requiresHumanReview"] for _, o in states)
@@ -111,6 +123,8 @@ def replay(taxonomy, blind):
         "ledger": {"rows": len(archive), "causes": EXPECTED_CAUSES,
                    "labelOnlyBuckets": Counter(o["bucket"] for o in archived),
                    "grammarN": len(grammar), "sentenceCard": grammar_blocked,
+                   "medicalCareN": len(CARE_IDS), "medicalCareMisses": care_misses,
+                   "negationN": len(NEGATIVE_IDS), "negationMisses": negative_misses,
                    "stateN": len(states), "dualStateAndReview": states_blocked,
                    "showBeforeAfter": direct_states, "verifyBeforeTwoStates": state_rechecks,
                    "changedLabels": len(changed), "punctuationOnly": punctuation,
@@ -133,6 +147,7 @@ def replay(taxonomy, blind):
     require(len(risks) == correct_flags == 309 and len(actions) == state_blocks == 112, "Preflight miss")
     require(len(grammar) == grammar_blocked == 54 and len(states) == states_blocked == 12, "Archive stratum miss")
     require(direct_states == 11 and state_rechecks == ["G12-073"], "Wrong priority on cross-category record")
+    require(len(CARE_IDS) == 20 and not care_misses and not negative_misses, "Missing high-risk tag")
     require(reversals == len(reversed_answers) == 41 and not false_reversals, "Wrong reversal decision")
 
 
