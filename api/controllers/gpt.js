@@ -1,5 +1,5 @@
 const { createPictogramAssetIdentity } = require('../helpers/pictogramAssetIdentity');
-const { assessCompositionRelease } = require('../helpers/compositionReleaseGate');
+const { createTwoTierPictogramPipeline } = require('../helpers/pictogramRegenPipeline');
 const { guardHighRiskSpans } = require('../helpers/highRiskSpanGuard');
 const { createCommunicationAi } = require('../helpers/communicationAi');
 const { validateResegmentSource } = require('../helpers/resegmentationContract');
@@ -390,24 +390,30 @@ async function generateCommunicationPictogram(req, res) {
   try {
     await req.assertCommunicationTurnActive?.();
     const label = req.body && req.body.label;
-    const composition = typeof label === 'string'
-      ? assessCompositionRelease({ sourceText: label.trim(), candidates: [] })
-      : null;
-    if (composition?.decision === 'abstain') {
+    const pipeline = createTwoTierPictogramPipeline({ generationProvider: provider });
+    const outcome = await pipeline.resolveMissingPictogram(
+      {
+        label, libraryStatus: req.body?.libraryStatus, reviewedLabel: req.body?.reviewedLabel,
+        sourceConflict: req.body?.sourceConflict
+      },
+      {
+        userId: req.user?.id,
+        beforeProvider() {
+          req.careUsage?.markProviderStarted();
+          markTokenProviderStarted(req);
+        },
+        onUsage: usage => recordCommunicationAiUsage(req, provider, {
+          operation: 'pictogram-generation', model: provider.model, usage
+        })
+      }
+    );
+    if (outcome.block || outcome.circuitBroken) {
       setCommunicationPrivateResponseHeaders(res);
-      return res.status(422).json({ error: { code: 'PICTOGRAM_COMPOSITION_ABSTAINED', ...composition } });
+      return res.status(422).json({ error: outcome.block || {
+        code: 'PICTOGRAM_THUMBNAIL_REJECTED', issues: outcome.thumbnail.issues, route: outcome.route
+      } });
     }
-    if (req.careUsage) req.careUsage.markProviderStarted();
-    markTokenProviderStarted(req);
-    const result = await provider.generate(req.body, {
-      userId: req && req.user && req.user.id
-    });
-    const { usage, ...payload } = result;
-    await recordCommunicationAiUsage(req, provider, {
-      operation: 'pictogram-generation',
-      model: provider.model,
-      usage
-    });
+    const payload = outcome.draft;
     const { reviewer } = require('../helpers/pictogramVisualReview');
     const bytes = Buffer.from(payload.imageBase64, 'base64');
     payload.assetIdentity = createPictogramAssetIdentity({

@@ -2,7 +2,7 @@
 
 const pictogramSearch = require('../helpers/pictogramSearch');
 const { createPictogramAssetIdentity } = require('../helpers/pictogramAssetIdentity');
-const { assessCompositionRelease } = require('../helpers/compositionReleaseGate');
+const { routePictogram, generationBlock } = require('../helpers/pictogramRouting');
 const pictogramComposer = require('../helpers/pictogramComposer');
 const { sanitizeHttpErrorMessage } = require('../helpers/errorSanitizer');
 
@@ -33,17 +33,15 @@ async function composePictogram(req, res) {
     });
   }
 
-  const composition = assessCompositionRelease({ sourceText: collapsed, candidates: [] });
-  if (composition?.decision === 'abstain') {
-    return res.status(422).json({ error: { code: 'PICTOGRAM_COMPOSITION_ABSTAINED', ...composition } });
-  }
-
-  const includeLabel = body.includeLabel !== false;
-
   try {
+    const input = { label: collapsed, libraryStatus: body.libraryStatus, reviewedLabel: body.reviewedLabel,
+      sourceConflict: body.sourceConflict };
+    const route = routePictogram(input);
+    const block = generationBlock(input, route);
+    if (block) return res.status(422).json({ error: block });
     const result = await pictogramComposer.composeMissingPictogram(collapsed, {
       format,
-      includeLabel
+      includeLabel: false
     });
 
     let mimeType = 'image/gif';
@@ -61,6 +59,7 @@ async function composePictogram(req, res) {
 
     return res.status(200).json({
       label: result.recipe.label,
+      route,
       mode: result.recipe.mode,
       op: result.recipe.op,
       ruleId: result.recipe.ruleId,
@@ -82,6 +81,7 @@ async function composePictogram(req, res) {
       metrics: result.metrics
     });
   } catch (error) {
+    if (error.code === 'INVALID_LABEL') return res.status(400).json({ error: { message: error.message } });
     return res.status(500).json({
       error: { message: 'Failed to compose pictogram' }
     });

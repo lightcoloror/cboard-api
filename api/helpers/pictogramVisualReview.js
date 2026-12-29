@@ -52,7 +52,8 @@ function createVisualReview({ client, model, limit = 0, now = Date.now }) {
       const image = sharp(buffer, { limitInputPixels: 4096 * 4096 });
       const meta = await image.metadata();
       if (!['png', 'jpeg', 'gif', 'webp'].includes(meta.format)) return 'unchecked';
-      const png = await image.resize(72, 72, { fit: 'contain', background: 'white' })
+      const size = privateImage ? 60 : 72;
+      const png = await image.resize(size, size, { fit: 'contain', background: 'white' })
         .flatten({ background: 'white' }).png().toBuffer();
       const key = crypto.createHash('sha256').update(model).update(PROMPT).update(png).digest('hex');
       if (!privateImage && cache.has(key)) return scoreReply(label, cache.get(key), context);

@@ -482,12 +482,120 @@ describe('Communication AI controller configuration', function() {
 
       expect(providerStarts).to.equal(0);
       expect(harness.value.statusCode).to.equal(422);
-      expect(harness.value.body).to.deep.equal({ error: {
+      const { route, ...error } = harness.value.body.error;
+      expect(route).to.include({ allowSingleImage: false, requiresBlindAB: true, requiresHumanReview: true });
+      expect(error).to.deep.equal({
         code: 'PICTOGRAM_COMPOSITION_ABSTAINED',
         decision: 'abstain',
         reason: 'reviewed_template_missing',
         fallbackText: label
-      } });
+      });
+    }
+  });
+
+  it('routes before provider start and sends a concrete scene / state suggestion without image bytes', async function() {
+    process.env.AI_API_KEY = 'fixture';
+    process.env.AI_BASE_URL = 'https://images.example/v1';
+    process.env.AI_IMAGE_MODEL = 'fixture-image';
+    let starts = 0;
+    for (const [label, recommendation] of [['关盒', 'show_before_after'], ['和', 'use_sentence_card'],
+      ['不要水', 'use_sentence_card'], ['眼镜', 'use_original']]) {
+      const harness = createResponseHarness();
+      await gptController.generateCommunicationPictogram({
+        body: { label }, careUsage: { markProviderStarted() { starts++; } }
+      }, harness.response);
+      expect(harness.value.statusCode).to.equal(422);
+      expect(harness.value.body.error.route.recommendation).to.equal(recommendation);
+      expect(harness.value.body).not.to.have.property('imageBase64');
+    }
+    expect(starts).to.equal(0);
+  });
+
+  it('blocks drift and conflicting sources before billing, even when the library has no match', async function() {
+    process.env.AI_API_KEY = 'fixture';
+    process.env.AI_BASE_URL = 'https://images.example/v1';
+    process.env.AI_IMAGE_MODEL = 'fixture-image';
+    for (const conflict of [{ reviewedLabel: '火炬' }, { sourceConflict: true }]) {
+      const harness = createResponseHarness();
+      let starts = 0;
+      await gptController.generateCommunicationPictogram({
+        body: { label: '手电筒', libraryStatus: 'missing', ...conflict },
+        careUsage: { markProviderStarted() { starts++; } }
+      }, harness.response);
+      expect(starts).to.equal(0);
+      expect(harness.value.statusCode).to.equal(422);
+      expect(harness.value.body.error.route).to.include({ recommendation: 'verify_label', requiresBlindAB: true });
+    }
+  });
+
+  it('returns flagged medical drafts only as private candidates after a label-free 60px review', async function() {
+    const origin = 'https://draft.fixture.invalid';
+    process.env.AI_API_KEY = 'fixture';
+    process.env.AI_BASE_URL = origin + '/v1';
+    process.env.AI_IMAGE_MODEL = 'fixture-image';
+    process.env.PICTOGRAM_REVIEW_GENERATED = 'true';
+    communicationAiUsage.settleAndRecordCommunicationAiUsage = async () => {};
+    const shape = '<circle cx="64" cy="64" r="45" fill="#345678"/>';
+    const image = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128">' +
+      shape + '</svg>')).png().toBuffer();
+    const scope = nock(origin).post('/v1/images/generations', body => body.prompt.includes('[P]'))
+      .reply(200, { data: [{ b64_json: image.toString('base64') }] });
+    const originalReviewer = visualReview.reviewer;
+    let seen, cue;
+    visualReview.reviewer = visualReview.createVisualReview({
+      model: 'fixture-review', limit: 1, client: { chat: { completions: { create: async request => {
+        const content = request.messages[0].content;
+        cue = content[1].text;
+        seen = await sharp(Buffer.from(content[0].image_url.url.split(',')[1], 'base64')).metadata();
+        return { choices: [{ message: { content: '血糖试纸' } }] };
+      } } } }
+    });
+    try {
+      const harness = createResponseHarness();
+      await gptController.generateCommunicationPictogram({
+        body: { label: '血糖试纸', libraryStatus: 'missing' }
+      }, harness.response);
+      expect(scope.isDone()).to.equal(true);
+      expect(harness.value.statusCode).to.equal(200);
+      expect(seen).to.include({ width: 60, height: 60 });
+      expect(cue).not.to.contain('血糖试纸');
+      expect(harness.value.body.route).to.include({ bucket: 'blind_ab', requiresBlindAB: true, requiresHumanReview: true });
+      expect(harness.value.body).to.include({ useScope: 'device-private', publicLicenseDeclared: false, sourceStored: false });
+      expect(harness.value.body.assetIdentity.sha256).to.match(/^[a-f0-9]{64}$/);
+      expect(harness.value.body).not.to.have.property('rawSha256');
+    } finally {
+      visualReview.reviewer = originalReviewer;
+      nock.cleanAll();
+    }
+  });
+
+  it('withholds red crosses without sending those candidates for another model call', async function() {
+    const origin = 'https://rejected.fixture.invalid';
+    process.env.AI_API_KEY = 'fixture';
+    process.env.AI_BASE_URL = origin + '/v1';
+    process.env.AI_IMAGE_MODEL = 'fixture-image';
+    process.env.PICTOGRAM_REVIEW_GENERATED = 'true';
+    communicationAiUsage.settleAndRecordCommunicationAiUsage = async () => {};
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120">' +
+      '<path fill="red" d="M45 15h30v90H45zM15 45h90v30H15z"/></svg>';
+    const image = await sharp(Buffer.from(svg)).png().toBuffer();
+    const scope = nock(origin).post('/v1/images/generations').reply(200, { data: [{ b64_json: image.toString('base64') }] });
+    const originalReviewer = visualReview.reviewer;
+    let reviews = 0;
+    visualReview.reviewer = async () => { reviews++; return 'clear'; };
+    try {
+      const harness = createResponseHarness();
+      await gptController.generateCommunicationPictogram({
+        body: { label: '挂号', libraryStatus: 'missing' }
+      }, harness.response);
+      expect(scope.isDone()).to.equal(true);
+      expect(harness.value.statusCode).to.equal(422);
+      expect(harness.value.body.error.issues).to.include('red_cross');
+      expect(harness.value.body).not.to.have.property('imageBase64');
+      expect(reviews).to.equal(0);
+    } finally {
+      visualReview.reviewer = originalReviewer;
+      nock.cleanAll();
     }
   });
 
@@ -498,16 +606,14 @@ describe('Communication AI controller configuration', function() {
     process.env.AI_IMAGE_MODEL = 'fixture-image';
     process.env.PICTOGRAM_REVIEW_GENERATED = 'true';
     communicationAiUsage.settleAndRecordCommunicationAiUsage = async () => {};
-    const image = await sharp({
-      create: { width: 128, height: 128, channels: 3, background: '#345678' }
-    }).png().toBuffer();
+    const image = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><circle cx="64" cy="64" r="45" fill="#345678"/></svg>')).png().toBuffer();
     const scope = nock(origin).post('/v1/images/generations')
       .reply(200, { data: [{ b64_json: image.toString('base64') }] });
     const originalReviewer = visualReview.reviewer;
     visualReview.reviewer = async () => 'blocked';
     try {
       const harness = createResponseHarness();
-      await gptController.generateCommunicationPictogram({ body: { label: '水' } }, harness.response);
+      await gptController.generateCommunicationPictogram({ body: { label: '水', libraryStatus: 'missing' } }, harness.response);
       expect(scope.isDone()).to.equal(true);
       expect(harness.value.statusCode).to.equal(422);
       expect(harness.value.body).to.deep.equal({ error: { code: 'PICTOGRAM_VISUAL_REVIEW_BLOCKED' } });

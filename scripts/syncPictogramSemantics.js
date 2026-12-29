@@ -20,3 +20,18 @@ if (process.argv.includes('--check')) {
   if (fs.readFileSync(target, 'utf8') !== generated) throw new Error('Pictogram semantics drift');
   console.log('Pictogram semantics copies match');
 } else fs.writeFileSync(target, generated);
+
+// Keep the Web lookup, provider routing and final-size measurements aligned.
+for (const [web, api] of [
+  ['src/common/communicationSupport/aacPictogramPolicy.js', 'aacPictogramPolicy.js'],
+  ['scripts/aac-thumbnail.cjs', 'aacThumbnail.js'],
+  ['scripts/red-cross-on-light-ground.cjs', 'aacRedCross.js']
+]) {
+  const from = path.resolve(__dirname, '../../cboard', web);
+  const to = path.resolve(__dirname, '../api/helpers', api);
+  const normalize = file => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  if (process.argv.includes('--check')) {
+    if (normalize(to) !== normalize(from)) throw new Error('AAC policy drift: ' + api);
+  } else fs.writeFileSync(to, normalize(from));
+}
+if (process.argv.includes('--check')) console.log('AAC policy, thumbnail and red-cross checks match');

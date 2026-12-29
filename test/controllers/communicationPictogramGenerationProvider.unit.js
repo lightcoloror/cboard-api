@@ -55,7 +55,7 @@ describe('Communication pictogram generation provider', function() {
     });
 
     const result = await provider.generate(
-      { label: '紧急求助' },
+      { label: '豆浆', libraryStatus: 'missing' },
       { userId: 'private-user-id' }
     );
     const normalized = await sharp(
@@ -84,7 +84,7 @@ describe('Communication pictogram generation provider', function() {
     expect(requests[0].body.user).to.match(/^[a-f0-9]{64}$/);
     expect(requests[0].body.user).not.to.equal('private-user-id');
     expect(requests[0].options.timeout).to.equal(90000);
-    expect(requests[0].body.prompt).to.include('紧急求助');
+    expect(requests[0].body.prompt).to.include('豆浆');
     expect(requests[0].body.prompt).to.include('no written words');
   });
 
@@ -110,7 +110,7 @@ describe('Communication pictogram generation provider', function() {
     });
     let error;
     try {
-      await provider.generate({ label: '水' });
+      await provider.generate({ label: '水', libraryStatus: 'missing' });
     } catch (caught) {
       error = caught;
     }

@@ -3616,7 +3616,7 @@ paths:
         "429":
           description: Communication points, AI tokens, or the daily site budget is exhausted.
         "422":
-          description: The composition requires an approved template or the generated image failed visual review.
+          description: Return the original, retry lookup, confirm a sense, use a scene or paired states, or reject an unreadable draft.
         default:
           description: Error
           schema:
@@ -6335,6 +6335,18 @@ definitions:
     required:
       - label
     properties:
+      libraryStatus:
+        type: string
+        description: A completed search with no suitable candidate is a miss. A timeout is a failed search.
+        enum: [available, missing, failed, unchecked]
+      reviewedLabel:
+        type: string
+        minLength: 1
+        maxLength: 24
+        description: Optional source wording to check for drift before generation.
+      sourceConflict:
+        type: boolean
+        description: A known disagreement between the source and intended meaning requires review.
       label:
         type: string
         minLength: 1
@@ -6343,6 +6355,7 @@ definitions:
     type: object
     additionalProperties: false
     required:
+      - route
       - imageBase64
       - mimeType
       - provider
@@ -6353,6 +6366,29 @@ definitions:
       - publicLicenseDeclared
       - providerTermsApply
     properties:
+      route:
+        type: object
+        additionalProperties: false
+        required: [bucket, strategy, recommendation, risks, allowSingleImage, requiresBlindAB, requiresHumanReview]
+        properties:
+          bucket:
+            type: string
+            enum: [original, generate, scene, blind_ab]
+          strategy:
+            type: string
+            enum: [original, generate, scene, dual_state]
+          recommendation:
+            type: string
+          risks:
+            type: array
+            items:
+              type: string
+          allowSingleImage:
+            type: boolean
+          requiresBlindAB:
+            type: boolean
+          requiresHumanReview:
+            type: boolean
       assetIdentity:
         $ref: "#/definitions/PictogramAssetIdentity"
       visualReview:

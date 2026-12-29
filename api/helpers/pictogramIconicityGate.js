@@ -1,6 +1,7 @@
 'use strict';
 
 const { MAX_PICTOGRAM_IMAGE_BYTES, isPngBuffer } = require('./pictogramImage');
+const { firstMeaningConflict } = require('./pictogramDesignRules');
 
 const NEGATION_PREFIX_RE = /^(不想|不要|别|不|没)(.{1,8})$/;
 const NEGATION_MORPHEME_RE = /[不没别拒禁勿停]/;
@@ -124,6 +125,13 @@ function evaluateBlindIconicityGuesses({
   const cleanGuesses = normalizeStringList(guesses).slice(0, 3);
   const top1 = cleanGuesses[0] || '';
   const validSet = new Set(normalizeStringList([cleanTarget, ...allowedSynonyms]));
+  const conflict = firstMeaningConflict(cleanTarget, top1);
+  if (conflict) {
+    return {
+      passed: false, tier: 'misleading_rejected', ...conflict,
+      matchedForbidden: top1, top1Hit: false, needsLabel: false, guesses: cleanGuesses
+    };
+  }
 
   // 1. Negation polarity reversal check (highest priority safety gate)
   const negMatch = cleanTarget.match(NEGATION_PREFIX_RE);
