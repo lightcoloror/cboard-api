@@ -1,9 +1,14 @@
 'use strict';
 const crypto = require('crypto');
 const policy = require('./carePolicy');
+const { mergeLibraryEdit } = require('./careLibraryMerge');
 const { createCorrectionGovernanceStore } = require('./correctionGovernanceStore');
 const id = () => crypto.randomBytes(16).toString('hex');
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
+// Backup import can reorder object keys without changing the operation.
+const commandFingerprint = body => hash(JSON.stringify(body, (_, value) =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value));
 const clone = value => JSON.parse(JSON.stringify(value));
 const permissions = ['read', 'library.edit', 'preferences.edit', 'members.manage'];
 const fail = (status, code) => { const e = new Error(code); e.status = status; e.code = code; throw e; };
@@ -97,10 +102,14 @@ function createCareService({ store, encryption, media, mediaQuota = null, now = 
         invitations: Object.entries(state.invites).map(([invitationId, v]) => ({ invitationId,
           expiresAt: v.expiresAt, revoked: v.revoked, acceptedBy: v.acceptedBy, permissions: v.permissions })) } : {}) };
   }
+  function referencesMedia(resource, mediaId) {
+    return !resource.deleted && (mediaReferences(resource.value).has(mediaId) ||
+      resource.alternatives?.some(value => mediaReferences(value).has(mediaId)));
+  }
   function accessibleMedia(state, user, mediaId) {
     const entry = state.media && state.media[mediaId];
     return entry && !entry.deleted && (!entry.owner || entry.owner === user ||
-      Object.values(state.resources).some(r => !r.deleted && mediaReferences(r.value).has(mediaId)));
+      Object.values(state.resources).some(r => referencesMedia(r, mediaId)));
   }
   async function pinFavoriteMedia(profileId, user, value) {
     if (!mediaReferences(value).size) return;
@@ -272,15 +281,16 @@ function createCareService({ store, encryption, media, mediaQuota = null, now = 
       const permission = ['invite', 'revokeInvite', 'grant'].includes(action) ? 'members.manage' :
         ['relationship', 'shareFavorite'].includes(action) || (['put', 'delete'].includes(action) && body.kind === 'favorite') ? 'read' :
         body.kind === 'preference' ? 'preferences.edit' : 'library.edit';
-      const fingerprint = hash(JSON.stringify(body));
+      const fingerprint = commandFingerprint(body);
       return mutate(profileId, user, permission, async (state, doc) => {
         const receiptKey = `${user}:${body.operationId}`;
         if (state.receipts[receiptKey]) {
           const old = state.receipts[receiptKey];
-          if (old.fingerprint !== fingerprint) fail(409, 'OPERATION_ID_REUSED');
+          if (old.fingerprint !== fingerprint && old.fingerprint !== hash(JSON.stringify(body))) fail(409, 'OPERATION_ID_REUSED');
           return { noWrite: true, value: old.result };
         }
         let result;
+        let edit;
         if (action === 'shareFavorite') {
           if (!validId(body.sourceId) || !validId(body.resourceId)) fail(400, 'INVALID_FAVORITE');
           const source = await favorites.get(user, body.sourceId);
@@ -319,12 +329,17 @@ function createCareService({ store, encryption, media, mediaQuota = null, now = 
           if (body.permissions.length) state.grants[member] = [...new Set(body.permissions)]; else delete state.grants[member];
           result = { ok: true };
         } else if (action === 'put' || action === 'delete') {
-          if (!['board', 'tile', 'preference', 'favorite'].includes(body.kind) || !validId(body.resourceId) ||
+          if (!['board', 'tile', 'preference', 'favorite', 'handoff'].includes(body.kind) || !validId(body.resourceId) ||
             !Number.isSafeInteger(body.baseVersion) || body.baseVersion < 0) fail(400, 'INVALID_RESOURCE');
           const key = `${body.kind}:${body.resourceId}`;
           const old = state.resources[key];
+          const collaborative = ['board', 'tile'].includes(body.kind) && action === 'put' &&
+            Object.hasOwn(body, 'libraryParent');
+          if (collaborative && body.libraryParent !== null && !validId(body.libraryParent)) fail(400, 'INVALID_RESOURCE');
+          if (body.kind === 'handoff' && (action !== 'put' || body.baseVersion !== 0)) fail(400, 'INVALID_HANDOFF');
           if (body.kind === 'favorite' && old && user !== doc.owner && old.createdBy !== user && (!old.source || old.source.owner !== user)) fail(403, 'FAVORITE_ADMIN_REQUIRED');
-          if ((old ? old.version : 0) !== body.baseVersion || (old && old.deleted)) {
+          if ((!collaborative && ((old ? old.version : 0) !== body.baseVersion ||
+              (action === 'put' && old?.alternatives))) || (old && old.deleted)) {
             return { noWrite: true, value: { conflict: true, current: old || null, operationId: body.operationId } };
           }
           if (action === 'put') {
@@ -340,6 +355,11 @@ function createCareService({ store, encryption, media, mediaQuota = null, now = 
               if (body.value.image || body.value.url || body.value.sound || body.value.video) fail(400, 'USE_PRIVATE_MEDIA_ID');
             }
             if (body.kind === 'favorite') text(body.value.sentence, 5000);
+            if (body.kind === 'handoff') {
+              text(body.value.message, 500);
+              if (!Number.isSafeInteger(body.value.turn) || body.value.turn < 1 ||
+                  Object.keys(body.value).some(k => !['message', 'turn'].includes(k))) fail(400, 'INVALID_HANDOFF');
+            }
             if (body.kind === 'preference' && !policy.SHARED_PREFERENCES.includes(body.resourceId)) fail(400, 'DEVICE_SETTING_NOT_SHARED');
             if (body.kind === 'preference' && body.resourceId === 'speechRate' &&
                 (typeof body.value.value !== 'number' || !Number.isFinite(body.value.value) || body.value.value < 0.5 || body.value.value > 2)) fail(400, 'INVALID_SPEECH_RATE');
@@ -348,13 +368,23 @@ function createCareService({ store, encryption, media, mediaQuota = null, now = 
             if (body.kind === 'board' && (!Array.isArray(body.value.tileIds) || body.value.tileIds.length > 2000 ||
                 body.value.tileIds.some(v => !validId(v)) || new Set(body.value.tileIds).size !== body.value.tileIds.length)) fail(400, 'INVALID_BOARD_ORDER');
           }
+          const merged = collaborative && mergeLibraryEdit(state.receipts, user, body, old);
+          if (collaborative && !merged) {
+            return { noWrite: true, value: { conflict: true, current: old || null, operationId: body.operationId } };
+          }
+          if (merged) {
+            edit = merged.edit;
+            if (body.kind === 'board' && merged.value.tileIds.length > 2000) fail(400, 'INVALID_BOARD_ORDER');
+            if (Buffer.byteLength(JSON.stringify(merged.value)) > 256 * 1024) fail(400, 'INVALID_VALUE');
+          }
           const resource = { kind: body.kind, id: body.resourceId, version: (old ? old.version : 0) + 1,
-            deleted: action === 'delete', value: action === 'delete' ? null : clone(body.value), seq: doc.rev + 1, updatedBy: user,
+            deleted: action === 'delete', value: action === 'delete' ? null : clone(merged ? merged.value : body.value),
+            ...(merged?.alternatives ? { alternatives: clone(merged.alternatives) } : {}), seq: doc.rev + 1, updatedBy: user,
             createdBy: old ? old.createdBy : user, ...(old && old.source ? { source: old.source } : {}) };
           state.resources[key] = resource; result = { resource, operationId: body.operationId };
         } else { fail(400, 'UNKNOWN_COMMAND'); }
         audit(state, user, action, body.resourceId || body.member || result.invitationId || body.invitationId, doc.rev + 1);
-        state.receipts[receiptKey] = { fingerprint, result };
+        state.receipts[receiptKey] = { fingerprint, result, ...(edit ? { edit } : {}) };
         return { value: result };
       }, action === 'revokeInvite' || (action === 'grant' && Array.isArray(body.permissions) && !body.permissions.length));
     },
@@ -540,7 +570,7 @@ function createCareService({ store, encryption, media, mediaQuota = null, now = 
         const entry = state.media[mediaId];
         if (!entry.deleted) {
           if (entry.favoritePinned) fail(409, 'MEDIA_IN_USE');
-          if (Object.values(state.resources).some(r => !r.deleted && mediaReferences(r.value).has(mediaId))) fail(409, 'MEDIA_IN_USE');
+          if (Object.values(state.resources).some(r => referencesMedia(r, mediaId))) fail(409, 'MEDIA_IN_USE');
           entry.deleted = true;
           audit(state, user, 'media.delete', mediaId, doc.rev + 1);
         }
