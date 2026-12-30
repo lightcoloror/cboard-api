@@ -164,7 +164,7 @@ async function runShift(seed, schedule) {
       notes.map(note => [note, '交接 ' + note, 1]));
     for (const [i, id] of ids.entries()) {
       const tile = view.resources['tile:' + id];
-      assert.equal(tile.value.mediaId, photos[i].mediaId);
+      assert.equal(tile.value.mediaId, 'image-' + photos[i].sha256);
       assert.equal(view.media[tile.value.mediaId].data, photos[i].data);
     }
   }
@@ -176,6 +176,7 @@ async function runShift(seed, schedule) {
   assert(!JSON.stringify(audit).includes('交接 '));
   assert.equal(Object.keys(f.blobs).length, 2);
   return { board: server.value, tile: help.value, alternatives: help.alternatives,
+    attachments: ids.map(id => snapshot.resources.find(r => r.id === id).value.mediaId),
     messages: careHandoffs(devices[0].client.view()).map(r => r.value) };
 }
 
@@ -226,6 +227,7 @@ describe('dual caregiver offline handoff', () => {
   });
 
   it('keeps both PNGs when independent new cards accidentally claim the same live media ID', async () => {
+    const assignments = [];
     for (const order of [[0, 1], [1, 0]]) {
       const f = await workspace();
       const pair = await Promise.all(actors.map(actor => device(f, actor, 71)));
@@ -251,6 +253,32 @@ describe('dual caregiver offline handoff', () => {
         }
       }
       assert.equal(Object.keys(f.blobs).length, 2);
+      assignments.push(actors.map(actor => pair[0].client.view().resources['tile:' + actor].value.mediaId));
+    }
+    assert.deepEqual(assignments[0], assignments[1], 'arrival order changed the attachment identities');
+    assert.deepEqual(assignments[0], actors.map((actor, i) => 'image-' + photo('collision', 71, i).sha256));
+  });
+
+  it('still separates a previously queued legacy photo from another live card without rebinding that card', async () => {
+    const f = await workspace();
+    const [day, night] = await Promise.all(actors.map(actor => device(f, actor, 72)));
+    const images = actors.map((actor, i) => photo('legacy', 72, i));
+    for (const [i, d] of [day, night].entries()) {
+      d.lost = true;
+      await d.client.addMedia(images[i]);
+      await d.client.edit('tile', actors[i], { label: actors[i], mediaId: 'legacy' });
+      await d.client.edit('board', 'daily', board([...initial, actors[i]]));
+    }
+    await day.client.sync();
+    await night.client.sync();
+    await day.client.sync();
+    for (const d of [day, night]) {
+      const view = d.client.view();
+      assert.deepEqual(view.queue, []);
+      assert.deepEqual(view.conflicts, []);
+      assert.equal(view.resources['tile:familyA'].value.mediaId, 'legacy');
+      assert.equal(view.media.legacy.data, images[0].data);
+      assert.equal(view.media[view.resources['tile:night'].value.mediaId].data, images[1].data);
     }
   });
 
