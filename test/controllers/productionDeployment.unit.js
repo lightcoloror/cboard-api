@@ -6,6 +6,7 @@ const path = require('path');
 const chai = require('chai');
 const YAML = require('yamljs');
 const {
+  parseEnv,
   validateProductionDeployment
 } = require('../../scripts/checkProductionDeployment');
 
@@ -30,7 +31,7 @@ function createEnvironment(overrides = {}) {
       `mongodb://cboard:${mongoPassword}@mongo:27017/cboard-api` +
       '?authSource=admin',
     API_SESSION_SECRET: 'session-secret-1234567890-abcdef',
-    JWT_SECRET: 'jwt-signing-secret-123456789-abcdef',
+    JWT_SECRET: 'j'.repeat(32),
     AZURE_STORAGE_CONNECTION_STRING:
       'DefaultEndpointsProtocol=https;' +
       'AccountName=picinterpreter;' +
@@ -112,6 +113,20 @@ describe('Production deployment checker', function() {
       else process.env.AUTH_EMAIL_APP_URL = previousOrigin;
       delete require.cache[configPath];
     }
+  });
+
+  it('rejects the shipped JWT placeholder outside example mode', function() {
+    const template = fs.readFileSync(
+      path.join(projectRoot, 'deploy/.env.production.example'),
+      'utf8'
+    );
+    const { JWT_SECRET } = parseEnv(template);
+    expect(runChecker({ JWT_SECRET })).to.include(
+      'JWT_SECRET still contains a placeholder value.'
+    );
+    expect(runChecker({ JWT_SECRET: 'j'.repeat(31) })).to.include(
+      'JWT_SECRET must contain at least 32 characters.'
+    );
   });
 
   it('accepts an explicit private Azure library configuration', function() {
