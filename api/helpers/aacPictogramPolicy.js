@@ -27,6 +27,8 @@ const switchedObject = /[开開关關](?:一下|一[点點])?(?:[门門窗盒盖
 function stateDirection(text) {
   const label = compactLabel(text);
   if (/^[开開](?:合|和?[关關]|[/、][关關])$|切[换換][开開][关關]|[调調][亮暗高低]|音量[加减增降]|升高|降低|加[快速]|[减減][慢速]|推[门門]|拉[门門]/u.test(label)) return 'change';
+  // The pair in 开关灯 names both actions. Matching the suffix alone reverses 开灯.
+  if (/^[开開](?:或|和|[/、])?[关關][灯燈]$/u.test(label)) return 'change';
   const verb = label.match(switchedObject)?.[0][0];
   if (verb === '开' || verb === '開' ||
       /^(?:开|開|open|turnon|switchon)$|打[开開]|[开開][启啟]|[揭掀拉推拧擰张張解敞][开開]|拿[掉走][盖蓋]|解[锁鎖]|[睁睜](?:开|開)?眼/u.test(label) ||
