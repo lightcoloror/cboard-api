@@ -1,15 +1,10 @@
 'use strict';
 const { isDeepStrictEqual: same } = require('node:util');
 
-// Keep the established manual order. Insert each concurrently added run just
-// before its next surviving neighbour. Only an observed card can be removed.
-function mergeBoards(base, values) {
-  const original = new Set(base ? base.tileIds : []);
-  const sets = values.map(value => new Set(value.tileIds));
-  const kept = new Set([...original].filter(id => sets.every(ids => ids.has(id))));
-  const orders = values.map(value => value.tileIds.filter(id => kept.has(id)));
-  const changed = orders.filter(ids => !same(ids, [...kept]));
-  const order = changed[0] || [...kept];
+// Insert each added run just before its next surviving neighbour. Never
+// reinsert a card that was present in the original order and then removed.
+function insertAddedRuns(original, order, values) {
+  const kept = new Set(order);
   const added = new Set();
   const before = new Map();
   for (const { tileIds } of values) {
@@ -24,8 +19,18 @@ function mergeBoards(base, values) {
       }
     }
   }
-  const tileIds = [...order, null].flatMap(id =>
+  return [...order, null].flatMap(id =>
     (before.get(id) || []).concat(id === null ? [] : [id]));
+}
+
+function mergeBoards(base, values) {
+  const original = new Set(base ? base.tileIds : []);
+  const sets = values.map(value => new Set(value.tileIds));
+  const kept = new Set([...original].filter(id => sets.every(ids => ids.has(id))));
+  const orders = values.map(value => value.tileIds.filter(id => kept.has(id)));
+  const changed = orders.filter(ids => !same(ids, [...kept]));
+  const order = changed[0] || [...kept];
+  const tileIds = insertAddedRuns(original, order, values);
   const fields = values.map(({ tileIds: ids, ...rest }) => rest);
   const { tileIds: ignored, ...originalFields } = base || {};
   const edits = fields.filter(value => !same(value, originalFields));
@@ -33,6 +38,14 @@ function mergeBoards(base, values) {
   const contested = changed.some(ids => !same(ids, changed[0])) ||
     edits.some(item => !same(item, edits[0]));
   return contested ? { value, alternatives: values } : { value };
+}
+
+// The selected branch can predate additions and removals. Choose its fields
+// and relative order while preserving membership of the observed live board.
+function selectBoardOrder(current, choice) {
+  const live = new Set(current.tileIds);
+  const order = choice.tileIds.filter(id => live.has(id));
+  return { ...choice, tileIds: insertAddedRuns(new Set(choice.tileIds), order, [current]) };
 }
 
 function mergeTiles(base, values) {
@@ -63,9 +76,12 @@ function mergeLibraryEdit(receipts, actor, body, old) {
   const edit = { through: baseVersion, heads: [version] };
   if (libraryParent === null && baseVersion === version - 1) {
     if (body.resolveAlternatives === true) {
-      if (!old?.alternatives || (!same(old.value, value) &&
-          !(kind === 'tile' && old.alternatives.some(choice => same(choice, value))))) return null;
-      return { edit: { ...edit, resolved: true }, value };
+      if (!Array.isArray(old?.alternatives) || !old.alternatives.length ||
+          old.deleted || !['tile', 'board'].includes(kind)) return null;
+      const current = same(old.value, value);
+      if (!current && !old.alternatives.some(choice => same(choice, value))) return null;
+      return { edit: { ...edit, resolved: true },
+        value: kind === 'board' && !current ? selectBoardOrder(old.value, value) : value };
     }
     return carryChoices(kind, { edit, value }, old?.alternatives || []);
   }

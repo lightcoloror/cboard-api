@@ -282,6 +282,39 @@ describe('dual caregiver offline handoff', () => {
     }
   });
 
+  it('separates a shared legacy photo on both devices after a lost response without rebinding the other PNG', async () => {
+    const f = await workspace();
+    const [day, night] = await Promise.all(actors.map(actor => device(f, actor, 73)));
+    const [remote, local] = actors.map((actor, i) => photo('legacy', 73, i));
+    day.lost = true;
+    await day.client.addMedia(remote);
+    await day.client.edit('tile', 'day', { label: '白班', mediaId: 'legacy' });
+    await day.client.edit('board', 'daily', board([...initial, 'day']));
+    await night.client.addMedia(local);
+    for (const id of ['first', 'second']) {
+      await night.client.edit('tile', id, { label: id, mediaId: 'legacy' });
+    }
+    await night.client.edit('board', 'daily', board([...initial, 'first', 'second']));
+    await day.client.sync();
+    await assert.rejects(night.client.sync(), /lost acknowledgement/);
+    await night.restart();
+    await night.client.sync({ automatic: true });
+    await day.client.sync();
+    const replacement = 'photo-' + local.sha256;
+    for (const d of [day, night]) {
+      const { resources, media, queue, conflicts } = d.client.view();
+      assert.deepEqual(queue, []);
+      assert.deepEqual(conflicts, []);
+      assert.deepEqual(resources['board:daily'].value.tileIds, [...initial, 'day', 'first', 'second']);
+      assert.equal(resources['tile:day'].value.mediaId, 'legacy');
+      assert.equal(media.legacy.data, remote.data);
+      for (const id of ['first', 'second']) assert.equal(resources['tile:' + id].value.mediaId, replacement);
+      assert.equal(media[replacement].data, local.data);
+      assert.equal(media[replacement].pending, false);
+    }
+    assert.equal(Object.keys(f.blobs).length, 2);
+  });
+
   it('a remote undo inverts the observed pair while keeping a third, concurrently inserted photo', async () => {
     for (const reverse of [false, true]) {
       const f = await workspace();
@@ -335,6 +368,57 @@ describe('dual caregiver offline handoff', () => {
     const chosen = await send(actors[1], { ...command('single', values[1], 3), libraryParent: null,
       resolveAlternatives: true });
     assert.deepEqual(chosen.resource.value, values[1]);
+    assert.equal(chosen.resource.alternatives, undefined);
+  });
+
+  it('resolves an exact second board alternative in either delivery order, once and only at its revision', async () => {
+    const choices = [
+      { name: '早班', tileIds: ['water', 'no', 'help'] },
+      { name: '晚班', tileIds: ['help', 'water', 'no'] }
+    ];
+    for (const order of [[0, 1], [1, 0]]) {
+      const f = await workspace();
+      const put = (value, version) => ({ ...command('daily', value, version), kind: 'board', libraryParent: null });
+      const send = (i, body) => f.service.command(actors[i], f.profileId, body);
+      await send(order[0], put(choices[order[0]], 1));
+      const { resource } = await send(order[1], put(choices[order[1]], 1));
+      assert.deepEqual(resource.alternatives, choices);
+      assert.deepEqual(resource.value, choices[0]);
+      const choose = { ...put(resource.alternatives[1], resource.version), resolveAlternatives: true };
+      for (const invalid of [
+        { baseVersion: resource.version - 1 },
+        { libraryParent: 'unseen' },
+        { value: { ...choices[1], name: 'other' } },
+        { value: { ...choices[1], tileIds: initial } }
+      ]) {
+        const rejected = await send(1, { ...choose, ...invalid });
+        assert(rejected.conflict);
+        assert.deepEqual(rejected.current, resource);
+      }
+      const selected = await send(1, choose);
+      assert(!selected.conflict, 'the observed second board order must be selectable');
+      assert.deepEqual(selected.resource.value, choices[1]);
+      assert.equal(selected.resource.version, resource.version + 1);
+      assert.equal(selected.resource.alternatives, undefined);
+      assert.deepEqual(await send(1, choose), selected);
+      assert((await send(0, { ...put(choices[1], selected.resource.version), resolveAlternatives: true })).conflict);
+    }
+  });
+
+  it('applies a chosen board order without dropping concurrent or later additions or restoring removed cards', async () => {
+    const f = await workspace();
+    const send = (i, value, version, resolve = false) => f.service.command(actors[i], f.profileId, {
+      ...command('daily', value, version), kind: 'board', libraryParent: null, resolveAlternatives: resolve
+    });
+    await send(0, { name: '早班', tileIds: ['water', 'no', 'day-photo', 'help'] }, 1);
+    const merged = await send(1, { name: '晚班', tileIds: ['night-photo', 'help', 'water', 'no'] }, 1);
+    const edited = await send(0, { ...merged.resource.value,
+      tileIds: ['water', 'later', 'day-photo', 'night-photo', 'help'] }, 3);
+    const chosen = await send(1, edited.resource.alternatives[1], 4, true);
+    assert(!chosen.conflict, 'accept the order even when the board gained cards');
+    assert.deepEqual(chosen.resource.value, {
+      name: '晚班', tileIds: ['later', 'day-photo', 'night-photo', 'help', 'water']
+    });
     assert.equal(chosen.resource.alternatives, undefined);
   });
 
