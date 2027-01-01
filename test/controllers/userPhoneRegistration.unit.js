@@ -3,6 +3,7 @@ const mockery = require('mockery');
 const path = require('path');
 const YAML = require('yamljs');
 const ZSchema = require('z-schema');
+const bcrypt = require('bcryptjs');
 
 const expect = chai.expect;
 
@@ -19,6 +20,10 @@ describe('user phone registration controller', function() {
   let emailTransportConfigured;
   let emailLinkConfigured;
   let registrationRateLimitError;
+  let rateLimitCalls;
+  let savedUser;
+  const originalInvite = process.env.INVITE_CODE;
+  const originalAutoActivate = process.env.BETA_INVITE_AUTO_ACTIVATE;
 
   beforeEach(function() {
     capturedUser = null;
@@ -32,11 +37,16 @@ describe('user phone registration controller', function() {
     emailTransportConfigured = true;
     emailLinkConfigured = true;
     registrationRateLimitError = null;
+    rateLimitCalls = [];
+    savedUser = null;
+    delete process.env.INVITE_CODE;
+    delete process.env.BETA_INVITE_AUTO_ACTIVATE;
 
     function User(data) {
       capturedUser = { ...data };
       Object.assign(this, data);
     }
+    User.prototype.save = async function() { savedUser = { ...this }; };
     User.findOne = function() {
       phoneLookupCount += 1;
       return {
@@ -101,6 +111,7 @@ describe('user phone registration controller', function() {
     mockery.registerMock('../helpers/authRequestRateLimit', {
       getAuthRequestLimiters() { return {}; },
       async consumeAuthRequestLimits(input) {
+        rateLimitCalls.push(input);
         if (registrationRateLimitError) throw registrationRateLimitError;
       }
     });
@@ -134,6 +145,11 @@ describe('user phone registration controller', function() {
   });
 
   afterEach(function() {
+    for (const [name, original] of [['INVITE_CODE', originalInvite],
+      ['BETA_INVITE_AUTO_ACTIVATE', originalAutoActivate]]) {
+      if (original === undefined) delete process.env[name];
+      else process.env[name] = original;
+    }
     mockery.deregisterAll();
     mockery.disable();
   });
@@ -155,6 +171,57 @@ describe('user phone registration controller', function() {
       }
     };
   }
+
+  it('counts IP attempts and rejects missing or incorrect invites before mail or phone work', async function() {
+    process.env.INVITE_CODE = 'synthetic-invite';
+    emailTransportConfigured = false;
+    for (const [submitted, code] of [[undefined, 'INVITE_CODE_REQUIRED'], ['wrong', 'INVITE_CODE_INVALID']]) {
+      const req = createRequest('13800138000');
+      if (submitted !== undefined) req.body.inviteCode = submitted;
+      const res = createResponse();
+      await controller.createUser(req, res);
+      expect(res.statusCode).to.equal(403);
+      expect(res.body.error.code).to.equal(code);
+      expect(res.body.message).to.match(/[\u4e00-\u9fff]/);
+    }
+    expect(rateLimitCalls.map(call => call.ip)).to.deep.equal(['127.0.0.1', '127.0.0.1']);
+    expect(phoneLookupCount).to.equal(0);
+    expect(consumedPhoneVerification).to.equal(null);
+    expect(createTempUserCalls).to.equal(0);
+    expect(savedUser).to.equal(null);
+  });
+
+  it('saves a directly usable hashed password with a valid invite when mail is absent or activation is enabled', async function() {
+    process.env.INVITE_CODE = 'synthetic-invite';
+    for (const emailConfigured of [false, true]) {
+      emailTransportConfigured = emailConfigured;
+      if (emailConfigured) process.env.BETA_INVITE_AUTO_ACTIVATE = 'true';
+      const req = createRequest();
+      req.body.inviteCode = process.env.INVITE_CODE;
+      const res = createResponse();
+      await controller.createUser(req, res);
+      expect(res.statusCode).to.equal(200);
+      expect(res.body.requiresEmailVerification).to.equal(false);
+      expect(savedUser.role).to.equal('user');
+      expect(savedUser).not.to.have.property('inviteCode');
+      expect(await bcrypt.compare(req.body.password, savedUser.password)).to.equal(true);
+    }
+    expect(createTempUserCalls).to.equal(0);
+    expect(sentVerification).to.equal(null);
+  });
+
+  it('uses mail for a correct invite with configured SMTP and auto-activation disabled', async function() {
+    process.env.INVITE_CODE = 'synthetic-invite';
+    const req = createRequest();
+    req.body.inviteCode = process.env.INVITE_CODE;
+    const res = createResponse();
+    await controller.createUser(req, res);
+    expect(res.statusCode).to.equal(200);
+    expect(createTempUserCalls).to.equal(1);
+    expect(savedUser).to.equal(null);
+    expect(capturedUser).not.to.have.property('inviteCode');
+    expect(sentVerification.email).to.equal(req.body.email);
+  });
 
   function createRequest(phone, phoneVerificationToken) {
     const body = {

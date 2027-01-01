@@ -188,6 +188,7 @@ async function consumeAuthRequestLimits({ limiters, operation, email, ip }) {
     hashRateLimitIdentity(`ip:${String(ip || 'unknown')}`),
     policy.codePrefix
   );
+  if (!normalizeEmail(email)) return;
   await consumeLimiter(
     limiters.emailHourly,
     hashRateLimitIdentity(`email:${normalizeEmail(email)}`),

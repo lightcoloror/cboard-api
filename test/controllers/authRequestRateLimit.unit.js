@@ -161,6 +161,27 @@ describe('authentication request rate limits', function() {
     }
   });
 
+  it('limits attempts independently by IP without consuming an empty email bucket', async function() {
+    const seen = new Set();
+    const limiters = {
+      ipHourly: { async consume(key) {
+        if (seen.has(key)) throw { msBeforeNext: 3000 };
+        seen.add(key);
+      } },
+      emailHourly: { async consume() { throw new Error('Unexpected empty email key'); } }
+    };
+    const attempt = ip => consumeAuthRequestLimits({ limiters, operation: 'login', ip });
+    await attempt('203.0.113.1');
+    await attempt('203.0.113.2');
+    try {
+      await attempt('203.0.113.1');
+      expect.fail('Expected the original IP to be limited');
+    } catch (error) {
+      expect(error.code).to.equal('LOGIN_RATE_LIMITED');
+      expect(error.retryAfter).to.equal(3);
+    }
+  });
+
   it('counts an email rejection against the IP limiter without a refund', async function() {
     let ipConsumes = 0;
     const ipLimiter = {

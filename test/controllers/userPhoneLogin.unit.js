@@ -12,12 +12,16 @@ describe('user phone login controller', function() {
   let verificationError;
   let consumed;
   let sessionError;
+  let rateLimitError;
+  let limitCalls;
 
   beforeEach(function() {
     lookupError = null;
     verificationError = null;
     consumed = null;
     sessionError = null;
+    rateLimitError = null;
+    limitCalls = [];
     user = {
       _id: 'user-id',
       email: 'care@example.test',
@@ -42,7 +46,8 @@ describe('user phone login controller', function() {
           },
           async exec() {
             if (lookupError) throw lookupError;
-            return query.phone === '13800138000' ? user : null;
+            return query.phone === '13800138000' || query['google.id'] === 'linked-provider'
+              ? user : null;
           }
         };
         return chain;
@@ -90,6 +95,13 @@ describe('user phone login controller', function() {
         return true;
       }
     });
+    mockery.registerMock('../helpers/authRequestRateLimit', {
+      getAuthRequestLimiters() { return {}; },
+      async consumeAuthRequestLimits(input) {
+        limitCalls.push(input);
+        if (rateLimitError) throw rateLimitError;
+      }
+    });
     controller = require('../../api/controllers/user');
   });
 
@@ -102,6 +114,8 @@ describe('user phone login controller', function() {
     return {
       statusCode: 0,
       body: null,
+      headers: {},
+      set(name, value) { this.headers[name] = value; return this; },
       status(code) {
         this.statusCode = code;
         return this;
@@ -141,6 +155,40 @@ describe('user phone login controller', function() {
       authToken: 'token:user-id:care@example.test'
     });
     expect(res.body).not.to.have.property('phone');
+  });
+
+  it('rejects an IP-limited phone login before consuming verification', async function() {
+    rateLimitError = { status: 429, retryAfter: 3 };
+    const req = request();
+    const res = response();
+    await controller.loginUserWithPhone(req, res);
+    expect(limitCalls).to.deep.equal([{ limiters: {}, operation: 'login', ip: req.ip }]);
+    expect(res.statusCode).to.equal(429);
+    expect(res.headers['Retry-After']).to.equal('3');
+    expect(res.body.error.code).to.equal('LOGIN_RATE_LIMITED');
+    expect(consumed).to.equal(null);
+  });
+
+  it('keeps linked OAuth sign-ins while blocking OAuth account creation when invites are required', async function() {
+    const previous = process.env.INVITE_CODE;
+    process.env.INVITE_CODE = 'synthetic-invite';
+    try {
+      const signIn = id => new Promise(resolve => {
+        controller.googleLogin(request(), 'synthetic', null, { id }, (error, session) => {
+          resolve({ error, session });
+        });
+      });
+      const linked = await signIn('linked-provider');
+      expect(linked.error).to.equal(null);
+      expect(linked.session.authToken).to.equal('token:user-id:care@example.test');
+      const denied = await signIn('new-provider');
+      expect(denied.error.code).to.equal('INVITE_CODE_REQUIRED');
+      expect(denied.session).to.equal(undefined);
+      expect(limitCalls.map(call => call.ip)).to.deep.equal(['127.0.0.1', '127.0.0.1']);
+    } finally {
+      if (previous === undefined) delete process.env.INVITE_CODE;
+      else process.env.INVITE_CODE = previous;
+    }
   });
 
   it('returns one bounded failure for invalid, unverified, and unknown phones', async function() {

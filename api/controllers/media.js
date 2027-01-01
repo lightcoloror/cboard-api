@@ -1,4 +1,6 @@
 const { createBlockBlobFromText } = require('../helpers/blob');
+const { locateMedia, storeMedia } = require('../helpers/accountMediaStorage');
+const { readAccountMedia } = require('../helpers/accountMediaMultipart');
 
 const BLOB_CONTAINER_NAME = process.env.BLOB_CONTAINER_NAME || 'cblob';
 const MAX_MEDIA_UPLOAD_SIZE = 8 * 1024 * 1024;
@@ -20,6 +22,8 @@ const SUPPORTED_MEDIA_TYPES = new Set([
 
 module.exports = {
   uploadMedia,
+  uploadAccountMedia,
+  getAccountMedia,
   isSupportedMediaUpload
 };
 
@@ -80,4 +84,36 @@ async function uploadMedia(req, res) {
     });
   }
   return res.status(200).json({ url });
+}
+
+async function uploadAccountMedia(req, res) {
+  if (process.env.CARE_PUBLIC_TRIAL_ENABLED === 'true') return uploadMedia(req, res);
+  res.set('Cache-Control', 'no-store');
+  try {
+    const { bytes, mimeType } = await readAccountMedia(req);
+    const id = await storeMedia(process.env.BETA_ACCOUNT_MEDIA_ROOT, String(req.user.id), bytes, mimeType);
+    return res.status(200).json({ url: '/api/media/' + id });
+  } catch (error) {
+    if (error.body) {
+      if (!req.complete) res.set('Connection', 'close');
+      return res.status(error.status).json(error.body);
+    }
+    return res.status(500).json({ message: 'ERROR: Unable to upload media file.' });
+  }
+}
+
+async function getAccountMedia(req, res, next) {
+  res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+  try {
+    const root = process.env.BETA_ACCOUNT_MEDIA_ROOT;
+    const object = root && process.env.CARE_PUBLIC_TRIAL_ENABLED !== 'true' &&
+      await locateMedia(root, String(req.user.id), req.swagger.params.mediaId.value);
+    if (!object) return res.status(404).json({ message: '媒体文件不存在。' });
+    res.type(object.type);
+    return res.sendFile(object.filename, { cacheControl: false }, error => {
+      if (error) next(error);
+    });
+  } catch (error) {
+    return next(error);
+  }
 }

@@ -30,6 +30,7 @@
     "bcryptjs": "^2.4.3",
     "better-sqlite3": "^12.5.0",
     "body-parser": "1.20.3",
+    "account-media-busboy": "npm:busboy@1.6.0",
     "connect-mongo": "^3.2.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",

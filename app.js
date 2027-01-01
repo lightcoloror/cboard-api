@@ -13,6 +13,11 @@ const pem = require('pem');
 const bodyParser = require('body-parser');
 const auth = require('./api/helpers/auth');
 const swaggerConfig = YAML.load('./api/swagger/swagger.yaml');
+const { validateMediaRoot } = require('./api/helpers/accountMediaStorage');
+const { accountMediaSwaggerMetadata } = require('./api/helpers/accountMediaMultipart');
+const { uploadAccountMedia } = require('./api/controllers/media');
+const accountMediaRoot = process.env.BETA_ACCOUNT_MEDIA_ROOT;
+if (accountMediaRoot) validateMediaRoot(accountMediaRoot, { create: true });
 const db = require('./db');
 const session = require('express-session');
 const MongoStore = require('connect-mongo')(session);
@@ -184,7 +189,21 @@ swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
       enhancementRateLimit(req, res, () =>
         aiTokenQuota(req, res, () => careAiMetering(req, res, next)))
   }));
-  app.use(middleware.swaggerMetadata()); // needs to go BEFORE swaggerSecurity
+  const swaggerMetadata = middleware.swaggerMetadata();
+  const routeMetadata = accountMediaRoot ? accountMediaSwaggerMetadata(swaggerMetadata) : swaggerMetadata;
+  app.use((req, res, next) => {
+    if (req.method !== 'POST' || req.path !== '/user' ||
+        !req.body || !Object.prototype.hasOwnProperty.call(req.body, 'inviteCode')) {
+      return routeMetadata(req, res, next);
+    }
+    // Swagger metadata can log body parameters when its debug logger is enabled.
+    const { inviteCode } = req.body;
+    delete req.body.inviteCode;
+    return routeMetadata(req, res, error => {
+      req.body.inviteCode = inviteCode;
+      next(error);
+    });
+  });
   app.use('/docs', middleware.swaggerUi());
   app.use(
     middleware.swaggerSecurity({
@@ -215,6 +234,12 @@ swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
       }
     })
   );
+  if (accountMediaRoot) {
+    app.use((req, res, next) => {
+      if (req.swagger?.operation?.operationId !== 'uploadMedia') return next();
+      return uploadAccountMedia(req, res);
+    });
+  }
   app.use(createCommunicationTurnMiddleware(turnControl));
   app.use(publicCostRouteRateLimit);
   app.use(enhancementRateLimit);
@@ -250,6 +275,7 @@ swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
   GoogleToken.configureGoogleTokenStrategy(app);
   FacebookToken.configureFacebookTokenStrategy(app);
   Apple.configureAppleStrategy(app)
+  app.use(require('./api/controllers/user').oauthLoginErrorHandler);
   startServer(app);
 });
 

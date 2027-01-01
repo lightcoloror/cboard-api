@@ -1,5 +1,6 @@
 const moment = require('moment');
 const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { OAuth2Client } = require('google-auth-library');
 
@@ -83,6 +84,21 @@ const REGISTRATION_ACCEPTED_RESPONSE = Object.freeze({
   message:
     'If registration can proceed, please check your email for next steps.'
 });
+const INVITED_REGISTRATION_RESPONSE = Object.freeze({
+  success: 1,
+  requiresEmailVerification: false,
+  message: '如果注册成功，您现在可以直接登录。'
+});
+
+function sendInviteCodeError(res, code, message) {
+  return res.status(403).json({ message, error: { code } });
+}
+
+function inviteCodeMatches(value, configured) {
+  const digest = input => crypto.createHash('sha256').update(input).digest();
+  return typeof value === 'string' &&
+    crypto.timingSafeEqual(digest(value), digest(configured));
+}
 
 function hasConfiguredEmailTransport() {
   const transport = config.emailTransport;
@@ -132,6 +148,7 @@ module.exports = {
   updateUser: updateUser,
   loginUser: loginUser,
   loginUserWithPhone: loginUserWithPhone,
+  oauthLoginErrorHandler,
   logoutUser: logoutUser,
   getMe: getMe,
   facebookLogin: facebookLogin,
@@ -195,12 +212,6 @@ async function getSubscriber(user) {
 }
 
 async function createUser(req, res) {
-  // NEV writes a temporary user before its verification-email callback. Do
-  // not enter that flow unless this process has real transport credentials.
-  if (!hasConfiguredEmailTransport()) return sendMailServiceUnavailable(res);
-  const emailAppOrigin = getEmailAppOrigin(res);
-  if (!emailAppOrigin) return;
-
   const registrationEmail = normalizedEmail(req.body && req.body.email);
   try {
     await consumeAuthRequestLimits({
@@ -212,6 +223,29 @@ async function createUser(req, res) {
   } catch (error) {
     return sendAuthRateLimitError(res, error, 'registration');
   }
+
+  const inviteCode = process.env.INVITE_CODE;
+  const submittedCode = req.body.inviteCode;
+  delete req.body.inviteCode;
+  if (inviteCode && !inviteCodeMatches(submittedCode, inviteCode)) {
+    return submittedCode === undefined || submittedCode === ''
+      ? sendInviteCodeError(res, 'INVITE_CODE_REQUIRED', '请输入内测邀请码。')
+      : sendInviteCodeError(res, 'INVITE_CODE_INVALID', '内测邀请码不正确。');
+  }
+
+  const mailConfigured = hasConfiguredEmailTransport();
+  const activateNow = Boolean(inviteCode) &&
+    (!mailConfigured || process.env.BETA_INVITE_AUTO_ACTIVATE === 'true');
+  let emailAppOrigin;
+  if (!activateNow) {
+    // NEV persists a temporary user before sending mail.
+    if (!mailConfigured) return sendMailServiceUnavailable(res);
+    emailAppOrigin = getEmailAppOrigin(res);
+    if (!emailAppOrigin) return;
+  } else if (typeof req.body.password !== 'string' || !req.body.password.length) {
+    return res.status(400).json({ message: '请输入密码。' });
+  }
+  const accepted = activateNow ? INVITED_REGISTRATION_RESPONSE : REGISTRATION_ACCEPTED_RESPONSE;
 
   const phoneVerificationToken = req.body.phoneVerificationToken;
   delete req.body.phoneVerificationToken;
@@ -234,7 +268,7 @@ async function createUser(req, res) {
         TempUser ? TempUser.findOne({ phone: phoneInput.phone }).exec() : null
       ]);
       if (persistentUser || temporaryUser) {
-        return res.status(200).json(REGISTRATION_ACCEPTED_RESPONSE);
+        return res.status(200).json(accepted);
       }
       req.body.phone = phoneInput.phone;
     } catch (error) {
@@ -264,6 +298,17 @@ async function createUser(req, res) {
     console.error(sanitizeLogError(error));
   }
   const user = new User(buildRegistrationUserData(req.body, serverLocation));
+  if (activateNow) {
+    try {
+      user.password = await bcrypt.hash(user.password, 8);
+      await user.save();
+    } catch (error) {
+      if (![11000, 11001].includes(Number(error.code))) {
+        return res.status(500).json({ message: 'Unable to create the account.' });
+      }
+    }
+    return res.status(200).json(accepted);
+  }
   nev.createTempUser(user, function(err, existingPersistentUser, newTempUser) {
     if (err) {
       if (isDuplicateMainlandChinaPhoneError(err)) {
@@ -312,14 +357,12 @@ async function proxyOauth(req, res) {
   const { accessToken, refreshToken, profile } = req.body;
   const provider = req.swagger.params.provider.value;
   return passportLogin(
-    '',
+    req.ip,
     provider,
     accessToken,
     refreshToken,
     profile,
-    (req, authRes) => {
-      res.json(authRes);
-    }
+    (error, authRes) => error ? sendOAuthLoginError(res, error) : res.json(authRes)
   );
 }
 // Login from Facebook or Google
@@ -329,9 +372,11 @@ async function passportLogin(
   accessToken,
   refreshToken,
   profile,
-  done
+  done,
+  rateLimitChecked = false
 ) {
   try {
+    if (!rateLimitChecked) await consumeLoginIp(ip);
     const propertyId = USER_MODEL_ID_TYPE[type];
     let user = await User.findOne({ [propertyId]: profile.id })
       .populate('communicators')
@@ -339,6 +384,12 @@ async function passportLogin(
       .exec();
 
     if (!user) {
+      if (process.env.INVITE_CODE) {
+        const error = new Error('请先使用内测邀请码注册账号。');
+        error.status = 403;
+        error.code = 'INVITE_CODE_REQUIRED';
+        return done(error);
+      }
       user = await createOrUpdateUser(accessToken, profile, type);
       await user
         .populate('communicators')
@@ -376,6 +427,7 @@ async function passportLogin(
 
     done(null, response);
   } catch (err) {
+    if (err.status === 429 || err.code === 'LOGIN_RATE_LIMIT_UNAVAILABLE') return done(err);
     console.error('Passport Login error:', sanitizeLogError(err));
     return done(err);
   }
@@ -445,6 +497,7 @@ async function googleIdTokenLogin(req, res) {
     return ticket.getPayload();
   }
   try {
+    await consumeLoginIp(req.ip);
     const profile = await verify();
     const googleProfile = {
       id: profile.sub,
@@ -457,23 +510,38 @@ async function googleIdTokenLogin(req, res) {
       emails: [{ value: profile.email }],
       photos: [{ value: profile.picture }]
     };
-    await googleLogin(req, id_token, null, googleProfile, (err, response) => {
-      if (err) {
-        console.error(err);
-        res
-          .status(500)
-          .json({ message: 'Something went wrong on Google Id Token login' });
-        return;
-      }
+    await passportLogin(req.ip, 'google', id_token, null, googleProfile, (err, response) => {
+      if (err) return sendOAuthLoginError(res, err);
       if (response.authToken) res.json(response);
-    });
+    }, true);
   } catch (err) {
-    console.error(err);
-    res
-      .status(500)
-      .json({ message: 'Something went wrong on Google Id Token login' });
-    return;
+    return sendOAuthLoginError(res, err);
   }
+}
+
+function sendOAuthLoginError(res, error) {
+  if (error.code === 'INVITE_CODE_REQUIRED') {
+    return sendInviteCodeError(res, error.code, error.message);
+  }
+  if (['LOGIN_RATE_LIMITED', 'LOGIN_RATE_LIMIT_UNAVAILABLE'].includes(error.code)) {
+    return sendAuthRateLimitError(res, error, 'login');
+  }
+  console.error(sanitizeLogError(error));
+  return res.status(500).json({ message: 'Unable to complete login.' });
+}
+
+function consumeLoginIp(ip) {
+  return consumeAuthRequestLimits({
+    limiters: getAuthRequestLimiters('login'), operation: 'login', ip
+  });
+}
+
+function oauthLoginErrorHandler(error, req, res, next) {
+  if (!res.headersSent && ['INVITE_CODE_REQUIRED', 'LOGIN_RATE_LIMITED',
+    'LOGIN_RATE_LIMIT_UNAVAILABLE'].includes(error.code)) {
+    return sendOAuthLoginError(res, error);
+  }
+  return next(error);
 }
 
 async function createOrUpdateUser(accessToken, profile, type = 'facebook') {
@@ -737,6 +805,12 @@ async function loginUser(req, res) {
 }
 
 async function loginUserWithPhone(req, res) {
+  try {
+    await consumeLoginIp(req.ip);
+  } catch (error) {
+    return sendAuthRateLimitError(res, error, 'login');
+  }
+
   const body = req.body || {};
   const phoneInput = parseOptionalMainlandChinaPhone(body.phone);
   if (!phoneInput.provided || !phoneInput.valid) {

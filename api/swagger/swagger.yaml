@@ -2107,7 +2107,7 @@ paths:
     x-swagger-router-controller: media
     post:
       operationId: uploadMedia
-      description: Legacy media upload. Disabled during public trial; patient media must use the authorized profile media endpoint with storage quota enforcement.
+      description: Upload media. In Beta, files are limited to 5 MB and account storage to 150 MB. During public trial, use authorized profile media instead.
       security:
         - Bearer: []
       x-security-scopes:
@@ -2124,10 +2124,38 @@ paths:
             $ref: "#/definitions/MediaResponse"
         "403":
           description: LEGACY_MEDIA_UPLOAD_DISABLED during public trial. Use private patient profile media upload.
+        "413":
+          description: MEDIA_FILE_TOO_LARGE or MEDIA_QUOTA_EXCEEDED on Beta account storage.
         default:
           description: Error
           schema:
             $ref: "#/definitions/ErrorResponse"
+  /media/{mediaId}:
+    x-swagger-router-controller: media
+    get:
+      operationId: getAccountMedia
+      description: Download a Beta media object owned by the signed-in account. Public reverse proxies expose this at /api/media/{mediaId}.
+      security:
+        - Bearer: []
+      x-security-scopes:
+        - admin
+        - user
+      parameters:
+        - name: mediaId
+          in: path
+          type: string
+          required: true
+      responses:
+        "200":
+          description: Media bytes with their stored Content-Type.
+          schema:
+            type: file
+        "206":
+          description: Partial media content for a valid byte range.
+        "401":
+          description: Bearer authentication required.
+        "404":
+          description: Unknown media object or media owned by a different account.
   /communication/aac-import/convert:
     x-swagger-router-controller: communicationAacImport
     post:
@@ -2677,7 +2705,7 @@ paths:
     x-swagger-router-controller: user
     post:
       operationId: createUser
-      description: Create a new temporary user in database and send an email to validate the user.
+      description: Register a new user. When INVITE_CODE is configured, inviteCode is required. An accepted invite allows immediate activation if email transport is absent or BETA_INVITE_AUTO_ACTIVATE is enabled.
       parameters:
         - $ref: '#/parameters/User'
       responses:
@@ -2685,6 +2713,10 @@ paths:
           description: Success
           schema:
             $ref: "#/definitions/TempUserResponse"
+        "403":
+          description: INVITE_CODE_REQUIRED or INVITE_CODE_INVALID.
+        "429":
+          description: Registration rate limit exceeded. Retry-After gives the delay in seconds.
         default:
           description: Error
           schema:
@@ -5025,6 +5057,9 @@ definitions:
         type: string
       password:
         type: string
+      inviteCode:
+        type: string
+        description: Beta registration invite when configured on the server.
       phone:
         type: string
         pattern: '^1\d{10}$'
@@ -5364,6 +5399,9 @@ definitions:
       message:
         type: string 
         description: a short comment
+      requiresEmailVerification:
+        type: boolean
+        description: False when the configured invite flow accepts registrations without a verification email.
     required:
       - success
       - message
