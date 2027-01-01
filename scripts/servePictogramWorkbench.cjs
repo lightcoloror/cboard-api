@@ -182,6 +182,7 @@ function buildWorkbenchHtml() {
           <input id="labelInput" type="text" maxlength="24" value="眼镜盒" placeholder="输入缺少图卡的词，如：眼镜盒 / 打伞" />
           <button id="resolveBtn">生成预览</button>
           <button id="composeStaticBtn" class="secondary">静态图</button>
+          <button id="reviewBtn" class="secondary" disabled>打开终审</button>
           <button id="confirmBtn" class="ok" disabled>确认入库</button>
         </div>
         <div class="presets">
@@ -198,6 +199,19 @@ function buildWorkbenchHtml() {
           <div class="preview-box" id="previewBox">等待生成...</div>
           <div class="meta" id="previewMeta">输入词语并点击“生成预览”。</div>
         </div>
+        <label>导入待审成品动图（GIF / WebP）
+          <input id="reviewImport" type="file" accept="image/gif,image/webp" />
+        </label>
+        <fieldset id="reviewFields" hidden>
+          <legend>人工终审</legend>
+          <label>来源 <input id="reviewSource" maxlength="500" /></label>
+          <label>许可 <input id="reviewLicense" placeholder="如 CC-BY-SA、CC0" /></label>
+          <label>署名 <input id="reviewAttribution" /></label>
+          <label>审核人 <input id="reviewer" maxlength="128" /></label>
+          <div id="reviewFrames"></div>
+          <label><input id="reviewPassed" type="checkbox" /> 已检查最终成品与播放顺序，语义正确</label>
+        </fieldset>
+        <p id="reviewFeedback" role="status"></p>
       </div>
 
       <div class="panel">
@@ -222,6 +236,64 @@ function buildWorkbenchHtml() {
   <script>
     const API_BASE = '/api/pictograms/v2';
     let lastResult = null;
+    let finalReview = null;
+    const reviewFields = document.getElementById('reviewFields');
+    const reviewFrames = document.getElementById('reviewFrames');
+    const reviewFeedback = document.getElementById('reviewFeedback');
+    const reviewBtn = document.getElementById('reviewBtn');
+    const confirmBtn = document.getElementById('confirmBtn');
+
+    function updateConfirmButton() {
+      confirmBtn.disabled = !finalReview ||
+        !document.getElementById('reviewSource').value.trim() ||
+        !document.getElementById('reviewLicense').value.trim() ||
+        !document.getElementById('reviewer').value.trim() ||
+        !document.getElementById('reviewPassed').checked ||
+        Array.from(reviewFrames.querySelectorAll('input')).some(input => !input.checked);
+    }
+
+    async function prepareReview() {
+      const candidate = lastResult;
+      reviewBtn.disabled = true;
+      try {
+        const res = await fetch(API_BASE + '/review-preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ imageBase64: candidate.imageBase64, mimeType: candidate.mimeType })
+        });
+        const data = await res.json();
+        if (lastResult !== candidate) return;
+        if (!res.ok) throw new Error(data.error.message);
+        finalReview = data;
+        const preview = document.querySelector('#previewBox img');
+        preview.src = 'data:' + data.mimeType + ';base64,' + data.imageBase64;
+        function appendReviewImage(base64, text) {
+          const label = document.createElement('label');
+          label.style.display = 'block';
+          const img = document.createElement('img');
+          img.width = 90;
+          img.alt = text;
+          img.src = 'data:image/png;base64,' + base64;
+          const check = document.createElement('input');
+          check.type = 'checkbox';
+          label.append(img, check, text);
+          reviewFrames.append(label);
+        }
+        data.frames.forEach((frame, index) => appendReviewImage(
+          frame.imageBase64, '第 ' + (index + 1) + ' 帧（' + frame.delayMs + ' ms）通过'
+        ));
+        if (data.staticFallbackBase64) {
+          appendReviewImage(data.staticFallbackBase64, '首帧作为静态图可独立表达');
+        }
+        reviewFields.hidden = false;
+        updateConfirmButton();
+      } catch (error) {
+        if (lastResult === candidate) {
+          reviewFeedback.textContent = error.message;
+          reviewBtn.disabled = false;
+        }
+      }
+    }
 
     async function loadHealth() {
       try {
@@ -237,9 +309,18 @@ function buildWorkbenchHtml() {
 
     function renderResult(data) {
       lastResult = data;
+      finalReview = null;
+      reviewFields.hidden = true;
+      reviewFrames.textContent = '';
+      reviewFeedback.textContent = '';
+      reviewBtn.disabled = true;
+      document.getElementById('reviewPassed').checked = false;
+      document.getElementById('reviewSource').value = data.source || '';
+      document.getElementById('reviewLicense').value = data.license || '';
+      document.getElementById('reviewAttribution').value = data.attribution || '';
+      updateConfirmButton();
       const box = document.getElementById('previewBox');
       const meta = document.getElementById('previewMeta');
-      const confirmBtn = document.getElementById('confirmBtn');
       box.textContent = '';
 
       if (data.circuitBroken) {
@@ -253,22 +334,26 @@ function buildWorkbenchHtml() {
         img.src = 'data:' + data.mimeType + ';base64,' + data.imageBase64;
         img.alt = data.label;
         box.appendChild(img);
-        confirmBtn.disabled = false;
+        reviewBtn.disabled = false;
       } else {
         box.textContent = '无可用图像';
         confirmBtn.disabled = true;
       }
 
       const lines = [
-        '<strong>词语：</strong>' + (data.label || '-'),
-        '<strong>状态 / 层级：</strong>' + (data.status || '-') + ' / ' + (data.tier || '-'),
-        '<strong>缓存命中：</strong>' + (data.cacheHit ? '是 (hit=' + (data.hitCount || 1) + ')' : '否'),
-        '<strong>媒体类型：</strong>' + (data.mimeType || '-'),
-        '<strong>需升级 Tier-2 基准重绘：</strong>' + (data.needsRegenFallback ? '建议重绘' : 'Tier-1 已可用'),
-        '<strong>耗时：</strong>' + (data.metrics && data.metrics.totalMs != null ? data.metrics.totalMs + ' ms' : (data.metrics && data.metrics.renderMs != null ? data.metrics.renderMs + ' ms' : '-')),
-        '<strong>许可署名：</strong>' + (data.license || '-')
+        '词语：' + (data.label || '-'),
+        '状态 / 层级：' + (data.status || '-') + ' / ' + (data.tier || '-'),
+        '缓存命中：' + (data.cacheHit ? '是 (hit=' + (data.hitCount || 1) + ')' : '否'),
+        '媒体类型：' + (data.mimeType || '-'),
+        '需升级 Tier-2 基准重绘：' + (data.needsRegenFallback ? '建议重绘' : 'Tier-1 已可用'),
+        '耗时：' + (data.metrics && data.metrics.totalMs != null ? data.metrics.totalMs + ' ms' : (data.metrics && data.metrics.renderMs != null ? data.metrics.renderMs + ' ms' : '-')),
+        '许可署名：' + (data.license || '-')
       ];
-      meta.innerHTML = lines.join('<br/>');
+      meta.replaceChildren(...lines.map(line => {
+        const div = document.createElement('div');
+        div.textContent = line;
+        return div;
+      }));
     }
 
     async function resolveWord(label) {
@@ -294,7 +379,7 @@ function buildWorkbenchHtml() {
     }
 
     async function confirmCurrent() {
-      if (!lastResult || !lastResult.imageBase64) return;
+      if (confirmBtn.disabled) return;
       const res = await fetch(API_BASE + '/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -302,15 +387,25 @@ function buildWorkbenchHtml() {
           label: lastResult.label,
           mimeType: lastResult.mimeType,
           imageBase64: lastResult.imageBase64,
-          svg: lastResult.svg,
           tier: lastResult.tier || 'tier1_composed',
           recipe: lastResult.recipe,
-          license: lastResult.license,
-          attribution: lastResult.attribution
+          source: document.getElementById('reviewSource').value,
+          license: document.getElementById('reviewLicense').value,
+          attribution: document.getElementById('reviewAttribution').value,
+          reviewedBy: document.getElementById('reviewer').value,
+          reviewedAt: new Date().toISOString(),
+          assetSha256: finalReview.assetSha256,
+          frameReviewStatus: finalReview.frames.length ? 'passed' : 'not_applicable',
+          reviewedFrameCount: finalReview.frames.length,
+          staticFallbackVerified: Boolean(finalReview.staticFallbackBase64)
         })
       });
       if (res.ok) {
+        reviewFeedback.textContent = '终审已登记并入库。';
         await refreshCache();
+      } else {
+        const data = await res.json();
+        reviewFeedback.textContent = data.error.message;
       }
     }
 
@@ -328,7 +423,8 @@ function buildWorkbenchHtml() {
         const row = document.createElement('div');
         row.className = 'cache-item';
         const info = document.createElement('span');
-        info.textContent = item.normalized_label + ' [' + item.media_type + ' / 命中 ' + item.hit_count + ']';
+        info.textContent = item.normalized_label + ' [' + item.media_type + ' / 命中 ' + item.hit_count + ']' +
+          (item.final_reviewed ? '' : ' 待补终审');
         const del = document.createElement('button');
         del.className = 'danger';
         del.textContent = '删除';
@@ -366,6 +462,23 @@ function buildWorkbenchHtml() {
     document.getElementById('resolveBtn').onclick = () => resolveWord(document.getElementById('labelInput').value);
     document.getElementById('composeStaticBtn').onclick = () => composeStatic(document.getElementById('labelInput').value);
     document.getElementById('confirmBtn').onclick = confirmCurrent;
+    reviewBtn.onclick = prepareReview;
+    reviewFields.addEventListener('input', updateConfirmButton);
+    document.getElementById('reviewImport').onchange = event => {
+      const file = event.target.files[0];
+      const label = document.getElementById('labelInput').value.trim();
+      event.target.value = '';
+      if (!file) return;
+      if (!label || file.size > 128 * 1024 || !['image/gif', 'image/webp'].includes(file.type)) {
+        reviewFeedback.textContent = '请填写词语并选择不超过 128 KiB 的 GIF 或 WebP 成品。';
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => renderResult({
+        label, mimeType: file.type, imageBase64: reader.result.split(',')[1], status: '待终审'
+      });
+      reader.readAsDataURL(file);
+    };
     document.getElementById('refreshCacheBtn').onclick = refreshCache;
     document.getElementById('partSearchBtn').onclick = () => searchParts(document.getElementById('partQueryInput').value);
     document.querySelectorAll('.preset-btn').forEach(btn => {
@@ -390,6 +503,7 @@ function buildWorkbenchHtml() {
 function createWorkbenchApp({
   dbPath = ':memory:',
   imageEditClient = null,
+  localPhotoEditor = null,
   vlmClient = null,
   vectorizerOptions,
   bgeModelPath,
@@ -399,6 +513,7 @@ function createWorkbenchApp({
   const runtime = createDefaultPictogramCompositionRuntime({
     cacheDbPath: dbPath,
     imageEditClient,
+    localPhotoEditor,
     vlmClient,
     vectorizerOptions,
     bgeModelPath,

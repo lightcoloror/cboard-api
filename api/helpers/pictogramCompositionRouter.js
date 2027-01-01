@@ -14,6 +14,8 @@ const {
   sanitizeCompositionLabel
 } = require('./pictogramComposer');
 const { DEFAULT_ALLOWED_ORIGINS } = require('./pictogramCompositionRuntime');
+const { mulberrySource } = require('./pictogramWorkbenchPipeline');
+const { prepareFinalAsset } = require('./pictogramFinalReview');
 
 const PART_ID_RE = /^[a-zA-Z0-9_,-]{1,120}$/;
 const DEV_SCOPE_ID_RE = /^[a-zA-Z0-9:_-]{1,64}$/;
@@ -70,6 +72,19 @@ function clampSearchLimit(value) {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return 8;
   return Math.max(1, Math.min(20, Math.round(parsed)));
+}
+
+function readReviewImage(body) {
+  const imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64.replace(/\s+/g, '') : '';
+  const mimeType = typeof body.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : 'image/png';
+  if (!imageBase64 || imageBase64.length > 4 * 1024 * 1024 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(imageBase64)) {
+    throw createRouterError('INVALID_INPUT', '须提供有效且大小合规的 imageBase64', 400);
+  }
+  if (!ALLOWED_CONFIRM_MIME_TYPES.has(mimeType)) {
+    throw createRouterError('INVALID_MIME_TYPE', '不支持该终审图片格式', 400);
+  }
+  return { imageBuffer: Buffer.from(imageBase64, 'base64'), mimeType };
 }
 
 function createPictogramCompositionRouter({
@@ -301,6 +316,7 @@ function createPictogramCompositionRouter({
           pngBase64,
           gifBase64,
           license: composed.recipe.license,
+          source: mulberrySource(composed.recipe),
           attribution: composed.recipe.attribution,
           metrics: composed.metrics
         });
@@ -314,6 +330,8 @@ function createPictogramCompositionRouter({
     withProtection(
       async (req, res) => {
         const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const caregiverPhotoBase64 = body.caregiverPhotoBase64;
+        delete body.caregiverPhotoBase64;
         const label = sanitizeCompositionLabel(typeof body.label === 'string' ? body.label : '');
         if (!label) {
           throw createRouterError('INVALID_LABEL', 'label is required (1-24 chars)', 400);
@@ -332,6 +350,9 @@ function createPictogramCompositionRouter({
             allowedSynonyms: Array.isArray(body.allowedSynonyms) ? body.allowedSynonyms : undefined,
             forbiddenConfusions: Array.isArray(body.forbiddenConfusions) ? body.forbiddenConfusions : undefined,
             registeredPersonNames: Array.isArray(body.registeredPersonNames) ? body.registeredPersonNames : undefined,
+            caregiverPhotoBase64,
+            caregiverPhotoConsent: body.caregiverPhotoConsent,
+            caregiverPhotoDeidentified: body.caregiverPhotoDeidentified,
             containsPersonalPhoto: Boolean(body.containsPersonalPhoto),
             hasRealPersonAvatar: Boolean(body.hasRealPersonAvatar),
             devicePrivatePhoto: Boolean(body.devicePrivatePhoto)
@@ -357,6 +378,13 @@ function createPictogramCompositionRouter({
           planner: result.planner || null,
           license: result.license || null,
           attribution: result.attribution || null,
+          source: result.source || null,
+          reviewedBy: result.reviewedBy || null,
+          reviewedAt: result.reviewedAt || null,
+          assetSha256: result.assetSha256 || null,
+          frameReviewStatus: result.frameReviewStatus || null,
+          staticFallbackVerified: result.staticFallbackVerified === true,
+          staticFallbackBase64: result.staticFallbackBase64 || null,
           hitCount: result.hitCount || null,
           metrics: result.metrics || null
         });
@@ -366,31 +394,45 @@ function createPictogramCompositionRouter({
   );
 
   router.post(
+    '/review-preview',
+    withProtection(async (req, res) => {
+      const { imageBuffer, mimeType } = readReviewImage(req.body || {});
+      const asset = await prepareFinalAsset(imageBuffer, mimeType, true);
+      return res.status(200).json({
+        assetSha256: asset.assetSha256,
+        mimeType: asset.contentType,
+        imageBase64: asset.buffer.toString('base64'),
+        frameReviewStatus: asset.animated ? 'pending' : 'not_applicable',
+        frames: asset.frames,
+        staticFallbackBase64: asset.staticFallback?.toString('base64') || null
+      });
+    }, { requireJson: true })
+  );
+
+  router.post(
     '/confirm',
     withProtection(
       async (req, res) => {
         const body = req.body && typeof req.body === 'object' ? req.body : {};
         const label = sanitizeCompositionLabel(typeof body.label === 'string' ? body.label : '');
-        const imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64.replace(/\s+/g, '') : '';
-        const mimeType = typeof body.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : 'image/png';
-
-        if (!label || !imageBase64 || imageBase64.length > 4 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(imageBase64)) {
-          throw createRouterError('INVALID_INPUT', 'label and bounded valid imageBase64 are required', 400);
-        }
-        if (!ALLOWED_CONFIRM_MIME_TYPES.has(mimeType)) {
-          throw createRouterError('INVALID_MIME_TYPE', 'Unsupported mimeType for confirmation', 400);
-        }
+        if (!label) throw createRouterError('INVALID_LABEL', '须提供图卡词语', 400);
+        const image = readReviewImage(body);
 
         const saved = await pipeline.confirmAndCache({
           scopeId: req.pictogramScopeId,
           label,
-          mimeType,
-          imageBuffer: Buffer.from(imageBase64, 'base64'),
-          svg: typeof body.svg === 'string' ? body.svg : null,
+          ...image,
           tier: typeof body.tier === 'string' && body.tier.trim() ? body.tier.trim() : 'confirmed_custom',
           recipe: body.recipe || null,
           iconicity: body.iconicity || null,
           license: typeof body.license === 'string' ? body.license : null,
+          source: body.source,
+          reviewedBy: req.user ? req.pictogramScopeId : body.reviewedBy,
+          reviewedAt: body.reviewedAt,
+          assetSha256: body.assetSha256,
+          frameReviewStatus: body.frameReviewStatus,
+          reviewedFrameCount: body.reviewedFrameCount,
+          staticFallbackVerified: body.staticFallbackVerified,
           attribution: typeof body.attribution === 'string' ? body.attribution : null
         });
 

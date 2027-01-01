@@ -142,6 +142,7 @@ function createDefaultPictogramCompositionRuntime(options = {}) {
 
   const pipeline = createTwoTierPictogramPipeline({
     imageEditClient,
+    localPhotoEditor: options.localPhotoEditor,
     vlmClient,
     vlmModel,
     cache,

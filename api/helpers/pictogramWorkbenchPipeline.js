@@ -7,13 +7,12 @@ const path = require('path');
 const sharp = require('sharp');
 const Database = require('better-sqlite3');
 const { loadCleanMulberrySvg } = require('./mulberryPartIndex');
+const { prepareFinalAsset, readFinalReview } = require('./pictogramFinalReview');
 
 const {
   MAX_PICTOGRAM_IMAGE_BYTES,
-  isGif89aBuffer,
   isPngBuffer,
-  normalizeAnimatedPictogramImage,
-  normalizePublicPictogramImage
+  normalizeAnimatedPictogramImage
 } = require('./pictogramImage');
 const {
   composeMissingPictogram,
@@ -40,18 +39,64 @@ function createPipelineError(message, status = 500, code = 'PICTOGRAM_PIPELINE_E
   return err;
 }
 
+function hasCaregiverReference(input) {
+  return input.caregiverPhotoBase64 !== undefined || input.containsPersonalPhoto ||
+    input.hasRealPersonAvatar || input.devicePrivatePhoto;
+}
+
 function assertNoPersonalIdentityLeak(input = {}) {
-  if (
-    input.containsPersonalPhoto ||
-    input.hasRealPersonAvatar ||
-    input.devicePrivatePhoto
-  ) {
+  if (hasCaregiverReference(input) && (
+    input.caregiverPhotoConsent !== true || input.caregiverPhotoDeidentified !== true
+  )) {
     throw createPipelineError(
-      'Personal photos cannot be uploaded for cloud image editing',
+      '使用家属实拍参考图前，须明确同意本机处理并确认已脱敏',
       403,
       'PRIVACY_PERSONAL_PHOTO_BLOCKED'
     );
   }
+}
+
+async function editCaregiverReference(input, localPhotoEditor, label) {
+  assertNoPersonalIdentityLeak(input);
+  const encoded = input.caregiverPhotoBase64;
+  if (typeof encoded !== 'string' || !encoded.length || encoded.length > MAX_PICTOGRAM_IMAGE_BYTES ||
+      encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+    throw createPipelineError('请提供有效且大小合规的脱敏参考图', 400, 'INVALID_CAREGIVER_PHOTO');
+  }
+  if (typeof localPhotoEditor !== 'function') {
+    throw createPipelineError('当前未启用家属实拍本机处理', 403, 'LOCAL_PHOTO_EDITOR_DISABLED');
+  }
+
+  const original = Buffer.from(encoded, 'base64');
+  let clean;
+  let card;
+  try {
+    const photo = sharp(original, { failOn: 'warning', limitInputPixels: 16 * 1024 * 1024 });
+    const { format, pages = 1 } = await photo.metadata();
+    if (!['png', 'jpeg', 'webp'].includes(format) || pages !== 1) throw new Error('Unsupported reference');
+    clean = await photo.rotate().resize(CANVAS_SIZE, CANVAS_SIZE, {
+      fit: 'inside', withoutEnlargement: true
+    }).png().toBuffer();
+  } catch (_) {
+    throw createPipelineError('参考图须为可解码的静态 PNG、JPEG 或 WebP', 400, 'INVALID_CAREGIVER_PHOTO');
+  } finally {
+    original.fill(0);
+  }
+  try {
+    const result = await localPhotoEditor({ label, referencePngBuffer: clean });
+    if (!Buffer.isBuffer(result) || !isPngBuffer(result) ||
+        result.equals(clean)) throw new Error('Invalid derived image');
+    card = await finalizeRefinedStaticCard(result, label, { includeLabel: input.includeLabel !== false });
+  } catch (_) {
+    throw createPipelineError('家属参考图本机处理失败', 502, 'LOCAL_PHOTO_EDIT_FAILED');
+  } finally {
+    clean.fill(0);
+  }
+  return {
+    status: 'ready_for_caregiver_confirm', tier: 'local_photo_draft', needsCaregiverConfirm: true,
+    label, mimeType: 'image/png', mediaType: 'image',
+    imageBase64: card.cardPngBuffer.toString('base64'), source: 'local-caregiver-reference'
+  };
 }
 
 function anonymizePersonReferenceLabel(label, registeredPersonNames = []) {
@@ -78,6 +123,11 @@ function anonymizePersonReferenceLabel(label, registeredPersonNames = []) {
   }
 
   return { sanitizedLabel, replacements };
+}
+
+function mulberrySource(recipe) {
+  const parts = recipe.sourceParts.map(part => part.partId).join(', ');
+  return parts ? 'Mulberry: ' + parts : null;
 }
 
 function buildRefinedOverlaySvg(label, badgeText = '基准重绘') {
@@ -293,11 +343,17 @@ function createConfirmedPictogramCache({ dbPath = ':memory:' } = {}) {
       iconicity_json TEXT,
       license TEXT,
       attribution TEXT,
+      final_review_json TEXT,
       confirmed_at TEXT NOT NULL,
       hit_count INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (scope_id, normalized_label)
     );
   `);
+  db.transaction(() => {
+    if (!db.pragma('table_info(confirmed_pictograms)').some(column => column.name === 'final_review_json')) {
+      db.exec('ALTER TABLE confirmed_pictograms ADD COLUMN final_review_json TEXT');
+    }
+  }).immediate();
 
   const selectStmt = db.prepare(
     'SELECT * FROM confirmed_pictograms WHERE scope_id = ? AND normalized_label = ?'
@@ -308,14 +364,14 @@ function createConfirmedPictogramCache({ dbPath = ':memory:' } = {}) {
   const upsertStmt = db.prepare(`
     INSERT OR REPLACE INTO confirmed_pictograms (
       scope_id, normalized_label, mime_type, media_type, image_blob, svg_text,
-      tier, recipe_json, iconicity_json, license, attribution, confirmed_at, hit_count
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+      tier, recipe_json, iconicity_json, license, attribution, confirmed_at, final_review_json, hit_count
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
   `);
   const deleteStmt = db.prepare(
     'DELETE FROM confirmed_pictograms WHERE scope_id = ? AND normalized_label = ?'
   );
   const listStmt = db.prepare(
-    'SELECT scope_id, normalized_label, mime_type, media_type, tier, confirmed_at, hit_count FROM confirmed_pictograms WHERE scope_id = ? ORDER BY confirmed_at DESC'
+    'SELECT scope_id, normalized_label, mime_type, media_type, tier, confirmed_at, hit_count, final_review_json IS NOT NULL AS final_reviewed FROM confirmed_pictograms WHERE scope_id = ? ORDER BY confirmed_at DESC'
   );
 
   function parseScopeAndLabel(scopeId, rawLabel) {
@@ -330,7 +386,7 @@ function createConfirmedPictogramCache({ dbPath = ':memory:' } = {}) {
     getConfirmed(scopeId, rawLabel) {
       const { scope, label } = parseScopeAndLabel(scopeId, rawLabel);
       const row = selectStmt.get(scope, label);
-      if (!row) return null;
+      if (!row || !row.final_review_json) return null;
       hitStmt.run(scope, label);
       const nextHits = Number(row.hit_count || 0) + 1;
       const imageBuffer = Buffer.from(row.image_blob);
@@ -341,12 +397,13 @@ function createConfirmedPictogramCache({ dbPath = ':memory:' } = {}) {
         mediaType: row.media_type,
         imageBuffer,
         imageBase64: imageBuffer.toString('base64'),
-        svg: row.svg_text || null,
+        svg: null,
         tier: row.tier,
         recipe: row.recipe_json ? JSON.parse(row.recipe_json) : null,
         iconicity: row.iconicity_json ? JSON.parse(row.iconicity_json) : null,
         license: row.license || null,
         attribution: row.attribution || null,
+        ...JSON.parse(row.final_review_json),
         confirmedAt: row.confirmed_at,
         hitCount: nextHits,
         cacheHit: true
@@ -365,16 +422,10 @@ function createConfirmedPictogramCache({ dbPath = ':memory:' } = {}) {
         throw createPipelineError('imageBuffer is required to cache confirmed pictogram', 400, 'INVALID_IMAGE');
       }
 
-      const wantGif = record.mimeType === 'image/gif';
-      if (wantGif && !isGif89aBuffer(rawBuf)) {
-        throw createPipelineError('Expected valid GIF89a bytes for image/gif cache entry', 400, 'INVALID_IMAGE');
-      }
-
-      const normalized = await normalizePublicPictogramImage(rawBuf, {
-        allowAnimatedGif: wantGif
-      });
+      const normalized = await prepareFinalAsset(rawBuf, record.mimeType);
+      const review = readFinalReview(record, normalized);
       const confirmedAt = new Date().toISOString();
-      const mediaType = normalized.contentType === 'image/gif' ? 'gif' : 'image';
+      const mediaType = normalized.animated ? normalized.contentType.split('/')[1] : 'image';
 
       upsertStmt.run(
         scope,
@@ -382,13 +433,17 @@ function createConfirmedPictogramCache({ dbPath = ':memory:' } = {}) {
         normalized.contentType,
         mediaType,
         normalized.buffer,
-        record.svg || null,
+        null,
         record.tier || 'confirmed_custom',
         record.recipe ? JSON.stringify(record.recipe) : null,
         record.iconicity ? JSON.stringify(record.iconicity) : null,
-        record.license || null,
+        review.license,
         record.attribution || null,
-        confirmedAt
+        confirmedAt,
+        JSON.stringify({
+          ...review,
+          staticFallbackBase64: normalized.staticFallback?.toString('base64') || null
+        })
       );
 
       return {
@@ -399,6 +454,7 @@ function createConfirmedPictogramCache({ dbPath = ':memory:' } = {}) {
         mediaType,
         bytes: normalized.buffer.length,
         tier: record.tier || 'confirmed_custom',
+        ...review,
         confirmedAt
       };
     },
@@ -423,6 +479,7 @@ function createConfirmedPictogramCache({ dbPath = ':memory:' } = {}) {
 
 function createTwoTierPictogramPipeline({
   imageEditClient = null,
+  localPhotoEditor = null,
   vlmClient = null,
   vlmModel = '',
   cache = null,
@@ -435,6 +492,10 @@ function createTwoTierPictogramPipeline({
       const label = sanitizeCompositionLabel(input.label);
       if (!label) {
         throw createPipelineError('label is required', 400, 'INVALID_LABEL');
+      }
+      if (hasCaregiverReference(input)) {
+        const { sanitizedLabel } = anonymizePersonReferenceLabel(label, input.registeredPersonNames);
+        return editCaregiverReference(input, localPhotoEditor, sanitizedLabel);
       }
 
       const scopeId = String(input.scopeId || '').trim();
@@ -459,6 +520,13 @@ function createTwoTierPictogramPipeline({
             gate: hit.iconicity,
             license: hit.license,
             attribution: hit.attribution,
+            source: hit.source,
+            reviewedBy: hit.reviewedBy,
+            reviewedAt: hit.reviewedAt,
+            assetSha256: hit.assetSha256,
+            frameReviewStatus: hit.frameReviewStatus,
+            staticFallbackVerified: hit.staticFallbackVerified,
+            staticFallbackBase64: hit.staticFallbackBase64,
             hitCount: hit.hitCount,
             metrics: { totalMs: Date.now() - t0 }
           };
@@ -533,6 +601,7 @@ function createTwoTierPictogramPipeline({
           recipe: tier1.recipe,
           planner: plannerMeta,
           license: tier1.recipe.license,
+          source: mulberrySource(tier1.recipe),
           attribution: tier1.recipe.attribution,
           sourceParts: tier1.recipe.sourceParts,
           metrics: { ...tier1.metrics, totalMs: Date.now() - t0 }
@@ -654,6 +723,7 @@ function createTwoTierPictogramPipeline({
         gate,
         anonymization,
         license: 'Device-Private Generated (Ref: Mulberry CC BY-SA 2.0)',
+        source: ['AI redraw', mulberrySource(tier1.recipe)].filter(Boolean).join(' · '),
         attribution: tier1.recipe.attribution,
         usage: (editRes && editRes.usage) || null,
         metrics: {
@@ -705,6 +775,9 @@ function createPictogramPipelineController({ pipeline } = {}) {
             allowedSynonyms: body.allowedSynonyms,
             forbiddenConfusions: body.forbiddenConfusions,
             registeredPersonNames: body.registeredPersonNames,
+            caregiverPhotoBase64: body.caregiverPhotoBase64,
+            caregiverPhotoConsent: body.caregiverPhotoConsent,
+            caregiverPhotoDeidentified: body.caregiverPhotoDeidentified,
             containsPersonalPhoto: Boolean(body.containsPersonalPhoto),
             hasRealPersonAvatar: Boolean(body.hasRealPersonAvatar),
             devicePrivatePhoto: Boolean(body.devicePrivatePhoto)
@@ -729,6 +802,12 @@ function createPictogramPipelineController({ pipeline } = {}) {
           recipe: result.recipe || null,
           license: result.license || null,
           attribution: result.attribution || null,
+          source: result.source || null,
+          reviewedBy: result.reviewedBy || null,
+          reviewedAt: result.reviewedAt || null,
+          assetSha256: result.assetSha256 || null,
+          frameReviewStatus: result.frameReviewStatus || null,
+          staticFallbackVerified: result.staticFallbackVerified === true,
           hitCount: result.hitCount || null,
           metrics: result.metrics || null
         });
@@ -740,6 +819,8 @@ function createPictogramPipelineController({ pipeline } = {}) {
             code: error.code || undefined
           }
         });
+      } finally {
+        delete body.caregiverPhotoBase64;
       }
     },
 
@@ -761,11 +842,18 @@ function createPictogramPipelineController({ pipeline } = {}) {
           label,
           mimeType: body.mimeType || 'image/png',
           imageBuffer: Buffer.from(imageBase64, 'base64'),
-          svg: typeof body.svg === 'string' ? body.svg : null,
           tier: body.tier || 'confirmed_custom',
           recipe: body.recipe || null,
           iconicity: body.iconicity || null,
           license: body.license || null,
+          source: body.source,
+          reviewedBy: req.user && (req.user.id || req.user._id)
+            ? String(req.user.id || req.user._id) : body.reviewedBy,
+          reviewedAt: body.reviewedAt,
+          assetSha256: body.assetSha256,
+          frameReviewStatus: body.frameReviewStatus,
+          reviewedFrameCount: body.reviewedFrameCount,
+          staticFallbackVerified: body.staticFallbackVerified,
           attribution: body.attribution || null
         });
         return res.status(200).json(saved);
@@ -791,5 +879,6 @@ module.exports = {
   createPictogramPipelineController,
   createTwoTierPictogramPipeline,
   finalizeRefinedStaticCard,
+  mulberrySource,
   sliceTwoPanelSpriteToGif
 };

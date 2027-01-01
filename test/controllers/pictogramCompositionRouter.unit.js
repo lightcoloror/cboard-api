@@ -45,6 +45,20 @@ describe('Pictogram Composition V2 Router & Workbench (Step 4)', function () {
   let runtime;
   let app;
 
+  async function reviewFor(candidate) {
+    const preview = await request(app).post('/pictograms/v2/review-preview')
+      .set('Authorization', 'Bearer token-user-a')
+      .send({ mimeType: candidate.mimeType, imageBase64: candidate.imageBase64 })
+      .expect(200);
+    const { assetSha256, frames, staticFallbackBase64 } = preview.body;
+    return {
+      source: candidate.source, license: candidate.license, attribution: candidate.attribution,
+      reviewedAt: new Date().toISOString(), assetSha256,
+      frameReviewStatus: 'passed', reviewedFrameCount: frames.length,
+      staticFallbackVerified: Boolean(staticFallbackBase64)
+    };
+  }
+
   function mountRouter(overrides = {}) {
     const mounted = express();
     mounted.use(
@@ -181,11 +195,12 @@ describe('Pictogram Composition V2 Router & Workbench (Step 4)', function () {
         imageBase64: resolved1.body.imageBase64,
         svg: resolved1.body.svg,
         tier: resolved1.body.tier,
-        license: resolved1.body.license,
-        attribution: resolved1.body.attribution
+        ...await reviewFor(resolved1.body),
+        reviewedBy: 'spoofed-reviewer'
       });
     expect(confirmed.status).to.equal(200);
     expect(confirmed.body.saved).to.equal(true);
+    expect(confirmed.body.reviewedBy).to.equal(deriveUserScopeId({ id: 'user-a-001' }));
 
     const resolved2 = await request(app)
       .post('/pictograms/v2/resolve')
@@ -231,8 +246,9 @@ describe('Pictogram Composition V2 Router & Workbench (Step 4)', function () {
         label: '眼镜盒',
         mimeType: resA.body.mimeType,
         imageBase64: resA.body.imageBase64,
-        tier: resA.body.tier
-      });
+        tier: resA.body.tier,
+        ...await reviewFor(resA.body)
+      }).expect(200);
 
     // User B maliciously tries to pass User A's scopeId in body
     const resB = await request(app)
@@ -280,6 +296,11 @@ describe('Pictogram Composition V2 Router & Workbench (Step 4)', function () {
       .send({ label: '打伞', forceRefinement: true, containsPersonalPhoto: true });
     expect(privacyRes.status).to.equal(403);
     expect(privacyRes.body.error.code).to.equal('PRIVACY_PERSONAL_PHOTO_BLOCKED');
+    expect(privacyRes.body.error.message).to.include('脱敏');
+    await request(app).post('/pictograms/v2/resolve')
+      .set('Authorization', 'Bearer token-user-a')
+      .send({ label: '打伞', caregiverPhotoBase64: spritePng.toString('base64'), caregiverPhotoConsent: true })
+      .expect(403);
 
     const brokenRes = await request(app)
       .post('/pictograms/v2/resolve')
@@ -317,6 +338,9 @@ describe('Pictogram Composition V2 Router & Workbench (Step 4)', function () {
       expect(htmlRes.status).to.equal(200);
       expect(htmlRes.headers['content-type']).to.include('text/html');
       expect(htmlRes.text).to.include('图语家 AAC 缺词补图照护者试用工作台');
+      expect(htmlRes.text).to.include('打开终审');
+      const script = htmlRes.text.match(/<script>([\s\S]+)<\/script>/)[1];
+      expect(() => new (require('vm').Script)(script)).not.to.throw();
 
       const apiHealth = await request(wb.app).get('/api/pictograms/v2/health');
       expect(apiHealth.status).to.equal(200);

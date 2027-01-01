@@ -217,6 +217,13 @@ async function run() {
     });
 
     // 6. SQLite confirm -> page reload -> cache hit -> screenshot -> delete -> empty
+    await page.click('#reviewBtn');
+    await page.waitForSelector('#reviewFields', { state: 'visible' });
+    await page.fill('#reviewer', 'synthetic-smoke-reviewer');
+    for (const check of await page.locator('#reviewFrames input').all()) {
+      await check.check();
+    }
+    await page.check('#reviewPassed');
     await Promise.all([
       page.waitForResponse(res => res.url().includes('/api/pictograms/v2/confirm')),
       page.click('#confirmBtn')

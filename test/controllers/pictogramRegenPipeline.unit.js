@@ -5,6 +5,8 @@ const bodyParser = require('body-parser');
 const request = require('supertest');
 const sharp = require('sharp');
 const { expect } = require('chai');
+const assert = require('assert').strict;
+const { prepareFinalAsset } = require('../../api/helpers/pictogramFinalReview');
 
 const {
   anonymizePersonReferenceLabel,
@@ -39,6 +41,20 @@ async function makeSyntheticSquarePng() {
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
+async function reviewFor(bytes, mimeType) {
+  const asset = await prepareFinalAsset(bytes, mimeType);
+  return {
+    source: 'test-fixture',
+    license: 'self-authored',
+    reviewedBy: 'test-reviewer',
+    reviewedAt: new Date().toISOString(),
+    assetSha256: asset.assetSha256,
+    frameReviewStatus: 'passed',
+    reviewedFrameCount: asset.frameCount,
+    staticFallbackVerified: true
+  };
+}
+
 describe('Pictogram two-tier regeneration pipeline & SQLite cache flywheel (Step 3)', function () {
   this.timeout(25000);
 
@@ -55,6 +71,108 @@ describe('Pictogram two-tier regeneration pipeline & SQLite cache flywheel (Step
     expect(anon.sanitizedLabel).to.equal('给PERSON_2和PERSON_1倒水');
     expect(anon.replacements).to.have.lengthOf(2);
   });
+
+  it('uses only the local memory adapter for a consented, de-identified photo and clears its buffer even on error', async function () {
+    const original = await sharp(await makeSyntheticSquarePng()).withExif({
+      IFD0: { Artist: 'synthetic-test-marker' }
+    }).jpeg().toBuffer();
+    let adapterBuffer;
+    let forceError = false;
+    let calls = 0;
+    const cache = createConfirmedPictogramCache();
+    try {
+      const pipeline = createTwoTierPictogramPipeline({
+        cache,
+        imageEditClient: { editFromReference: () => assert.fail('No cloud call for family photos') },
+        localPhotoEditor: async ({ label, referencePngBuffer }) => {
+          calls += 1;
+          adapterBuffer = referencePngBuffer;
+          assert.equal(label, 'PERSON_1');
+          assert.equal((await sharp(adapterBuffer).metadata()).exif, undefined);
+          if (forceError) throw new Error('synthetic-test-marker');
+          return makeSyntheticSquarePng();
+        }
+      });
+      const input = {
+        scopeId: 'family-a', label: '张阿姨', registeredPersonNames: ['张阿姨'],
+        caregiverPhotoBase64: original.toString('base64'), caregiverPhotoDeidentified: true
+      };
+      await assert.rejects(pipeline.resolveMissingPictogram(input), { status: 403 });
+      await assert.rejects(pipeline.resolveMissingPictogram({
+        ...input, caregiverPhotoConsent: true, caregiverPhotoDeidentified: 'true'
+      }), { status: 403 });
+      assert.equal(calls, 0);
+      const authorized = { ...input, caregiverPhotoConsent: true };
+      const result = await pipeline.resolveMissingPictogram(authorized);
+      assert.equal(result.tier, 'local_photo_draft');
+      assert.equal(result.label, 'PERSON_1');
+      assert.ok(adapterBuffer.every(byte => byte === 0));
+      assert.deepEqual(cache.listScope('family-a'), []);
+      forceError = true;
+      await assert.rejects(pipeline.resolveMissingPictogram(authorized), {
+        status: 502, message: '家属参考图本机处理失败'
+      });
+      assert.equal(calls, 2);
+      assert.ok(adapterBuffer.every(byte => byte === 0));
+    } finally {
+      cache.close();
+    }
+  });
+
+  it('requires provenance and rejects reused reviews after a final raster changes', async function () {
+    const cache = createConfirmedPictogramCache();
+    try {
+      const mimeType = 'image/png';
+      const imageBuffer = await makeSyntheticSquarePng();
+      const review = await reviewFor(imageBuffer, mimeType);
+      const entry = { label: '图卡', imageBuffer, mimeType, ...review };
+      await assert.rejects(cache.saveConfirmed('scope', { ...entry, license: '' }), { code: 'PROVENANCE_REQUIRED' });
+      await assert.rejects(cache.saveConfirmed('scope', { ...entry, source: '' }), { code: 'PROVENANCE_REQUIRED' });
+      await assert.rejects(cache.saveConfirmed('scope', { ...entry, reviewedAt: '' }), { code: 'FINAL_REVIEW_REQUIRED' });
+      await assert.rejects(cache.saveConfirmed('scope', {
+        ...entry, imageBuffer: await sharp(imageBuffer).flop().png().toBuffer()
+      }), { code: 'FINAL_REVIEW_REQUIRED' });
+      assert.equal(cache.getConfirmed('scope', entry.label), null);
+    } finally {
+      cache.close();
+    }
+  });
+
+  for (const format of ['gif', 'webp']) {
+    it('requires all frames and the static fallback to pass review for ' + format, async function () {
+      const cache = createConfirmedPictogramCache();
+      try {
+        const width = 16;
+        const pixels = Buffer.concat([Buffer.alloc(width * width * 3, 14), Buffer.alloc(width * width * 3, 230)]);
+        const imageBuffer = await sharp(pixels, {
+          raw: { width, height: width * 2, channels: 3, pageHeight: width }
+        }).toFormat(format, { delay: [300, 450] }).toBuffer();
+        const mimeType = 'image/' + format;
+        const review = await reviewFor(imageBuffer, mimeType);
+        const entry = { label: '动图', imageBuffer, mimeType, ...review };
+        assert.equal(review.reviewedFrameCount, 2);
+        await assert.rejects(cache.saveConfirmed('scope', { ...entry, frameReviewStatus: 'pending' }), { code: 'ANIMATION_REVIEW_REQUIRED' });
+        await assert.rejects(cache.saveConfirmed('scope', { ...entry, reviewedFrameCount: 1 }), { code: 'ANIMATION_REVIEW_REQUIRED' });
+        await assert.rejects(cache.saveConfirmed('scope', { ...entry, staticFallbackVerified: false }), { code: 'ANIMATION_REVIEW_REQUIRED' });
+        await assert.rejects(cache.saveConfirmed('scope', { ...entry, mimeType: 'image/png' }), { code: 'INVALID_IMAGE' });
+        const preview = await prepareFinalAsset(imageBuffer, mimeType, true);
+        assert.equal(preview.frames.length, 2);
+        assert.notEqual(preview.frames[0].imageBase64, preview.frames[1].imageBase64);
+        assert.equal(preview.staticFallback.toString('base64'), preview.frames[0].imageBase64);
+        const reversed = await sharp(Buffer.concat([pixels.subarray(pixels.length / 2), pixels.subarray(0, pixels.length / 2)]), {
+          raw: { width, height: width * 2, channels: 3, pageHeight: width }
+        }).toFormat(format, { delay: [450, 300] }).toBuffer();
+        await assert.rejects(cache.saveConfirmed('scope', { ...entry, imageBuffer: reversed }), { code: 'FINAL_REVIEW_REQUIRED' });
+        const saved = await cache.saveConfirmed('scope', entry);
+        assert.equal(saved.frameReviewStatus, 'passed');
+        const stored = cache.getConfirmed('scope', entry.label);
+        assert.equal(stored.imageBuffer.equals(imageBuffer), true);
+        assert.equal(stored.staticFallbackBase64, preview.frames[0].imageBase64);
+      } finally {
+        cache.close();
+      }
+    });
+  }
 
   it('slices a 2-panel horizontal sprite into a valid 2-frame GIF89a and extracts a label-free PNG', async function () {
     const spritePng = await makeSyntheticWideSpritePng();
@@ -102,6 +220,7 @@ describe('Pictogram two-tier regeneration pipeline & SQLite cache flywheel (Step
         label: '血糖试纸',
         mimeType: 'image/png',
         imageBuffer: cardPng,
+        ...await reviewFor(cardPng, 'image/png'),
         tier: 'tier2_regenerated',
         iconicity: { passed: true, tier: 'transparent' }
       });
@@ -209,6 +328,7 @@ describe('Pictogram two-tier regeneration pipeline & SQLite cache flywheel (Step
         label: tier2Out.label,
         mimeType: tier2Out.mimeType,
         imageBuffer: tier2Out.imageBuffer,
+        ...await reviewFor(tier2Out.imageBuffer, tier2Out.mimeType),
         svg: tier2Out.svg,
         tier: tier2Out.tier,
         recipe: tier2Out.recipe,
@@ -306,6 +426,7 @@ describe('Pictogram two-tier regeneration pipeline & SQLite cache flywheel (Step
           label: '打伞',
           mimeType: resolveRes.body.mimeType,
           imageBase64: resolveRes.body.imageBase64,
+          ...await reviewFor(Buffer.from(resolveRes.body.imageBase64, 'base64'), resolveRes.body.mimeType),
           iconicity: resolveRes.body.gate
         })
         .expect(200);
