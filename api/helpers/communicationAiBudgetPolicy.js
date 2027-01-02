@@ -7,6 +7,13 @@ const LOW_BUDGET_DAILY_TEXT_MAX = 200;
 const LOW_BUDGET_MAX_CONCURRENCY = 1;
 const DEFAULT_ESTIMATED_IMAGE_COST_CNY = 0.25;
 const DEFAULT_ESTIMATED_TEXT_COST_CNY = 0.005;
+const SUPPORTED_TEXT_BUDGET_PROVIDERS = Object.freeze([
+  'dashscope-qwen',
+  'volcengine-ark',
+  'tencent-hunyuan',
+  'openai-compatible',
+  'azure-openai'
+]);
 
 function normalizeText(value) {
   return String(value || '').trim();
@@ -116,7 +123,9 @@ function getBudgetHealthSummary(
     budgetState && typeof budgetState.getState === 'function'
       ? budgetState.getState()
       : budgetState;
-  // Strictly non-secret read-only summary: never include user IDs, keys, or URLs.
+  // Strictly non-secret read-only summary across all text/image providers
+  // (including dashscope-qwen, volcengine-ark, tencent-hunyuan):
+  // never include user IDs, keys, or URLs.
   return {
     aiBudgetTier: policy.budgetTier,
     aiDailyCostCapCny: policy.dailyCostCapCny,
@@ -305,6 +314,7 @@ module.exports = {
   LOW_BUDGET_DAILY_IMAGE_MAX,
   LOW_BUDGET_DAILY_TEXT_MAX,
   LOW_BUDGET_MAX_CONCURRENCY,
+  SUPPORTED_TEXT_BUDGET_PROVIDERS,
   assertAiAllowlisted,
   createDailyBudgetGuard,
   getBudgetHealthSummary,

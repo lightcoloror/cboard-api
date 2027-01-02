@@ -67,6 +67,10 @@ const AI_ENV_KEYS = [
   'DASHSCOPE_BASE_URL',
   'VOLCENGINE_ARK_API_KEY',
   'VOLCENGINE_ARK_BASE_URL',
+  'HUNYUAN_API_KEY',
+  'HUNYUAN_BASE_URL',
+  'HUNYUAN_FAST_MODEL',
+  'HUNYUAN_SEMANTIC_MODEL',
   'AZURE_OPENAI_API_KEY',
   'AZURE_OPENAI_ENDPOINT',
   'AZURE_OPENAI_API_VERSION',
@@ -311,6 +315,16 @@ module.exports = {
   suggestCommunicationPictogramMetadata
 };
 
+function sanitizeHealthBaseUrl(rawUrl) {
+  if (!rawUrl) return '';
+  try {
+    const parsed = new URL(rawUrl);
+    return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
+  } catch (_) {
+    return '';
+  }
+}
+
 function getCommunicationAiHealth(req, res) {
   const provider = getCommunicationAiProvider();
   const pictogramGenerationProvider = getCommunicationPictogramGenerationProvider();
@@ -328,7 +342,7 @@ function getCommunicationAiHealth(req, res) {
     fastModel: provider ? provider.fastModel : '',
     semanticModel: provider ? provider.semanticModel : '',
     fastTimeoutMs: provider ? provider.fastTimeoutMs : 0,
-    baseUrl: provider ? provider.baseUrl : '',
+    baseUrl: provider ? sanitizeHealthBaseUrl(provider.baseUrl) : '',
     imageAiConfigured: Boolean(pictogramGenerationProvider),
     imageAiProvider: pictogramGenerationProvider
       ? pictogramGenerationProvider.provider

@@ -9,6 +9,9 @@ const DEFAULT_DASHSCOPE_BASE_URL =
   'https://dashscope.aliyuncs.com/compatible-mode/v1';
 const DEFAULT_VOLCENGINE_ARK_BASE_URL =
   'https://ark.cn-beijing.volces.com/api/v3';
+const DEFAULT_HUNYUAN_BASE_URL = 'https://api.hunyuan.cloud.tencent.com/v1';
+const DEFAULT_HUNYUAN_FAST_MODEL = 'hunyuan-lite';
+const DEFAULT_HUNYUAN_SEMANTIC_MODEL = 'hunyuan-turbos-latest';
 const DEFAULT_AI_MODEL = 'gpt-4o-mini';
 const DEFAULT_AI_TIMEOUT_MS = 15000;
 const DEFAULT_FAST_AI_TIMEOUT_MS = 2000;
@@ -183,6 +186,9 @@ function normalizeTextProviderName(value) {
   if (raw === 'volcengine' || raw === 'ark' || raw === 'doubao') {
     return 'volcengine';
   }
+  if (raw === 'hunyuan' || raw === 'tencent-hunyuan') {
+    return 'hunyuan';
+  }
   if (raw === 'openai-compatible' || raw === 'openai') {
     return 'openai-compatible';
   }
@@ -242,6 +248,33 @@ function resolveCommunicationAiConfig(env = process.env) {
     );
     if (!baseUrl) return null;
     return buildTextConfig('volcengine-ark', apiKey, baseUrl, model, env);
+  }
+
+  // Optional Tencent Hunyuan (OpenAI-compatible) text provider, reserved for
+  // explicit switch during WeChat Mini Program "AI 生成" category review.
+  // Requires dedicated HUNYUAN_API_KEY (fail-closed; never reuses other keys).
+  if (requested === 'hunyuan') {
+    const apiKey = normalizeText(env.HUNYUAN_API_KEY);
+    if (!apiKey) return null;
+    const baseUrl = normalizeBaseUrl(
+      env.HUNYUAN_BASE_URL,
+      DEFAULT_HUNYUAN_BASE_URL,
+      env
+    );
+    if (!baseUrl) return null;
+    const fastModel =
+      normalizeText(env.HUNYUAN_FAST_MODEL) || DEFAULT_HUNYUAN_FAST_MODEL;
+    const semanticModel =
+      normalizeText(env.HUNYUAN_SEMANTIC_MODEL) ||
+      DEFAULT_HUNYUAN_SEMANTIC_MODEL;
+    return buildTextConfig(
+      'tencent-hunyuan',
+      apiKey,
+      baseUrl,
+      semanticModel,
+      env,
+      { fastModel, semanticModel }
+    );
   }
 
   if (requested !== 'azure-openai') {
@@ -323,6 +356,9 @@ module.exports = {
   DEFAULT_AI_TIMEOUT_MS,
   DEFAULT_DASHSCOPE_BASE_URL,
   DEFAULT_FAST_AI_TIMEOUT_MS,
+  DEFAULT_HUNYUAN_BASE_URL,
+  DEFAULT_HUNYUAN_FAST_MODEL,
+  DEFAULT_HUNYUAN_SEMANTIC_MODEL,
   DEFAULT_VOLCENGINE_ARK_BASE_URL,
   createCommunicationAiProvider,
   normalizeBaseUrl,
