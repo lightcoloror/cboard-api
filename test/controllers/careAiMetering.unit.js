@@ -127,4 +127,22 @@ describe('AI quota request lifecycle', () => {
     f.res.emit('finish'); await Promise.resolve();
     assert.deepEqual(f.calls, [1]);
   });
+  it('settles zero when a 200 response completes without starting any upstream provider', async () => {
+    const f = fixture('recommendCommunicationTiles');
+    await f.middleware(f.req, f.res, () => {});
+    f.res.statusCode = 200;
+    f.res.emit('finish');
+    await Promise.resolve();
+    assert.deepEqual(f.calls, [0]);
+  });
+  it('does not double-settle on finish after controller calls releaseUnexecuted', async () => {
+    const f = fixture('recommendCommunicationTiles');
+    await f.middleware(f.req, f.res, async () => {
+      await f.req.careUsage.releaseUnexecuted();
+    });
+    f.res.statusCode = 200;
+    f.res.emit('finish');
+    await Promise.resolve();
+    assert.deepEqual(f.calls, [0]);
+  });
 });

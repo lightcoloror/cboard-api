@@ -1384,4 +1384,147 @@ describe('Dual-provider text/image (DashScope + Volcengine Seedream) and CNY 5/d
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('merges in-flight reservations safely when async budget hydration resolves late (R4 note 3)', async function() {
+    const {
+      hashBudgetUserKey
+    } = require('../../api/helpers/communicationAiBudgetPolicy');
+    const customPolicy = resolveCommunicationAiBudgetPolicy({
+      AI_DAILY_TEXT_MAX_COUNT: '50',
+      AI_POINTS_PER_TEXT: '2',
+      AI_ESTIMATED_COST_PER_TEXT_CNY: '0.01'
+    });
+    const nowDate = new Date(Date.UTC(2027, 0, 2, 10, 0, 0));
+
+    // Case 1: Delayed async store resolves with count 0 after first request already reserved 1
+    let resolveZeroLoad;
+    const savedSnapshots1 = [];
+    const delayedZeroStore = {
+      kind: 'mongo',
+      load() {
+        return new Promise(resolve => {
+          resolveZeroLoad = resolve;
+        });
+      },
+      async save(snapshot) {
+        savedSnapshots1.push(snapshot);
+      }
+    };
+    const guard1 = createDailyBudgetGuard({
+      now: () => nowDate,
+      store: delayedZeroStore
+    });
+    const t1 = guard1.reserve(customPolicy, { userId: 'early-user', kind: 'text' });
+    guard1.releaseConcurrency(t1);
+    expect(guard1.getState().textCount).to.equal(1);
+
+    resolveZeroLoad({
+      version: 1,
+      day: '2027-01-02',
+      imageCount: 0,
+      textCount: 0,
+      pointsUsed: 0,
+      estimatedSpentCny: 0,
+      users: {}
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(guard1.getState()).to.include({
+      day: '2027-01-02',
+      textCount: 1,
+      pointsUsed: 2
+    });
+    expect(guard1.getUserState('early-user')).to.include({
+      textCount: 1,
+      pointsUsed: 2
+    });
+
+    // Case 2: Delayed async store resolves with prior persisted count 5 after early request reserved +1 -> merged 6
+    let resolvePriorLoad;
+    const savedSnapshots2 = [];
+    const priorUserHash = hashBudgetUserKey('returning-user');
+    const delayedPriorStore = {
+      kind: 'mongo',
+      load() {
+        return new Promise(resolve => {
+          resolvePriorLoad = resolve;
+        });
+      },
+      async save(snapshot) {
+        savedSnapshots2.push(snapshot);
+      }
+    };
+    const guard2 = createDailyBudgetGuard({
+      now: () => nowDate,
+      store: delayedPriorStore
+    });
+    const t2 = guard2.reserve(customPolicy, { userId: 'returning-user', kind: 'text' });
+    guard2.releaseConcurrency(t2);
+    expect(guard2.getState().textCount).to.equal(1);
+
+    resolvePriorLoad({
+      version: 1,
+      day: '2027-01-02',
+      imageCount: 0,
+      textCount: 5,
+      pointsUsed: 10,
+      estimatedSpentCny: 0.05,
+      users: {
+        [priorUserHash]: {
+          imageCount: 0,
+          textCount: 5,
+          pointsUsed: 10,
+          estimatedSpentCny: 0.05
+        }
+      }
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(guard2.getState()).to.include({
+      day: '2027-01-02',
+      textCount: 6,
+      pointsUsed: 12
+    });
+    expect(guard2.getUserState('returning-user')).to.include({
+      textCount: 6,
+      pointsUsed: 12
+    });
+    // Merged snapshot must be re-persisted so DB catches up from 1 to 6
+    expect(savedSnapshots2[savedSnapshots2.length - 1].textCount).to.equal(6);
+
+    // Case 3: reset() invalidates any stale in-flight async load
+    let resolveResetLoad;
+    const delayedResetStore = {
+      kind: 'mongo',
+      load() {
+        return new Promise(resolve => {
+          resolveResetLoad = resolve;
+        });
+      },
+      async save() {}
+    };
+    const guard3 = createDailyBudgetGuard({
+      now: () => nowDate,
+      store: delayedResetStore
+    });
+    guard3.reset();
+    resolveResetLoad({
+      version: 1,
+      day: '2027-01-02',
+      imageCount: 3,
+      textCount: 9,
+      pointsUsed: 20,
+      estimatedSpentCny: 1,
+      users: {}
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(guard3.getState()).to.include({
+      textCount: 0,
+      imageCount: 0,
+      pointsUsed: 0
+    });
+  });
 });

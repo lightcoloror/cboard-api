@@ -1302,4 +1302,185 @@ describe('Communication AI controller configuration', function() {
     expect(health.value.body.aiDailyEstimatedSpentCny).to.equal(0);
     expect(health.value.body.aiActiveConcurrency).to.equal(0);
   });
+
+  it('validates dialect source text and dialect before 503/budget/Care markProviderStarted (R4 note 1)', async function() {
+    // 1) Unconfigured AI + blank text -> 400 (not 503)
+    const hEmpty = createResponseHarness();
+    let careStarts = 0;
+    await gptController.normalizeCommunicationDialectText(
+      {
+        user: { id: 'u-dialect' },
+        body: { text: '   ', dialect: 'cantonese' },
+        careUsage: { markProviderStarted: () => { careStarts += 1; } }
+      },
+      hEmpty.response
+    );
+    expect(hEmpty.value.statusCode).to.equal(400);
+    expect(hEmpty.value.body.error.code).to.equal('AI_DIALECT_INVALID_SOURCE');
+    expect(careStarts).to.equal(0);
+
+    // 2) Unconfigured AI + unsupported dialect -> 400 (not 503)
+    const hBadDialectNoAi = createResponseHarness();
+    await gptController.normalizeCommunicationDialectText(
+      {
+        user: { id: 'u-dialect' },
+        body: { text: '我想饮水', dialect: 'martian' },
+        careUsage: { markProviderStarted: () => { careStarts += 1; } }
+      },
+      hBadDialectNoAi.response
+    );
+    expect(hBadDialectNoAi.value.statusCode).to.equal(400);
+    expect(careStarts).to.equal(0);
+
+    // 3) Configured AI + unsupported dialect -> 400 before budget reserve, Care start, or upstream call
+    process.env.AI_API_KEY = 'fixture-dialect-key';
+    process.env.AI_BASE_URL = 'https://dialect-order.fixture.invalid/v1';
+    process.env.AI_MODEL = 'fixture-model';
+    process.env.AI_DAILY_TEXT_MAX_COUNT = '5';
+    const released = [];
+    const hBadDialectWithAi = createResponseHarness();
+    await gptController.normalizeCommunicationDialectText(
+      {
+        user: { id: 'u-dialect' },
+        body: { text: '我想饮水', dialect: 'unsupported-dialect' },
+        careUsage: { markProviderStarted: () => { careStarts += 1; } },
+        communicationAiTokenQuotaReservation: { id: 'res-dialect', providerStarted: false },
+        communicationAiTokenQuotaService: {
+          async releaseReservation(_resv, opts) {
+            released.push(opts);
+            return true;
+          }
+        }
+      },
+      hBadDialectWithAi.response
+    );
+    expect(hBadDialectWithAi.value.statusCode).to.equal(400);
+    expect(careStarts).to.equal(0);
+    expect(released).to.deep.equal([{ refundDaily: true }]);
+
+    const health = createResponseHarness();
+    gptController.getCommunicationAiHealth(null, health.response);
+    expect(health.value.body.aiDailyTextUsedCount).to.equal(0);
+    expect(health.value.body.aiActiveConcurrency).to.equal(0);
+  });
+
+  it('settles 0 Care points and 0 budget when recommendCommunicationTiles excludes all candidates with 0 upstream calls (R4 note 2)', async function() {
+    const crypto = require('crypto');
+    const { EventEmitter } = require('events');
+    const { createCareAiMetering } = require('../../api/helpers/careAiMetering');
+    const { createCareBudget } = require('../../api/helpers/careBudget');
+    const { createCareCrypto } = require('../../api/helpers/careCrypto');
+    const { DAY } = require('../../api/helpers/carePolicy');
+
+    process.env.AI_API_KEY = 'fixture-rec-key';
+    process.env.AI_BASE_URL = 'https://recommend-zero-care.fixture.invalid/v1';
+    process.env.AI_MODEL = 'fixture-model';
+    process.env.AI_DAILY_TEXT_MAX_COUNT = '10';
+
+    const docs = {};
+    const clone = v => (v ? JSON.parse(JSON.stringify(v)) : v);
+    const budget = createCareBudget({
+      now: () => DAY,
+      encryption: createCareCrypto({ test: crypto.randomBytes(32).toString('hex') }, 'test'),
+      store: {
+        get: async id => clone(docs[id]),
+        create: async v => {
+          if (docs[v._id]) return false;
+          docs[v._id] = clone(v);
+          return true;
+        },
+        cas: async (id, rev, v) => {
+          if (!docs[id] || docs[id].rev !== rev) return false;
+          docs[id] = { ...docs[id], ...clone(v) };
+          return true;
+        }
+      }
+    });
+    await budget.provision('fund-rec', {
+      owner: 'care-user',
+      familyId: 'fam-rec',
+      kind: 'family',
+      weeklyLimit: 100,
+      startsAt: DAY,
+      expiresAt: 30 * DAY
+    });
+
+    const settlements = [];
+    const careMiddleware = createCareAiMetering({
+      env: {
+        CARE_NEXT_ENABLED: 'true',
+        CARE_AI_PRICE_POLICY: JSON.stringify({
+          recommendCommunicationTiles: { reservationUnits: 5, fixedUnits: 1, tokensPerUnit: 100 }
+        })
+      },
+      runtimeFactory: () => ({
+        reserve: (...args) => budget.reserve(...args),
+        settle: (...args) => {
+          const p = budget.settle(...args);
+          settlements.push(p);
+          return p;
+        }
+      }),
+      authorizeProfile: async () => {}
+    });
+
+    const req = {
+      user: { id: 'care-user' },
+      headers: {
+        'x-care-funding-id': 'fund-rec',
+        'x-care-profile-id': 'profile-rec',
+        'idempotency-key': 'rec-all-excluded-1'
+      },
+      swagger: { operation: { operationId: 'recommendCommunicationTiles' } },
+      body: {
+        candidates: [
+          { id: 'tile-1', label: '喝水' },
+          { id: 'tile-2', label: '吃饭' }
+        ],
+        selectedTileIds: ['tile-1', 'tile-2'],
+        selectedLabels: ['喝水', '吃饭']
+      }
+    };
+    const res = Object.assign(new EventEmitter(), {
+      statusCode: 200,
+      headers: {},
+      body: null,
+      writableFinished: false,
+      set(k, v) {
+        this.headers[k] = v;
+        return this;
+      },
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      json(body) {
+        this.body = body;
+        this.writableFinished = true;
+        this.emit('finish');
+        return this;
+      }
+    });
+
+    let controllerCalled = false;
+    await careMiddleware(req, res, async () => {
+      controllerCalled = true;
+      await gptController.recommendCommunicationTiles(req, res);
+    });
+    await Promise.all(settlements);
+
+    expect(controllerCalled).to.equal(true);
+    expect(res.statusCode).to.equal(200);
+    expect(res.body.isOfflineFallback).to.equal(true);
+    expect(res.body.tileIds).to.deep.equal([]);
+
+    const snap = await budget.snapshot('fund-rec', 'care-user', 'profile-rec');
+    expect(snap.weeklyUsed).to.equal(0);
+    expect(snap.pendingRequests).to.have.lengthOf(0);
+
+    const health = createResponseHarness();
+    gptController.getCommunicationAiHealth(null, health.response);
+    expect(health.value.body.aiDailyTextUsedCount).to.equal(0);
+    expect(health.value.body.aiActiveConcurrency).to.equal(0);
+  });
 });

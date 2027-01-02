@@ -201,6 +201,7 @@ function createCareAiMetering({ env = process.env, runtimeFactory, authorizeProf
       }
       let observedUnits = null;
       let providerStarted = false;
+      let releasedUnexecuted = false;
       let responseBeingSaved = false;
       req.careUsage = {
         markProviderStarted() { providerStarted = true; },
@@ -215,7 +216,10 @@ function createCareAiMetering({ env = process.env, runtimeFactory, authorizeProf
         },
         // Controllers can release only a definitively unexecuted request. A lost
         // connection or provider timeout alone must never be treated as proof.
-        releaseUnexecuted: () => service.settle(fundingId, actor, requestId, 0)
+        releaseUnexecuted: () => {
+          releasedUnexecuted = true;
+          return service.settle(fundingId, actor, requestId, 0);
+        }
       };
       if (replayable) {
         const sendJson = res.json.bind(res);
@@ -224,7 +228,9 @@ function createCareAiMetering({ env = process.env, runtimeFactory, authorizeProf
           responseBeingSaved = true;
           const status = res.statusCode;
           const actual = status < 400 || observedUnits !== null
-            ? observedUnits === null ? price.fixedUnits : observedUnits
+            ? !providerStarted && observedUnits === null && status < 400
+              ? 0
+              : observedUnits === null ? price.fixedUnits : observedUnits
             : !providerStarted || [400, 401, 403, 413, 415, 422, 429].includes(status) ? 0 : null;
           if (actual === null) {
             res.set('X-Care-Usage-State', 'pending');
@@ -254,15 +260,20 @@ function createCareAiMetering({ env = process.env, runtimeFactory, authorizeProf
         };
       }
       res.once('finish', () => {
-        if (responseBeingSaved) return;
+        if (responseBeingSaved || releasedUnexecuted) return;
         // A complete provider response can still fail source-preservation or
         // other business validation. Its known usage must settle nevertheless.
         if (res.statusCode < 400 || observedUnits !== null) {
+          if (!providerStarted && observedUnits === null && res.statusCode < 400) {
+            // 0-upstream-call local fallback must not settle fixedUnits.
+            service.settle(fundingId, actor, requestId, 0).catch(() => {});
+            return;
+          }
           service.settle(fundingId, actor, requestId, observedUnits === null ? price.fixedUnits : observedUnits)
             .catch(() => { /* Durable reservation remains available for reconciliation. */ });
         } else if (!providerStarted || [400, 401, 403, 413, 415, 422, 429].includes(res.statusCode)) service.settle(fundingId, actor, requestId, 0).catch(() => {});
       });
-      res.once('close', () => { if (!responseBeingSaved && !providerStarted && !res.writableFinished) service.settle(fundingId, actor, requestId, 0).catch(() => {}); });
+      res.once('close', () => { if (!responseBeingSaved && !releasedUnexecuted && !providerStarted && !res.writableFinished) service.settle(fundingId, actor, requestId, 0).catch(() => {}); });
       return next();
     } catch (e) {
       return res.status(e.status || 503).json({ code: e.code || 'FUNDING_UNAVAILABLE' });

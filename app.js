@@ -55,6 +55,7 @@ const { fromEnvironment: loadCareEncryption } = require('./api/helpers/careCrypt
 const {
   createCommunicationOmniAudioProvider
 } = require('./api/helpers/communicationOmniAudioProvider');
+const { createClientErrorsRouter } = require('./api/helpers/clientErrors');
 const { getCommunicationDialectAsrProvider } = require('./api/controllers/gpt');
 
 const OMNI_AUDIO_ENV_KEYS = [
@@ -152,6 +153,12 @@ swaggerTools.initializeMiddleware(swaggerConfig, async function (middleware) {
   app.use('/support', require('./api/helpers/supportRequests').createSupportRouter({
     model: require('./api/models/SupportRequest'), storeClient: db, authenticate: authenticateBearer,
     enabled: () => process.env.SUPPORT_REQUESTS_ENABLED === 'true'
+  }));
+  // Anonymous, strictly whitelisted & sanitized client error intake (<= 8 KB, IP rate-limited).
+  app.use('/api/client-errors', createClientErrorsRouter({
+    storeClient: db,
+    env: process.env,
+    environment: config.env
   }));
 
   app.use(bodyParser.json({ limit: '10mb' }));

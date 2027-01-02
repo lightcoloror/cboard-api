@@ -5,6 +5,7 @@ const {
   buildLocalOfflineClarificationResponse,
   createCommunicationAi,
   isLocalOfflineClarificationRequest,
+  normalizeCommunicationDialect,
   validateDialectSourceText,
   validateResegmentText,
   validateSentenceLabels
@@ -690,6 +691,7 @@ async function recommendCommunicationTiles(req, res) {
     const communicationAi = getCommunicationAi(req, undefined, undefined, options, {
       onProviderStarted: () => {
         providerStarted = true;
+        if (req.careUsage) req.careUsage.markProviderStarted();
       },
       onUsageRecorded: () => {
         usageRecorded = true;
@@ -703,9 +705,23 @@ async function recommendCommunicationTiles(req, res) {
     }
     budgetTicket = reserveTextDailyBudget(req);
     await req.assertCommunicationTurnActive?.();
-    if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await communicationAi.recommendTiles(req.body);
     if (budgetTicket && !usageRecorded) dailyBudgetGuard.refund(budgetTicket);
+    if (!providerStarted) {
+      if (
+        req.communicationAiTokenQuotaService &&
+        req.communicationAiTokenQuotaReservation
+      ) {
+        await req.communicationAiTokenQuotaService
+          .releaseReservation(req.communicationAiTokenQuotaReservation, {
+            refundDaily: true
+          })
+          .catch(() => {});
+      }
+      if (req.careUsage && typeof req.careUsage.releaseUnexecuted === 'function') {
+        await req.careUsage.releaseUnexecuted().catch(() => {});
+      }
+    }
     await req.assertCommunicationTurnActive?.();
     return res.status(200).json(result);
   } catch (error) {
@@ -825,18 +841,35 @@ async function resegmentCommunicationText(req, res) {
 }
 
 async function normalizeCommunicationDialectText(req, res) {
+  setCommunicationPrivateResponseHeaders(res);
+  try {
+    validateDialectSourceText(req && req.body && req.body.text);
+    if (!normalizeCommunicationDialect(req && req.body && req.body.dialect)) {
+      const error = markSafeClientError(
+        new Error('Unsupported communication dialect')
+      );
+      error.status = 400;
+      throw error;
+    }
+  } catch (validationError) {
+    await releaseTokenQuotaOnFailure(req, validationError);
+    return sendCommunicationAiError(res, validationError);
+  }
+
   let budgetTicket = null;
   let usageRecorded = false;
   let providerStarted = false;
   const communicationAi = getCommunicationAi(req, undefined, undefined, undefined, {
     onProviderStarted: () => {
       providerStarted = true;
+      if (req.careUsage) req.careUsage.markProviderStarted();
     },
     onUsageRecorded: () => {
       usageRecorded = true;
     }
   });
   if (!communicationAi) {
+    await releaseTokenQuotaOnFailure(req, { status: 503 });
     return sendCommunicationAiError(res, {
       status: 503,
       message: 'Communication AI is not configured'
@@ -844,13 +877,10 @@ async function normalizeCommunicationDialectText(req, res) {
   }
 
   try {
-    validateDialectSourceText(req && req.body && req.body.text);
     budgetTicket = reserveTextDailyBudget(req);
     await req.assertCommunicationTurnActive?.();
-    if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await communicationAi.normalizeDialectText(req.body);
     await req.assertCommunicationTurnActive?.();
-    setCommunicationPrivateResponseHeaders(res);
     return res.status(200).json(result);
   } catch (error) {
     if (

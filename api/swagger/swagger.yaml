@@ -1515,6 +1515,39 @@ paths:
           description: API is running but the database is not ready
           schema:
             $ref: "#/definitions/ServiceHealth"
+  /api/client-errors:
+    x-swagger-router-controller: clientErrors
+    post:
+      operationId: reportClientError
+      description: Anonymous, privacy-compliant client error intake for Web, Beta, and WeChat Mini Program. Enforces strict field whitelist, PII/token/media stripping, 8 KB payload cap, and per-IP rate limiting.
+      parameters:
+        - name: report
+          in: body
+          required: true
+          description: Whitelisted anonymous client error payload (at most 8 KB)
+          schema:
+            $ref: "#/definitions/ClientErrorReport"
+      responses:
+        "202":
+          description: Sanitized error report accepted
+          schema:
+            $ref: "#/definitions/ClientErrorAcceptedResponse"
+        "400":
+          description: Invalid client error payload
+          schema:
+            $ref: "#/definitions/ErrorResponse"
+        "413":
+          description: Payload exceeds 8 KB limit
+          schema:
+            $ref: "#/definitions/ErrorResponse"
+        "415":
+          description: Content-Type must be application/json
+          schema:
+            $ref: "#/definitions/ErrorResponse"
+        "429":
+          description: Per-IP client error rate limit exceeded
+          schema:
+            $ref: "#/definitions/ErrorResponse"
   /analytics/batchGet:
     x-swagger-router-controller: analytics
     post:
@@ -6918,3 +6951,57 @@ definitions:
           type: array
           items:
             type: string
+  ClientErrorReport:
+    type: object
+    required:
+      - channel
+    properties:
+      appVersion:
+        type: string
+        maxLength: 64
+        description: Client application version identifier
+      channel:
+        type: string
+        enum: [web, weapp, beta]
+        description: Client distribution channel
+      route:
+        type: string
+        maxLength: 512
+        description: Client route path; query strings and hashes are stripped server-side
+      errorName:
+        type: string
+        maxLength: 160
+        description: Error class or short name
+      errorCode:
+        type: string
+        maxLength: 64
+        description: Application or network error code
+      message:
+        type: string
+        maxLength: 4096
+        description: Error message; PII, credentials, media, and long Chinese sentences are stripped and truncated to 200 characters
+      stack:
+        type: string
+        maxLength: 8192
+        description: Error stack trace; only sanitized top 10 file name and line frames are kept
+      platform:
+        type: string
+        maxLength: 128
+        description: Client platform identifier
+      timestamp:
+        type: string
+        maxLength: 64
+        description: Client-reported ISO-8601 timestamp
+  ClientErrorAcceptedResponse:
+    type: object
+    required:
+      - accepted
+      - id
+      - receivedAt
+    properties:
+      accepted:
+        type: boolean
+      id:
+        type: string
+      receivedAt:
+        type: string
