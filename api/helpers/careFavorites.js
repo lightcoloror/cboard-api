@@ -14,6 +14,10 @@ function createCareFavorites({ store, encryption, now = Date.now }) {
   return {
     async list(owner) { const { state } = await load(owner); return Object.values(state.favorites || {}); },
     async get(owner, favoriteId) { const { state } = await load(owner); return (state.favorites || {})[favoriteId] || null; },
+    async hasReceipt(owner, actor, operationId) {
+      const { state } = await load(owner);
+      return Boolean(state.favoriteReceipts && state.favoriteReceipts[`${actor}:${operationId}`]);
+    },
     async audit(owner, profileId) { const { state } = await load(owner); return (state.favoriteAudit || []).filter(item => item.profileId === profileId); },
     async write(owner, actor, body, profileId, access = {}) {
       if (!valid(body.resourceId) || !valid(body.operationId) || !Number.isSafeInteger(body.baseVersion) || body.baseVersion < 0 || !['put', 'delete'].includes(body.action)) fail(400, 'INVALID_FAVORITE');
@@ -22,6 +26,7 @@ function createCareFavorites({ store, encryption, now = Date.now }) {
         ...(access.sharedId !== undefined ? { sharedId: access.sharedId, sharedVersion: access.sharedVersion } : {}) };
       const fingerprint = crypto.createHash('sha256').update(JSON.stringify({ body, profileId })).digest('hex');
       const key = `${actor}:${body.operationId}`;
+      const profileRevision = Number.isSafeInteger(access.profileRevision) ? access.profileRevision : undefined;
       for (let attempt = 0; attempt < 8; attempt++) {
         const { doc, state } = await load(owner);
         state.favorites = state.favorites || {};
@@ -33,13 +38,63 @@ function createCareFavorites({ store, encryption, now = Date.now }) {
         }
         const old = state.favorites[body.resourceId];
         if (old && old.profileId !== profileId) fail(403, 'FAVORITE_SCOPE_DENIED');
-        if ((old ? old.version : 0) !== body.baseVersion || (old && old.deleted)) return { conflict: true, current: old || null };
+        if (access.expectedRevision !== undefined && profileRevision !== undefined && profileRevision !== access.expectedRevision) {
+          return {
+            conflict: true,
+            code: 'CARE_SYNC_CONFLICT',
+            reason: 'REVISION_MISMATCH',
+            expectedRevision: access.expectedRevision,
+            currentRevision: profileRevision,
+            cursor: profileRevision,
+            currentVersion: old ? old.version : 0,
+            current: old || null,
+            operationId: body.operationId
+          };
+        }
+        if ((old ? old.version : 0) !== body.baseVersion || (old && old.deleted)) {
+          const currentRevision = profileRevision !== undefined ? profileRevision : (doc ? doc.rev : 0);
+          return {
+            conflict: true,
+            code: 'CARE_SYNC_CONFLICT',
+            reason: old && old.deleted ? 'RESOURCE_DELETED' : 'VERSION_MISMATCH',
+            currentRevision,
+            cursor: currentRevision,
+            currentVersion: old ? old.version : 0,
+            current: old || null,
+            operationId: body.operationId
+          };
+        }
+        const at = now();
+        const previousVersion = old ? old.version : 0;
         const resource = { id: body.resourceId, owner, profileId, version: body.baseVersion + 1,
-          deleted: body.action === 'delete', value: body.action === 'delete' ? null : clone(body.value), updatedAt: now(), updatedBy: actor };
+          deleted: body.action === 'delete', value: body.action === 'delete' ? null : clone(body.value), updatedAt: at, updatedBy: actor };
         state.favorites[body.resourceId] = resource;
         const result = { resource };
         state.favoriteReceipts[key] = { fingerprint, result };
-        state.favoriteAudit = [...(state.favoriteAudit || []), { actor, action: `favorite.${body.action}`, target: body.resourceId, profileId, revision: resource.version, at: now() }];
+        const changeType = body.action === 'delete' ? 'delete' : (old ? 'update' : 'create');
+        state.favoriteAudit = [...(state.favoriteAudit || []), {
+          actor,
+          action: `favorite.${body.action}`,
+          kind: 'personalFavorite',
+          changeType,
+          target: body.resourceId,
+          profileId,
+          previousVersion,
+          version: resource.version,
+          revision: resource.version,
+          at,
+          summary: {
+            actor,
+            at,
+            action: `favorite.${body.action}`,
+            kind: 'personalFavorite',
+            changeType,
+            target: body.resourceId,
+            revision: resource.version,
+            previousVersion,
+            version: resource.version
+          }
+        }];
         if (Buffer.byteLength(JSON.stringify(state)) > 5 * 1024 * 1024) fail(413, 'ACCOUNT_CAPACITY_REACHED');
         const value = { _id: owner, rev: doc ? doc.rev + 1 : 0, sealed: encryption.seal(state, `account:${owner}`) };
         if (doc ? await store.casAccount(owner, doc.rev, value, context) : await store.createAccount(value, context)) return result;

@@ -1,6 +1,11 @@
 const { spawnSync } = require('child_process');
+const path = require('path');
+const { pathToFileURL } = require('url');
 
 const mochaPath = require.resolve('mocha/bin/mocha');
+const siblingEsmLoader = pathToFileURL(
+  path.join(__dirname, 'registerSiblingEsmLoader.mjs')
+).href;
 const cliArgs = process.argv.slice(2);
 const unitOnly = cliArgs.includes('--unit');
 const forwardedArgs = cliArgs.filter(argument => argument !== '--unit');
@@ -10,6 +15,8 @@ const unitPatterns = [
   './test/models/**/*.unit.js'
 ];
 const mochaArgs = [
+  '--import',
+  siblingEsmLoader,
   mochaPath,
   ...(unitOnly ? unitPatterns : ['./test/controllers']),
   '--exit',

@@ -2,7 +2,13 @@
 
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const Mocha = require('mocha');
+
+const siblingEsmLoader = pathToFileURL(
+  path.join(__dirname, 'registerSiblingEsmLoader.mjs')
+).href;
+void import(siblingEsmLoader);
 
 const [file, title] = process.argv.slice(2);
 const root = path.resolve(__dirname, '..');

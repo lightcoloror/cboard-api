@@ -1341,12 +1341,17 @@ paths:
           in: path
           type: string
           required: true
+        - name: If-Match
+          in: header
+          type: string
+          required: false
+          description: Optional workspace snapshot revision precondition (matches profile cursor/revision). Omit for legacy clients.
         - name: body
           in: body
           required: true
           schema:
             type: object
-            description: Resource writes may recursively contain builtinImage references. Private media uses mediaId; a builtinImage reference never includes a URL or mediaId.
+            description: Resource writes may recursively contain builtinImage references. Private media uses mediaId; a builtinImage reference never includes a URL or mediaId. Optional expectedRevision or ifMatchVersion checks workspace snapshot revision and returns 409 CARE_SYNC_CONFLICT with currentRevision on mismatch.
             x-builtinImageReference:
               $ref: '#/definitions/CareBuiltinImageReference'
       responses:
@@ -1359,7 +1364,7 @@ paths:
         '403':
           description: Access revoked or denied
         '409':
-          description: Version conflict or concurrent change; retain local edit
+          description: Version or revision conflict (CARE_SYNC_CONFLICT with latest currentRevision/cursor); retain local edit
         '503':
           description: Storage or feature unavailable
   /care/profiles/{profileId}/audit:
@@ -1469,6 +1474,18 @@ paths:
           in: query
           type: integer
           required: false
+        - name: expectedRevision
+          in: query
+          type: integer
+          required: false
+        - name: ifMatchVersion
+          in: query
+          type: integer
+          required: false
+        - name: If-Match
+          in: header
+          type: string
+          required: false
       responses:
         '200':
           description: Authorized result
@@ -1479,7 +1496,7 @@ paths:
         '403':
           description: Access revoked or denied
         '409':
-          description: Version conflict or concurrent change; retain local edit
+          description: Version or revision conflict (CARE_SYNC_CONFLICT with latest currentRevision/cursor); retain local edit
         '503':
           description: Storage or feature unavailable
   /swagger:

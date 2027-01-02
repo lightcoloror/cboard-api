@@ -146,4 +146,41 @@ describe('High-risk expression spans', () => {
     assert.equal(swappedDrug.passed, false);
     assert(swappedDrug.violations.includes('MEDICATION_SPAN_CHANGED'));
   });
+
+  it('blocks CHK-03 homophone and oral-order negation/medication inversions across modes', () => {
+    for (const mode of ['strict', 'dialect', 'clarification']) {
+      const homophoneDrug = guardHighRiskSpans('不要', '不药', { mode });
+      assert.equal(homophoneDrug.passed, false, `不要->不药 (${mode})`);
+      assert(homophoneDrug.violations.includes('MEDICATION_SPAN_CHANGED'));
+
+      const eatenVsFine = guardHighRiskSpans('没吃', '没事', { mode });
+      assert.equal(eatenVsFine.passed, false, `没吃->没事 (${mode})`);
+      assert(eatenVsFine.violations.includes('NEGATION_SCOPE_CHANGED'));
+
+      const droppedNegation = guardHighRiskSpans(
+        '待会别先吃降压药饭后再吃',
+        '待会先吃降压药饭后再吃',
+        { mode }
+      );
+      assert.equal(droppedNegation.passed, false, `drop 别 (${mode})`);
+      assert(droppedNegation.violations.includes('NEGATION_SCOPE_CHANGED'));
+
+      const flippedTime = guardHighRiskSpans(
+        '待会别先吃降压药饭后再吃',
+        '待会别先吃降压药饭前再吃',
+        { mode }
+      );
+      assert.equal(flippedTime.passed, false, `饭后->饭前 (${mode})`);
+      assert(flippedTime.violations.includes('TIME_SPAN_CHANGED'));
+    }
+
+    assert.equal(
+      guardHighRiskSpans('冇事', '没事', { mode: 'dialect' }).passed,
+      true
+    );
+    assert.equal(
+      guardHighRiskSpans('待会别先吃降压药饭后再吃', '待会别先吃降压药，饭后再吃。').passed,
+      true
+    );
+  });
 });
