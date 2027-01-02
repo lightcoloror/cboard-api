@@ -10,6 +10,7 @@ const COMMUNICATION_AI_OPERATIONS = Object.freeze([
   'ocr',
   'pictogram-generation',
   'pictogram-metadata',
+  'recommend-tiles',
   'resegment',
   'sentence-candidates'
 ]);

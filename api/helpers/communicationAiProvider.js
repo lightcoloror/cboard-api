@@ -7,8 +7,11 @@ const { markSafeClientError } = require('./errorSanitizer');
 const DEFAULT_AI_BASE_URL = 'https://api.openai.com/v1';
 const DEFAULT_AI_MODEL = 'gpt-4o-mini';
 const DEFAULT_AI_TIMEOUT_MS = 15000;
+const DEFAULT_FAST_AI_TIMEOUT_MS = 2000;
 const MIN_AI_TIMEOUT_MS = 1000;
 const MAX_AI_TIMEOUT_MS = 60000;
+const MIN_FAST_AI_TIMEOUT_MS = 500;
+const MAX_FAST_AI_TIMEOUT_MS = 10000;
 
 // Adapt VKP's bounded provider options to the existing JS SDK. This is
 // server configuration, never request-body input or a model-routing override.
@@ -86,6 +89,41 @@ function resolveSentenceRequestOptions(value, resegmentValue) {
   return options;
 }
 
+// Tile recommendation shares the bounded provider allowlist, but enforces the
+// strict tileIds JSON schema whenever schema mode is selected.
+function resolveRecommendRequestOptions(value, resegmentValue) {
+  const explicit = value !== undefined && value !== '';
+  let options;
+  try {
+    options = resolveResegmentRequestOptions(explicit ? value : resegmentValue);
+    if (explicit && options.response_format && options.response_format.type === 'text') {
+      throw new Error('Recommendation output must use JSON format');
+    }
+  } catch (_) {
+    throw markSafeClientError(Object.assign(new Error('Invalid server recommendation request options'), {
+      status: 503, code: 'AI_RECOMMEND_CONFIGURATION_INVALID'
+    }));
+  }
+  if (options.response_format && options.response_format.type === 'json_schema') {
+    options.response_format = {
+      type: 'json_schema',
+      json_schema: {
+        name: 'tuyujia_tile_recommendation',
+        strict: true,
+        schema: {
+          type: 'object',
+          properties: {
+            tileIds: { type: 'array', items: { type: 'string' } }
+          },
+          required: ['tileIds'],
+          additionalProperties: false
+        }
+      }
+    };
+  }
+  return options;
+}
+
 function normalizeText(value) {
   return String(value || '').trim();
 }
@@ -113,6 +151,27 @@ function normalizeTimeout(value) {
   );
 }
 
+function normalizeFastTimeout(value) {
+  const timeout = Number(value);
+  if (!Number.isFinite(timeout)) return DEFAULT_FAST_AI_TIMEOUT_MS;
+  return Math.max(
+    MIN_FAST_AI_TIMEOUT_MS,
+    Math.min(MAX_FAST_AI_TIMEOUT_MS, Math.round(timeout))
+  );
+}
+
+function resolveModelTiers(baseModel, env = process.env) {
+  const fastModel =
+    normalizeText(env.AI_FAST_MODEL) ||
+    normalizeText(env.AI_MODEL_FAST) ||
+    baseModel;
+  const semanticModel =
+    normalizeText(env.AI_SEMANTIC_MODEL) ||
+    normalizeText(env.AI_MODEL_SEMANTIC) ||
+    baseModel;
+  return { fastModel, semanticModel };
+}
+
 function resolveCommunicationAiConfig(env = process.env) {
   const compatibleKey = normalizeText(env.AI_API_KEY);
   if (compatibleKey) {
@@ -123,12 +182,24 @@ function resolveCommunicationAiConfig(env = process.env) {
     );
     if (!baseUrl) return null;
 
+    const model = normalizeText(env.AI_MODEL) || DEFAULT_AI_MODEL;
+    const timeoutMs = normalizeTimeout(env.AI_REQUEST_TIMEOUT_MS);
+    const { fastModel, semanticModel } = resolveModelTiers(model, env);
+    const fastTimeoutMs = normalizeFastTimeout(env.AI_FAST_TIMEOUT_MS);
+    const semanticTimeoutMs = normalizeText(env.AI_SEMANTIC_TIMEOUT_MS)
+      ? normalizeTimeout(env.AI_SEMANTIC_TIMEOUT_MS)
+      : timeoutMs;
+
     return {
       kind: 'openai-compatible',
       apiKey: compatibleKey,
       baseUrl,
-      model: normalizeText(env.AI_MODEL) || DEFAULT_AI_MODEL,
-      timeoutMs: normalizeTimeout(env.AI_REQUEST_TIMEOUT_MS)
+      model,
+      fastModel,
+      semanticModel,
+      timeoutMs,
+      fastTimeoutMs,
+      semanticTimeoutMs
     };
   }
 
@@ -138,15 +209,27 @@ function resolveCommunicationAiConfig(env = process.env) {
   const baseUrl = normalizeBaseUrl(env.AZURE_OPENAI_ENDPOINT, '', env);
   if (!baseUrl) return null;
 
+  const model =
+    normalizeText(env.AZURE_OPENAI_DEPLOYMENT) || DEFAULT_AI_MODEL;
+  const timeoutMs = normalizeTimeout(env.AI_REQUEST_TIMEOUT_MS);
+  const { fastModel, semanticModel } = resolveModelTiers(model, env);
+  const fastTimeoutMs = normalizeFastTimeout(env.AI_FAST_TIMEOUT_MS);
+  const semanticTimeoutMs = normalizeText(env.AI_SEMANTIC_TIMEOUT_MS)
+    ? normalizeTimeout(env.AI_SEMANTIC_TIMEOUT_MS)
+    : timeoutMs;
+
   return {
     kind: 'azure-openai',
     apiKey: azureKey,
     baseUrl,
-    model:
-      normalizeText(env.AZURE_OPENAI_DEPLOYMENT) || DEFAULT_AI_MODEL,
+    model,
+    fastModel,
+    semanticModel,
     apiVersion:
       normalizeText(env.AZURE_OPENAI_API_VERSION) || '2024-02-01',
-    timeoutMs: normalizeTimeout(env.AI_REQUEST_TIMEOUT_MS)
+    timeoutMs,
+    fastTimeoutMs,
+    semanticTimeoutMs
   };
 }
 
@@ -179,8 +262,12 @@ function createCommunicationAiProvider({
     client,
     provider: config.kind,
     model: config.model,
+    fastModel: config.fastModel,
+    semanticModel: config.semanticModel,
     baseUrl: config.baseUrl,
-    timeoutMs: config.timeoutMs
+    timeoutMs: config.timeoutMs,
+    fastTimeoutMs: config.fastTimeoutMs,
+    semanticTimeoutMs: config.semanticTimeoutMs
   };
 }
 
@@ -188,9 +275,12 @@ module.exports = {
   DEFAULT_AI_BASE_URL,
   DEFAULT_AI_MODEL,
   DEFAULT_AI_TIMEOUT_MS,
+  DEFAULT_FAST_AI_TIMEOUT_MS,
   createCommunicationAiProvider,
   normalizeBaseUrl,
+  normalizeFastTimeout,
   normalizeTimeout,
+  resolveRecommendRequestOptions,
   resolveResegmentRequestOptions,
   resolveSentenceRequestOptions,
   resolveCommunicationAiConfig

@@ -89,9 +89,25 @@ describe('Sentence meaning boundary with actual provider adapter', function() {
     assert.equal(f.calls.length, 0);
   });
 
-  it('keeps unclear or unrelated context out of the provider and usage hooks', async function() {
+  it('supports empty-context single-sentence clarification without charging the provider', async function() {
     const f = fixture('2 1');
-    for (const recentSentences of [[], ['你中午吃什么？'], ['你要我把钥匙递给你吗？'], ['可能是你要的水，还没核对。']]) {
+    const result = await f.ai.generateSentenceCandidates({
+      pictogramLabels: ['我', '水'],
+      candidateMode: 'clarification',
+      context: { recentSentences: [] }
+    });
+    assert.deepEqual(result.candidates, ['我想喝水。', '请把水递给我。']);
+    assert.equal(result.contextMode, 'single-sentence');
+    assert.equal(result.isOfflineFallback, true);
+    assert.equal(result.requiresConfirmation, true);
+    assert.equal(result.sourceStored, false);
+    assert(Array.isArray(result.clarificationQuestions) && result.clarificationQuestions.length >= 2);
+    assert.deepEqual([f.calls.length, f.starts.length, f.usage.length], [0, 0, 0]);
+  });
+
+  it('keeps unclear or unrelated non-empty context out of the provider and usage hooks', async function() {
+    const f = fixture('2 1');
+    for (const recentSentences of [['你中午吃什么？'], ['你要我把钥匙递给你吗？'], ['可能是你要的水，还没核对。']]) {
       await assert.rejects(f.ai.generateSentenceCandidates({
         pictogramLabels: ['我', '水'], candidateMode: 'clarification', context: { recentSentences }
       }), error => error.code === 'AI_SENTENCE_CONTEXT_INSUFFICIENT' && error.status === 422);

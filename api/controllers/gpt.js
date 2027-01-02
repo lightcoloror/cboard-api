@@ -5,9 +5,11 @@ const { createCommunicationAi } = require('../helpers/communicationAi');
 const { validateResegmentSource } = require('../helpers/resegmentationContract');
 const {
   createCommunicationAiProvider,
+  resolveRecommendRequestOptions,
   resolveResegmentRequestOptions,
   resolveSentenceRequestOptions
 } = require('../helpers/communicationAiProvider');
+const { normalizeCandidateTiles } = require('../helpers/tileRecommendation');
 const {
   createCommunicationPictogramGenerationProvider
 } = require('../helpers/communicationPictogramGenerationProvider');
@@ -43,7 +45,13 @@ const AI_ENV_KEYS = [
   'AI_API_KEY',
   'AI_BASE_URL',
   'AI_MODEL',
+  'AI_FAST_MODEL',
+  'AI_MODEL_FAST',
+  'AI_SEMANTIC_MODEL',
+  'AI_MODEL_SEMANTIC',
   'AI_REQUEST_TIMEOUT_MS',
+  'AI_FAST_TIMEOUT_MS',
+  'AI_SEMANTIC_TIMEOUT_MS',
   'AZURE_OPENAI_API_KEY',
   'AZURE_OPENAI_ENDPOINT',
   'AZURE_OPENAI_API_VERSION',
@@ -147,14 +155,24 @@ function markTokenProviderStarted(req) {
   );
 }
 
-function getCommunicationAi(req, resegmentRequestOptions, sentenceRequestOptions) {
+function getCommunicationAi(
+  req,
+  resegmentRequestOptions,
+  sentenceRequestOptions,
+  recommendRequestOptions
+) {
   const provider = getCommunicationAiProvider();
   return provider
     ? createCommunicationAi({
         client: provider.client,
         model: provider.model,
+        fastModel: provider.fastModel,
+        semanticModel: provider.semanticModel,
+        fastTimeoutMs: provider.fastTimeoutMs,
+        semanticTimeoutMs: provider.semanticTimeoutMs,
         resegmentRequestOptions,
         sentenceRequestOptions,
+        recommendRequestOptions,
         onProviderStart: () => markTokenProviderStarted(req),
         onSentenceProviderStart: async () => {
           await req.assertCommunicationTurnActive?.();
@@ -230,6 +248,7 @@ module.exports = {
   recognizeCommunicationDialectAudio,
   understandCommunicationOmniAudio,
   recognizeCommunicationImageText,
+  recommendCommunicationTiles,
   resegmentCommunicationText,
   synthesizeCommunicationSpeech,
   suggestCommunicationPictogramMetadata
@@ -248,6 +267,9 @@ function getCommunicationAiHealth(req, res) {
     configured: Boolean(provider),
     provider: provider ? provider.provider : 'none',
     model: provider ? provider.model : '',
+    fastModel: provider ? provider.fastModel : '',
+    semanticModel: provider ? provider.semanticModel : '',
+    fastTimeoutMs: provider ? provider.fastTimeoutMs : 0,
     baseUrl: provider ? provider.baseUrl : '',
     imageAiConfigured: Boolean(pictogramGenerationProvider),
     imageAiProvider: pictogramGenerationProvider
@@ -448,6 +470,82 @@ async function generateCommunicationPictogram(req, res) {
     }
     return res.status(200).json(payload);
   } catch (error) {
+    return sendCommunicationAiError(res, error);
+  }
+}
+
+async function recommendCommunicationTiles(req, res) {
+  setCommunicationPrivateResponseHeaders(res);
+  const { candidates } = normalizeCandidateTiles(req.body && req.body.candidates);
+  if (!candidates.length) {
+    return sendCommunicationAiError(res, {
+      status: 400,
+      code: 'AI_RECOMMEND_INVALID_CANDIDATES',
+      message: 'candidates must contain at least 1 valid tile entry'
+    });
+  }
+  try {
+    const options = resolveRecommendRequestOptions(
+      process.env.AI_RECOMMEND_REQUEST_OPTIONS,
+      process.env.AI_RESEGMENT_REQUEST_OPTIONS
+    );
+    const communicationAi = getCommunicationAi(req, undefined, undefined, options);
+    if (!communicationAi) {
+      return sendCommunicationAiError(res, {
+        status: 503,
+        message: 'Communication AI is not configured'
+      });
+    }
+    await req.assertCommunicationTurnActive?.();
+    if (req.careUsage) req.careUsage.markProviderStarted();
+    const result = await communicationAi.recommendTiles(req.body);
+    await req.assertCommunicationTurnActive?.();
+    return res.status(200).json(result);
+  } catch (error) {
+    const isTimeout = Boolean(error && (error.isSoftTimeout || error.status === 504));
+    const status = Number(error && error.status);
+    if (isTimeout || status === 429 || status === 503) {
+      const quotaService = req.communicationAiTokenQuotaService;
+      const reservation = req.communicationAiTokenQuotaReservation;
+      if (quotaService && reservation) {
+        await quotaService
+          .releaseReservation(reservation, { refundDaily: isTimeout })
+          .catch(() => {});
+      }
+      const degradedStatus = isTimeout ? 504 : status;
+      const degradedReason = isTimeout
+        ? 'timeout'
+        : status === 429
+          ? 'rate_limited'
+          : 'unavailable';
+      const safeCode = isTimeout
+        ? 'AI_RECOMMEND_TIMEOUT'
+        : sanitizeErrorCode(error && error.code, status === 429 ? 'AI_UPSTREAM_RATE_LIMITED' : 'AI_UPSTREAM_UNAVAILABLE');
+      if (degradedStatus === 429) {
+        res.set('Retry-After', String(extractRetryAfterSeconds(error, 30)));
+      }
+      return res.status(degradedStatus).json({
+        tileIds: [],
+        provider: 'cboard-api-ai',
+        modelTier: 'fast',
+        isOfflineFallback: true,
+        degraded: true,
+        degradedReason,
+        sourceStored: false,
+        error: {
+          code: safeCode,
+          message: sanitizeHttpErrorMessage(
+            error,
+            degradedStatus,
+            isTimeout
+              ? 'Tile recommendation timed out; use local fallback'
+              : status === 429
+                ? 'Tile recommendation rate limit reached; use local fallback'
+                : 'Tile recommendation temporarily unavailable; use local fallback'
+          )
+        }
+      });
+    }
     return sendCommunicationAiError(res, error);
   }
 }

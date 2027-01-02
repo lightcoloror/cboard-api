@@ -511,6 +511,7 @@ describe('Batch 8 Stream 2: API security & contract hardening', function() {
       const requiredEnhancementRoutes = [
         'POST /gpt/edit',
         'POST /gpt/communication/sentences',
+        'POST /gpt/communication/recommend-tiles',
         'POST /gpt/communication/resegment',
         'POST /gpt/communication/dialect-normalization',
         'POST /gpt/communication/speech',
@@ -534,6 +535,7 @@ describe('Batch 8 Stream 2: API security & contract hardening', function() {
       const requiredTokenQuotaRoutes = [
         'POST /gpt/edit',
         'POST /gpt/communication/sentences',
+        'POST /gpt/communication/recommend-tiles',
         'POST /gpt/communication/resegment',
         'POST /gpt/communication/dialect-normalization',
         'POST /gpt/communication/omni-audio',

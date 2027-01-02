@@ -48,6 +48,9 @@ describe('Communication AI routes', function() {
       'configured',
       'provider',
       'model',
+      'fastModel',
+      'semanticModel',
+      'fastTimeoutMs',
       'baseUrl',
       'imageAiConfigured',
       'imageAiProvider',
@@ -185,6 +188,20 @@ describe('Communication AI routes', function() {
   it('requires a background removal image at the Swagger boundary', async function() {
     await request(app)
       .post('/gpt/communication/background-removal')
+      .expect('Content-Type', /json/)
+      .expect(400);
+  });
+
+  it('rejects empty or malformed recommend-tiles requests at the Swagger boundary', async function() {
+    await request(app)
+      .post('/gpt/communication/recommend-tiles')
+      .send({ candidates: [] })
+      .expect('Content-Type', /json/)
+      .expect(400);
+
+    await request(app)
+      .post('/gpt/communication/recommend-tiles')
+      .send({ candidates: [{ id: 'tile-1', label: '水' }], extraField: true })
       .expect('Content-Type', /json/)
       .expect(400);
   });

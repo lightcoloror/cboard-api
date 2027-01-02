@@ -45,15 +45,32 @@ function replayableResponse(operation, status, body, input) {
   const candidates = violations.size
     ? [...safe.filter(text => text !== sourceText).slice(0, body.candidates.length - 1), sourceText]
     : safe;
-  return { status, body: {
+  const replayBody = {
     candidates,
     ...(violations.size ? { guardStatus: 'blocked_reverted', violations: [...violations] } : {}),
-    provider: 'cboard-api-ai',
-    isOfflineFallback: false
-  } };
+    provider: body.isOfflineFallback === true && typeof body.provider === 'string' && body.provider.length <= 64
+      ? body.provider
+      : 'cboard-api-ai',
+    isOfflineFallback: body.isOfflineFallback === true
+  };
+  if (Array.isArray(body.clarificationQuestions)) {
+    const safeQuestions = body.clarificationQuestions
+      .filter(q => typeof q === 'string' && q.length > 0 && Array.from(q).length <= 120)
+      .slice(0, 3);
+    if (safeQuestions.length) replayBody.clarificationQuestions = safeQuestions;
+  }
+  if (body.contextMode === 'contextual' || body.contextMode === 'single-sentence') {
+    replayBody.contextMode = body.contextMode;
+  }
+  if (body.requiresConfirmation === true) replayBody.requiresConfirmation = true;
+  if (body.sourceStored === false) replayBody.sourceStored = false;
+  if (['fast', 'semantic', 'local'].includes(body.modelTier)) {
+    replayBody.modelTier = body.modelTier;
+  }
+  return { status, body: replayBody };
 }
 const OPERATIONS = new Set([
-  'editPhrase', 'generateCommunicationSentences', 'resegmentCommunicationText',
+  'editPhrase', 'generateCommunicationSentences', 'recommendCommunicationTiles', 'resegmentCommunicationText',
   'synthesizeCommunicationSpeech', 'normalizeCommunicationDialectText',
   'recognizeCommunicationDialectAudio', 'understandCommunicationOmniAudio', 'recognizeCommunicationImageText',
   'suggestCommunicationPictogramMetadata', 'generateCommunicationPictogram', 'removeCommunicationImageBackground'

@@ -26,6 +26,7 @@ const AI_TOKEN_OPERATION_KINDS = Object.freeze({
   editPhrase: 'text',
   generateCommunicationSentences: 'text',
   normalizeCommunicationDialectText: 'text',
+  recommendCommunicationTiles: 'text',
   recognizeCommunicationImageText: 'image',
   resegmentCommunicationText: 'text',
   suggestCommunicationPictogramMetadata: 'image',
@@ -358,13 +359,13 @@ function createCommunicationAiTokenQuotaService({
     });
   }
 
-  async function releaseReservation(reservation) {
+  async function releaseReservation(reservation, { refundDaily = false } = {}) {
     if (!reservation) return false;
     return runReservationExclusive(reservation, async () => {
       if (reservation.state !== 'reserved') return false;
       reservation.state = 'releasing';
       try {
-        if (!reservation.providerStarted) {
+        if (!reservation.providerStarted || refundDaily === true) {
           await adjustDailyOnce(reservation, -reservation.tokens);
         }
         if (!reservation.globalOnly) await withQuotaWrite(reservation.userId, scopedLimiter =>
