@@ -93,6 +93,193 @@ const NAME_PROSE_STOPWORDS = new Set([
   'while'
 ]);
 
+const TECHNICAL_TITLE_CASE_WORDS = new Set([
+  'Abort',
+  'Access',
+  'Action',
+  'After',
+  'Agent',
+  'Android',
+  'Api',
+  'Archive',
+  'Array',
+  'Asset',
+  'Audio',
+  'Auth',
+  'Backup',
+  'Bad',
+  'Board',
+  'Body',
+  'Boolean',
+  'Build',
+  'Bundle',
+  'Cache',
+  'Cannot',
+  'Canvas',
+  'Card',
+  'Care',
+  'Channel',
+  'Check',
+  'Chrome',
+  'Chunk',
+  'Client',
+  'Code',
+  'Component',
+  'Config',
+  'Conflict',
+  'Connection',
+  'Content',
+  'Context',
+  'Cors',
+  'Crash',
+  'Data',
+  'Database',
+  'Debug',
+  'Denied',
+  'Deploy',
+  'Device',
+  'Disk',
+  'Dispatch',
+  'Document',
+  'Download',
+  'Edge',
+  'Element',
+  'Empty',
+  'Error',
+  'Event',
+  'Exceeded',
+  'Exception',
+  'Export',
+  'Express',
+  'Failed',
+  'Fatal',
+  'Fetch',
+  'Field',
+  'File',
+  'Firefox',
+  'Font',
+  'Forbidden',
+  'Found',
+  'Frame',
+  'Function',
+  'Gateway',
+  'Google',
+  'Header',
+  'Health',
+  'Hook',
+  'Http',
+  'Illegal',
+  'Image',
+  'Import',
+  'Indexed',
+  'Info',
+  'Internal',
+  'Invalid',
+  'Key',
+  'Layout',
+  'Legacy',
+  'Limit',
+  'Linux',
+  'Local',
+  'Log',
+  'Malformed',
+  'Many',
+  'Media',
+  'Memory',
+  'Method',
+  'Mismatch',
+  'Missing',
+  'Mock',
+  'Model',
+  'Module',
+  'Mongo',
+  'Native',
+  'Network',
+  'Node',
+  'Not',
+  'Null',
+  'Number',
+  'Object',
+  'Option',
+  'Overflow',
+  'Page',
+  'Param',
+  'Path',
+  'Payload',
+  'Platform',
+  'Play',
+  'Probe',
+  'Process',
+  'Profile',
+  'Promise',
+  'Provider',
+  'Proxy',
+  'Query',
+  'Quota',
+  'Range',
+  'Rate',
+  'React',
+  'Read',
+  'Redis',
+  'Redux',
+  'Reference',
+  'Rejection',
+  'Release',
+  'Render',
+  'Request',
+  'Response',
+  'Restore',
+  'Route',
+  'Safari',
+  'Sample',
+  'Schema',
+  'Screen',
+  'Script',
+  'Server',
+  'Service',
+  'Session',
+  'Setting',
+  'Socket',
+  'Speech',
+  'Stack',
+  'State',
+  'Status',
+  'Storage',
+  'Store',
+  'String',
+  'Style',
+  'Swagger',
+  'Sync',
+  'Syntax',
+  'Synthesis',
+  'System',
+  'Test',
+  'Tile',
+  'Timeout',
+  'Token',
+  'Too',
+  'Trace',
+  'Type',
+  'Unauthorized',
+  'Unavailable',
+  'Undefined',
+  'Unexpected',
+  'Unhandled',
+  'Unknown',
+  'Upload',
+  'User',
+  'Validation',
+  'Value',
+  'Version',
+  'View',
+  'Voice',
+  'Warn',
+  'Web',
+  'Window',
+  'Windows',
+  'Worker'
+]);
+
 function sleepSync(ms) {
   Atomics.wait(SYNC_WAIT_ARRAY, 0, 0, Math.max(1, ms));
 }
@@ -206,6 +393,20 @@ function sanitizeSensitiveText(
     }
   });
 
+  // 1c) Strip query strings, hashes, and sensitive/percent-encoded segments from embedded relative routes
+  text = text.replace(
+    /(?<=^|[\s=:'"(\[,;])(?:\/[^\s"'<>()[\]{},;]*|[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._~:%-]+)+)(?:[?#][^\s"'<>()[\]{},;]*)?/g,
+    rawRelPath => {
+      if (!/[?#]|%[0-9A-Fa-f]{2}/.test(rawRelPath)) {
+        return rawRelPath;
+      }
+      const sanitized = sanitizeRoute(rawRelPath);
+      return sanitized || '/';
+    }
+  );
+  // 1d) Defense-in-depth: redact any residual percent-encoded multi-byte UTF-8 sequences
+  text = text.replace(/(?:%[89A-Fa-f][0-9A-Fa-f](?:%[0-9A-Fa-f]{2})+)+/g, '[redacted-encoded]');
+
   // 2) Authorization / Bearer / JWT / API keys / key=value secrets
   text = text.replace(/\bauthorization\s*[:=]\s*(?:bearer\s+)?[^\s,;]+/gi, '[redacted-auth]');
   text = text.replace(/\bbearer\s+[A-Za-z0-9._~+/=-]{6,}/gi, '[redacted-auth]');
@@ -228,13 +429,13 @@ function sanitizeSensitiveText(
     '[redacted-email]'
   );
 
-  // 4) Chinese ID card numbers (18-digit including trailing X/x, and 15-digit)
+  // 4) Chinese ID card numbers (contiguous or segmented 18-digit with trailing X/x, and 15-digit legacy)
   text = text.replace(
-    /(?<!\d)[1-9]\d{5}[- ]?(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[- ]?\d{3}[\dXx](?!\d)/g,
+    /(?<!\d)[1-9]\d{5}(?:[- \u00A0]+)?(?:19|20)\d{2}(?:[- \u00A0]+)?(?:0[1-9]|1[0-2])(?:[- \u00A0]+)?(?:0[1-9]|[12]\d|3[01])(?:[- \u00A0]+)?\d{3}[\dXx](?![\dA-Za-z])/g,
     '[redacted-id]'
   );
   text = text.replace(
-    /(?<!\d)[1-9]\d{5}\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}(?!\d)/g,
+    /(?<!\d)[1-9]\d{5}(?:[- \u00A0]+)?\d{2}(?:[- \u00A0]+)?(?:0[1-9]|1[0-2])(?:[- \u00A0]+)?(?:0[1-9]|[12]\d|3[01])(?:[- \u00A0]+)?\d{3}(?!\d)/g,
     '[redacted-id]'
   );
 
@@ -246,6 +447,20 @@ function sanitizeSensitiveText(
   text = text.replace(
     /\b(?:MRN|HOSP|ZY|BL|MZ|PT|PAT)[-_]?[A-Za-z0-9]{4,24}\b/gi,
     match => (/\d{3,}/.test(match) ? '[redacted-mrn]' : match)
+  );
+
+  // 4c) Ward / bed / room numbers (e.g. 302床, 302号床, 12病床, 508病房, 床号:302, bed 302)
+  text = text.replace(
+    /(?:病房|病区|病區|床号|床號|房号|房號|病床)\s*[:：=#]?\s*(?=[A-Za-z0-9._-]*\d)[A-Za-z0-9][A-Za-z0-9._-]{0,16}(?:号|號)?(?:床|病床|病房|室)?/g,
+    '[redacted-ward]'
+  );
+  text = text.replace(
+    /\b(?:ward|bed)(?:[_\s-]*(?:no|num|number|id))?\s*[:=#]?\s*(?=[A-Za-z0-9._-]*\d)[A-Za-z0-9][A-Za-z0-9._-]{0,10}\b/gi,
+    '[redacted-ward]'
+  );
+  text = text.replace(
+    /(?<![A-Za-z0-9])(?:[A-Za-z]{1,4}[- ]?)?\d{1,4}(?:号|號)?(?:床|病床|病房|室)/g,
+    '[redacted-ward]'
   );
 
   // 5) Mobile & landline phone numbers (contiguous, 2-part, or 3-part separated)
@@ -262,11 +477,11 @@ function sanitizeSensitiveText(
     '[redacted-phone]'
   );
 
-  // 6) Name placeholders and labeled personal names (including multi-word English names)
+  // 6) Name placeholders and labeled / parenthesized / unlabeled personal names
   text = text.replace(/⟦P\d+⟧/g, '[redacted-name]');
   text = text.replace(/\[P\d+\]/g, '[redacted-name]');
   text = text.replace(
-    /(?:姓名|患者|病人|家属|联系人|用户名|昵称|收件人|name|patient|caregiver)\s*[:：=]\s*([^\s,;，。！？()[\]{}]{1,24}(?:\s+[^\s,;，。！？()[\]{}]{1,24}){0,2})/gi,
+    /(?:姓名|患者|病人|家属|联系人|用户名|昵称|收件人|name|patient|caregiver|guardian|contact|recipient)\s*[:：=]\s*([^\s,;，。！？()[\]{}]{1,24}(?:\s+[^\s,;，。！？()[\]{}]{1,24}){0,2})/gi,
     (_match, captured) => {
       const parts = String(captured || '').split(/\s+/).filter(Boolean);
       if (parts.length <= 1) return '[redacted-name]';
@@ -291,6 +506,33 @@ function sanitizeSensitiveText(
       }
       const trailing = parts.slice(consumeEnd);
       return trailing.length ? `[redacted-name] ${trailing.join(' ')}` : '[redacted-name]';
+    }
+  );
+  // 6b) Parenthesized English personal names, e.g. 患者陈明 (Leo Li), 家属郑桂兰(Chloe Doe)
+  text = text.replace(
+    /([(\（])\s*(?:(?:Dr|Mr|Mrs|Ms)\.?\s+)?([A-Z][a-z'’-]{1,18})(?:\s+([A-Z][a-z'’-]{1,18}))(?:\s+([A-Z][a-z'’-]{1,18}))?\s*([)\）])/g,
+    (match, open, first, second, third, close) => {
+      const tokens = [first, second, third].filter(Boolean);
+      if (tokens.every(tok => TECHNICAL_TITLE_CASE_WORDS.has(tok))) {
+        return match;
+      }
+      return `${open}[redacted-name]${close}`;
+    }
+  );
+  text = text.replace(
+    /(?<=[\u3400-\u9fff]\s*)([(\（])\s*([A-Z][a-z'’-]{1,18})\s*([)\）])/g,
+    (match, open, token, close) =>
+      TECHNICAL_TITLE_CASE_WORDS.has(token) ? match : `${open}[redacted-name]${close}`
+  );
+  // 6c) Unlabeled TitleCase English name pairs (excluding technical terms)
+  text = text.replace(
+    /\b([A-Z][a-z]{1,18})\s+([A-Z][a-z]{1,18})(?:\s+([A-Z][a-z]{1,18}))?\b/g,
+    (match, first, second, third) => {
+      const tokens = [first, second, third].filter(Boolean);
+      if (tokens.some(tok => TECHNICAL_TITLE_CASE_WORDS.has(tok))) {
+        return match;
+      }
+      return '[redacted-name]';
     }
   );
 
@@ -355,11 +597,13 @@ function sanitizeRoute(rawRoute) {
         }
       }
       for (const candidate of [segment, decoded]) {
+        const compactIdCandidate = candidate.replace(/[- \u00A0]+/g, '');
         if (
           /@/.test(candidate) ||
           /^(?:\+?86[- ]?)?1[3-9]\d(?:[- ]?\d){8}$/.test(candidate) ||
-          /^[1-9]\d{14}(?:\d{2}[\dXx])?$/.test(candidate) ||
+          /^[1-9]\d{14}(?:\d{2}[\dXx])?$/.test(compactIdCandidate) ||
           /^(?:MRN|HOSP|ZY|BL|MZ|PT|PAT)[-_]?[A-Za-z0-9]{4,24}$/i.test(candidate) && /\d{3,}/.test(candidate) ||
+          /^(?:[A-Za-z]{1,4}[- ]?)?\d{1,4}(?:号|號)?(?:床|病床|病房|室)$/.test(candidate) ||
           /^eyJ[A-Za-z0-9_-]{6,}\./.test(candidate) ||
           /^[a-f0-9]{24,}$/i.test(candidate) ||
           /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(candidate) ||

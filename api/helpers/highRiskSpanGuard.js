@@ -99,7 +99,7 @@ const DOSE_MULTIPLIER_RE = /加倍|翻倍|减半|減半|半量|双倍|雙倍/g;
 const DOSE_MAINTENANCE_RE = /照常|按原量|原量/g;
 
 const DOSE_UNIT = '(?:毫克|毫[升昇]|微克|克|[μµ]g|mcg|mg|ml|片|粒|顆|颗|滴|錠|锭|單位|单位)';
-const UNIT = DOSE_UNIT + '|公斤|千克|厘米|升|杯|次|小[時时]|分鐘|分钟|秒|[點点]|天|日|週|周|個|个|碗|瓶|口|毫[米秒]|%';
+const UNIT = DOSE_UNIT + '|公斤|千克|厘米|升|杯|次|小[時时]|分鐘|分钟|秒|[點点]|天|日|週|周|個|个|碗|瓶|口|毫[米秒]|度|%';
 const NUMBER = '[+-]?(?:\\d+(?:[.,]\\d+)?(?::\\d{2})?|[零〇一二兩两俩倆三四五六七八九十廿百千万萬亿億壹贰貳叁參半]+(?:[點点][零〇一二兩两三四五六七八九]+)?)';
 
 // Protect fixed expressions (like 唔好意思, 唔该, 猫咪) BEFORE replacing 唔好/唔/咪
@@ -359,21 +359,29 @@ const PERSON_MAP = {
   别人: '别人',
   其他人: '别人',
   爸爸: '爸爸',
+  阿爸: '爸爸',
+  爸比: '爸爸',
   父亲: '爸爸',
   老爸: '爸爸',
   妈妈: '妈妈',
+  阿妈: '妈妈',
+  阿媽: '妈妈',
   母亲: '妈妈',
   老妈: '妈妈',
   爷爷: '爷爷',
   阿爷: '爷爷',
+  阿公: '爷爷',
   奶奶: '奶奶',
   阿嫲: '奶奶',
+  阿婆: '奶奶',
   外公: '外公',
   姥爷: '外公',
   外婆: '外婆',
   姥姥: '外婆',
   哥哥: '哥哥',
+  阿哥: '哥哥',
   姐姐: '姐姐',
+  阿姐: '姐姐',
   弟弟: '弟弟',
   妹妹: '妹妹',
   儿子: '儿子',
@@ -397,7 +405,9 @@ const PERSON_MAP = {
   看护: '看护',
   阿姨: '阿姨',
   叔叔: '叔叔',
+  阿叔: '叔叔',
   伯伯: '伯伯',
+  阿伯: '伯伯',
   老师: '老师',
   朋友: '朋友',
   家人: '家人',
@@ -415,6 +425,129 @@ const PERSON_PATTERN = new RegExp(
     .join('|')}`,
   'g'
 );
+
+// Direction, body-side laterality, care-posture, thermal, cover, and switch polarity guards
+const POLARITY_RULES = [
+  {
+    // Non-polarity compounds that must be consumed before thermal/laterality checks
+    kind: null,
+    pattern: '左右|冷静|冷靜|热心|熱心|热闹|熱鬧'
+  },
+  {
+    kind: 'switch:on',
+    pattern:
+      '开大|開大|打开|打開|开启|開啟|拉开|拉開|开着|開著|[开開](?:空调|空調|冷气|冷氣|暖气|暖氣|电扇|電扇|风扇|風扇|灯|燈|顶灯|頂燈|窗|门|門|电视|電視)'
+  },
+  {
+    kind: 'switch:off',
+    pattern:
+      '熄了|熄咗|熄掉|熄灭|熄滅|关掉|關掉|关闭|關閉|关上|關上|关小|關小|拉上|拉合|拉拢|拉攏|[关關](?:空调|空調|冷气|冷氣|暖气|暖氣|电扇|電扇|风扇|風扇|灯|燈|顶灯|頂燈|窗|门|門|电视|電視)'
+  },
+  {
+    // Air-conditioner noun (Cantonese 冷气) after switch phrases so it does not trigger temp:cold
+    kind: null,
+    pattern: '冷气|冷氣'
+  },
+  {
+    kind: 'side:left',
+    pattern:
+      '左(?:边|邊|侧|側|手|脚|腳|腿|臂|肩|眼|耳|脸|臉|半边|半邊|面)|(?:向|往|朝)左'
+  },
+  {
+    kind: 'side:right',
+    pattern:
+      '右(?:边|邊|侧|側|手|脚|腳|腿|臂|肩|眼|耳|脸|臉|半边|半邊|面)|(?:向|往|朝)右'
+  },
+  {
+    kind: 'dir:up',
+    pattern:
+      '摇高|搖高|调高|調高|垫高|墊高|抬高|升高|拉起来|拉起來|竖起来|豎起來|立起来|立起來|升起来|升起來|撑起来|撐起來'
+  },
+  {
+    kind: 'dir:down',
+    pattern:
+      '放平|摇平|搖平|摇低|搖低|调低|調低|放低|降低|放下去|放下来|放下來|撤掉|拿掉|抽掉|收起来|收起來'
+  },
+  {
+    kind: 'cover:on',
+    pattern: '盖被子|蓋被子|盖上被子|蓋上被子|加被子|盖好被子|蓋好被子'
+  },
+  {
+    kind: 'cover:off',
+    pattern: '掀被子|掀开被子|掀開被子|踢被子|拿掉被子|撤掉被子'
+  },
+  {
+    kind: 'temp:warm',
+    pattern:
+      '暖水|温水|溫水|温开水|溫開水|热水|熱水|开水|開水|烫水|燙水|温茶|溫茶|热茶|熱茶|热汤|熱湯|热饭|熱飯|暖和|温热|溫熱|太烫|太燙|很烫|很燙|好烫|好燙|(?:很|好|太|有点|有點|有点儿|有點兒|挺|蛮|蠻|非常|特别|特別|脚|腳|手|身子|身上|屋[里裡裏]|房[间間]|病房)[热熱]'
+  },
+  {
+    kind: 'temp:cold',
+    pattern:
+      '冻水|凍水|冷水|冰水|凉水|涼水|冷茶|冰茶|(?:很|好|太|有点|有點|有点儿|有點兒|挺|蛮|蠻|非常|特别|特別|脚|腳|手|身子|身上|屋[里裡裏]|房[间間]|病房)[冷凉涼冻凍]'
+  }
+];
+
+const POLARITY_GLOBAL_RE = new RegExp(
+  POLARITY_RULES.map(rule => `(${rule.pattern})`).join('|'),
+  'g'
+);
+
+const OPPOSITE_POLARITY = Object.freeze({
+  'side:left': 'side:right',
+  'side:right': 'side:left',
+  'dir:up': 'dir:down',
+  'dir:down': 'dir:up',
+  'temp:warm': 'temp:cold',
+  'temp:cold': 'temp:warm',
+  'switch:on': 'switch:off',
+  'switch:off': 'switch:on',
+  'cover:on': 'cover:off',
+  'cover:off': 'cover:on'
+});
+
+const POTENTIAL_VERB_EXCLUDE_RE = /^[我你他她它就也都还又再很太好真老总并而却但只才先正刚更最已曾仍尚这那]$/;
+const POTENTIAL_COMPLEMENT_RE = /^(?:起来|起來|下去|下来|下來|过来|過來|过去|過去|出来|出來|进去|進去|得了|不了|得|了|上|下|起|动|動|住|清|到|着|著|出|进|進|过|過|完|成|开|開|稳|穩|来|來|去)/;
+const LEFT_ADVERB_TAIL_RE = /(?:都|也|还|已经|一直|暂时|目前|完全|根本|并|挺|很|真|有点|有点儿|一点|先|再)+$/;
+const LEFT_BILATERAL_BODY_RE = /(?:两只|兩隻|双|雙|两边|兩邊|两侧|兩側|全身|浑身|渾身|全都|全部|所有)(手|脚|腳|腿|臂|肩|眼|耳|脸|臉)?$/;
+const LEFT_LATERAL_BODY_RE = /(左|右)(?:边|邊|侧|側|面|半边|半邊)?(手|脚|腳|腿|臂|肩|眼|耳|脸|臉|嘴角|身子)?$/;
+const LEFT_BODY_PART_RE = /(胸口|心口|肚子|喉咙|嗓子|脖子|嘴角|身子|后背|背脊|膝盖|胳膊|头|脑|眼|耳|鼻|嘴|口|颈|肩|胸|心|背|腰|腹|肚|胃|手|臂|腿|脚|足)$/;
+const STATIVE_BOUNDARY_HEAD_RE = /^(痛|痒|麻|闷|晕|胀|酸|冷|热|饿|渴|累|困|喘|呛|吐|咳)(?=(?:左|右|两只|双手|两边|全身|我|你|他|她|这|那|是|但|可|而且|并且|胸|头|心|手|脚|腿|肚|胃|背|腰))/;
+
+const BODY_PART_CANONICAL = Object.freeze({
+  脚: '脚',
+  腳: '脚',
+  足: '脚',
+  脸: '脸',
+  臉: '脸',
+  胸口: '胸',
+  心口: '心',
+  肚子: '肚',
+  后背: '背',
+  背脊: '背',
+  胳膊: '臂'
+});
+
+function foldNumberAndUnitWhitespace(text) {
+  return String(text || '')
+    // Fold spaces around decimal dots and time colons between digits (e.g. "38 .5" -> "38.5", "10 : 00" -> "10:00")
+    .replace(/(\d)\s*([.:])\s*(\d)/g, '$1$2$3')
+    // Fold spaces inside multi-character Chinese units (e.g. "毫 克" -> "毫克", "小 时" -> "小时")
+    .replace(/([毫微])\s+([克升昇米秒])/g, '$1$2')
+    .replace(/([单單])\s+(位)/g, '$1$2')
+    .replace(/(小)\s+([时時])/g, '$1$2')
+    .replace(/(分)\s+([钟鐘])/g, '$1$2')
+    .replace(/(公)\s+(斤)/g, '$1$2')
+    .replace(/(千)\s+(克)/g, '$1$2')
+    .replace(/(厘)\s+(米)/g, '$1$2')
+    // Fold spaces between digits and split ASCII units (e.g. "2.5 m g" -> "2.5mg")
+    .replace(/(\d)\s*([mμµ])\s+(g|l|cg)\b/g, '$1$2$3')
+    // Fold spaces between Arabic/Chinese numbers and immediately following units (e.g. "2.5 毫克", "两 度")
+    .replace(
+      /(\d|[零〇一二兩两俩倆三四五六七八九十廿百千万萬半])\s+(?=(?:毫[克升昇米秒]|微克|克|[μµ]g|mcg|mg|ml|片|粒|顆|颗|滴|錠|锭|單位|单位|公斤|千克|厘米|升|杯|次|小[時时]|分鐘|分钟|秒|[點点]|天|日|週|周|個|个|碗|瓶|口|度|%))/g,
+      '$1'
+    );
+}
 
 function parseChineseInteger(raw) {
   if (!raw) return null;
@@ -466,11 +599,13 @@ function canonicalQuantity(amount, unit) {
 }
 
 function normalizeSpans(text) {
-  return stripInvisibleFormatChars(text)
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/^\s*(?:我的意思是|我想表达的是)\s*[:：]/, '')
-    .replace(SURFACE_EQUIVALENTS, match => EQUIVALENTS[match] || match);
+  const folded = foldNumberAndUnitWhitespace(
+    stripInvisibleFormatChars(text)
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/^\s*(?:我的意思是|我想表达的是)\s*[:：]/, '')
+  );
+  return folded.replace(SURFACE_EQUIVALENTS, match => EQUIVALENTS[match] || match);
 }
 
 function stripNonNegationFixedTerms(text) {
@@ -486,16 +621,82 @@ function hasNegationSpan(text) {
 function canonicalNegationToken(token) {
   const normalized = String(token || '').replace(/\s+/g, '').toLowerCase();
   if (/^(?:不要|唔好|别|別|咪|勿|莫)$/.test(normalized)) return '不要';
-  if (/^(?:不用|唔使|唔驶|唔駛|毋须|毋須)$/.test(normalized)) return '不用';
-  if (/^(?:没有|沒有|没|沒|冇)$/.test(normalized)) return '没';
-  if (/^(?:不|唔)$/.test(normalized)) return '不';
+  if (/^(?:不用|唔使|唔驶|唔駛|毋须|毋須|免)$/.test(normalized)) return '不用';
+  if (/^(?:没有|沒有|没|沒|冇|未)$/.test(normalized)) return '没';
+  if (/^(?:不|唔|非|否)$/.test(normalized)) return '不';
+  if (/^(?:停止|停)$/.test(normalized)) return '停';
+  if (/^(?:禁止|忌)$/.test(normalized)) return '禁';
   if (normalized === '拒絕') return '拒绝';
   if (normalized === '無') return '无';
   return normalized;
 }
 
+function canonicalizeBodyPart(part) {
+  if (!part) return '';
+  return BODY_PART_CANONICAL[part] || part;
+}
+
+function extractNegationLeftAnchor(leftSegment) {
+  const stripped = String(leftSegment || '')
+    .replace(/\s+/g, '')
+    .replace(LEFT_ADVERB_TAIL_RE, '');
+  if (!stripped) return '';
+
+  const bilateralMatch = stripped.match(LEFT_BILATERAL_BODY_RE);
+  if (bilateralMatch) {
+    return `all:${canonicalizeBodyPart(bilateralMatch[1] || '')}`;
+  }
+  const lateralMatch = stripped.match(LEFT_LATERAL_BODY_RE);
+  if (lateralMatch) {
+    return `${lateralMatch[1]}:${canonicalizeBodyPart(lateralMatch[2] || '')}`;
+  }
+  const bodyMatch = stripped.match(LEFT_BODY_PART_RE);
+  if (bodyMatch) {
+    return canonicalizeBodyPart(bodyMatch[1]);
+  }
+  return '';
+}
+
+function extractNegationRightHead(rightSegment) {
+  let cleaned = String(rightSegment || '')
+    .replace(/\s+/g, '')
+    .replace(PERSON_PATTERN, token =>
+      token.startsWith('⟦') ? token : PERSON_MAP[token] || token
+    )
+    .replace(/疼/g, '痛')
+    .replace(/睇/g, '看')
+    .replace(/[講讲]/g, '说')
+    .replace(/瞓/g, '睡')
+    .replace(/斟/g, '倒')
+    .replace(/暖水/g, '温水')
+    .replace(/冻水/g, '冷水')
+    .replace(/^郁(?=$|[啦呀啊呢吧吗嘛哦喔了])/, '动');
+  if (!cleaned) return '';
+
+  const trimmedParticles = cleaned.replace(/(?:啦|呀|啊|呢|吧|吗|嘛|哦|喔|了)+$/, '');
+  if (trimmedParticles) {
+    cleaned = trimmedParticles;
+  }
+
+  const asciiWord = cleaned.match(/^[a-z]+/);
+  if (asciiWord) {
+    return asciiWord[0];
+  }
+
+  const stativeMatch = cleaned.match(STATIVE_BOUNDARY_HEAD_RE);
+  if (stativeMatch) {
+    return stativeMatch[1];
+  }
+
+  return Array.from(cleaned).slice(0, 2).join('');
+}
+
 function extractNegationDetails(clause) {
-  const masked = stripNonNegationFixedTerms(clause);
+  const quantityNormalized = String(clause || '').replace(QUANTITY, (span, amount, unit) => {
+    if (span.startsWith('⟦')) return span;
+    return unit ? canonicalQuantity(amount, unit) : span;
+  });
+  const masked = stripNonNegationFixedTerms(quantityNormalized);
   const regex = new RegExp(NEGATION_PATTERN, 'gi');
   const tokens = [];
   const spans = [];
@@ -509,6 +710,45 @@ function extractNegationDetails(clause) {
       end: match.index + match[0].length
     });
   }
+
+  const details = [];
+  const bindings = [];
+  for (let i = 0; i < spans.length; i += 1) {
+    const span = spans[i];
+    const prevEnd = i > 0 ? spans[i - 1].end : 0;
+    const nextStart = i + 1 < spans.length ? spans[i + 1].start : masked.length;
+    const leftRaw = masked.slice(prevEnd, span.start);
+    const rightRaw = masked.slice(span.end, nextStart);
+
+    let potentialVerb = '';
+    if (span.token === '不') {
+      const leftCompact = leftRaw.replace(/\s+/g, '');
+      const rightCompact = rightRaw.replace(/\s+/g, '');
+      const prevChar = leftCompact ? leftCompact.slice(-1) : '';
+      const compMatch = rightCompact.match(POTENTIAL_COMPLEMENT_RE);
+      if (
+        prevChar &&
+        /[\u4e00-\u9fff]/.test(prevChar) &&
+        !POTENTIAL_VERB_EXCLUDE_RE.test(prevChar) &&
+        compMatch
+      ) {
+        potentialVerb = `${prevChar}+${compMatch[0][0]}`;
+      }
+    }
+
+    const leftAnchor = extractNegationLeftAnchor(leftRaw);
+    const rightHead = extractNegationRightHead(rightRaw);
+    const binding = `${span.token}|${potentialVerb}|${leftAnchor}|${rightHead}`;
+    details.push({
+      type: span.token,
+      potentialVerb,
+      leftAnchor,
+      rightHead,
+      binding
+    });
+    bindings.push(binding);
+  }
+
   let multiSignature = '';
   if (spans.length >= 2) {
     const parts = [spans[0].token];
@@ -520,7 +760,7 @@ function extractNegationDetails(clause) {
     }
     multiSignature = parts.join('');
   }
-  return { tokens, multiSignature };
+  return { tokens, details, bindings, multiSignature };
 }
 
 function extractMedicationTerms(compact) {
@@ -599,6 +839,37 @@ function extractPersonTokens(compact) {
   return matches.map(token => (token.startsWith('⟦') ? token : PERSON_MAP[token] || token));
 }
 
+function extractPolarityTokens(compact) {
+  const tokens = [];
+  POLARITY_GLOBAL_RE.lastIndex = 0;
+  let match;
+  while ((match = POLARITY_GLOBAL_RE.exec(compact)) !== null) {
+    for (let i = 0; i < POLARITY_RULES.length; i += 1) {
+      if (match[i + 1] !== undefined) {
+        if (POLARITY_RULES[i].kind) {
+          tokens.push(POLARITY_RULES[i].kind);
+        }
+        break;
+      }
+    }
+  }
+  return tokens;
+}
+
+function preservesClarificationPolarities(sourcePolarities, candidatePolarities) {
+  if (!sourcePolarities.length) return true;
+  const srcCounts = countMap(sourcePolarities);
+  const candCounts = countMap(candidatePolarities);
+  for (const [token, count] of srcCounts.entries()) {
+    if ((candCounts.get(token) || 0) < count) return false;
+    const opposite = OPPOSITE_POLARITY[token];
+    if (opposite && (candCounts.get(opposite) || 0) > (srcCounts.get(opposite) || 0)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function extractQuantityBindings(canonicalClause) {
   const bindings = [];
   const regex = new RegExp(`⟦p\\d+⟧|(${NUMBER})(${UNIT})([\\u4e00-\\u9fff]{0,2})`, 'g');
@@ -620,6 +891,8 @@ function extractHighRiskSpans(text) {
   const clauseNegationCounts = [];
   const clauseNegationSignatures = [];
   const multiNegationSignatures = [];
+  const negationDetails = [];
+  const negationBindings = [];
   const medication = [];
   const medicationTerms = [];
   const quantities = [];
@@ -627,6 +900,7 @@ function extractHighRiskSpans(text) {
   const clauseQuantityBindings = [];
   const times = [];
   const persons = [];
+  const polarities = [];
 
   for (const clause of clauses) {
     const scopesBefore = quantities.length;
@@ -657,10 +931,17 @@ function extractHighRiskSpans(text) {
       clauseQuantityBindings.push(...extractQuantityBindings(canonical));
     }
 
-    const { tokens: clauseNegs, multiSignature } = extractNegationDetails(clause);
+    const {
+      tokens: clauseNegs,
+      details: clauseNegDetails,
+      bindings: clauseNegBindings,
+      multiSignature
+    } = extractNegationDetails(clause);
     clauseNegationCounts.push(clauseNegs.length);
     clauseNegationSignatures.push(multiSignature);
     if (multiSignature) multiNegationSignatures.push(multiSignature);
+    if (clauseNegDetails.length > 0) negationDetails.push(...clauseNegDetails);
+    if (clauseNegBindings.length > 0) negationBindings.push(...clauseNegBindings);
     if (clauseNegs.length > 0) negations.push(canonical);
 
     const clauseMeds = extractMedicationTerms(compact);
@@ -669,6 +950,7 @@ function extractHighRiskSpans(text) {
 
     times.push(...extractTimeTokens(compact));
     persons.push(...extractPersonTokens(compact));
+    polarities.push(...extractPolarityTokens(compact));
   }
 
   return {
@@ -677,13 +959,16 @@ function extractHighRiskSpans(text) {
     clauseNegationCounts,
     clauseNegationSignatures,
     multiNegationSignatures,
+    negationDetails,
+    negationBindings,
     medication,
     medicationTerms,
     quantities,
     quantityScopes,
     clauseQuantityBindings,
     times,
-    persons
+    persons,
+    polarities
   };
 }
 
@@ -899,7 +1184,19 @@ function guardHighRiskSpansCore(sourceText, candidateText, options = {}) {
   if (mode === 'clarification') {
     const srcNegTotal = source.clauseNegationCounts.reduce((a, b) => a + b, 0);
     const candNegTotal = candidate.clauseNegationCounts.reduce((a, b) => a + b, 0);
-    if (srcNegTotal !== candNegTotal) {
+    const clarificationNegMismatch =
+      srcNegTotal !== candNegTotal ||
+      source.negationDetails.length !== candidate.negationDetails.length ||
+      source.negationDetails.some((srcDetail, idx) => {
+        const candDetail = candidate.negationDetails[idx];
+        return (
+          !candDetail ||
+          srcDetail.type !== candDetail.type ||
+          srcDetail.potentialVerb !== candDetail.potentialVerb ||
+          srcDetail.leftAnchor !== candDetail.leftAnchor
+        );
+      });
+    if (clarificationNegMismatch) {
       violations.push('NEGATION_SCOPE_CHANGED');
     }
     if (!arraysEqual(source.medicationTerms, candidate.medicationTerms)) {
@@ -914,16 +1211,24 @@ function guardHighRiskSpansCore(sourceText, candidateText, options = {}) {
     if (!preservesClarificationPersons(source.persons, candidate.persons)) {
       violations.push('PERSON_ROLE_CHANGED');
     }
+    if (!preservesClarificationPolarities(source.polarities, candidate.polarities)) {
+      violations.push('DIRECTION_OR_POLARITY_CHANGED');
+    }
   } else if (mode === 'dialect') {
     const sameClauseShape =
       source.clauseNegationCounts.length === candidate.clauseNegationCounts.length;
-    const negMatches = sameClauseShape
-      ? arraysEqual(source.clauseNegationCounts, candidate.clauseNegationCounts) &&
-        arraysEqual(source.clauseNegationSignatures, candidate.clauseNegationSignatures)
-      : source.clauseNegationCounts.reduce((a, b) => a + b, 0) ===
-          candidate.clauseNegationCounts.reduce((a, b) => a + b, 0) &&
-        source.negations.length === candidate.negations.length &&
-        arraysEqual(source.multiNegationSignatures, candidate.multiNegationSignatures);
+    const negBindingsMatch = arraysEqual(
+      source.negationBindings,
+      candidate.negationBindings
+    );
+    const negMatches =
+      negBindingsMatch &&
+      (sameClauseShape
+        ? arraysEqual(source.clauseNegationCounts, candidate.clauseNegationCounts) &&
+          arraysEqual(source.clauseNegationSignatures, candidate.clauseNegationSignatures)
+        : source.clauseNegationCounts.reduce((a, b) => a + b, 0) ===
+            candidate.clauseNegationCounts.reduce((a, b) => a + b, 0) &&
+          arraysEqual(source.multiNegationSignatures, candidate.multiNegationSignatures));
     if (!negMatches) {
       violations.push('NEGATION_SCOPE_CHANGED');
     }
@@ -942,6 +1247,9 @@ function guardHighRiskSpansCore(sourceText, candidateText, options = {}) {
     if (!arraysEqual(source.persons, candidate.persons)) {
       violations.push('PERSON_ROLE_CHANGED');
     }
+    if (!arraysEqual(source.polarities, candidate.polarities)) {
+      violations.push('DIRECTION_OR_POLARITY_CHANGED');
+    }
   } else {
     const safeCommaRefinement = isSafeClauseRefinement(source, candidate);
     if (!safeCommaRefinement) {
@@ -955,6 +1263,12 @@ function guardHighRiskSpansCore(sourceText, candidateText, options = {}) {
         }
       }
     }
+    if (
+      !arraysEqual(source.negationBindings, candidate.negationBindings) &&
+      !violations.includes('NEGATION_SCOPE_CHANGED')
+    ) {
+      violations.push('NEGATION_SCOPE_CHANGED');
+    }
     if (!arraysEqual(source.times, candidate.times)) {
       violations.push('TIME_SPAN_CHANGED');
     }
@@ -964,6 +1278,9 @@ function guardHighRiskSpansCore(sourceText, candidateText, options = {}) {
         : arraysEqual(source.persons, candidate.persons);
     if (!personOk) {
       violations.push('PERSON_ROLE_CHANGED');
+    }
+    if (!arraysEqual(source.polarities, candidate.polarities)) {
+      violations.push('DIRECTION_OR_POLARITY_CHANGED');
     }
   }
 
