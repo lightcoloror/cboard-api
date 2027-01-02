@@ -10,6 +10,7 @@ const visualReview = require('../../api/helpers/pictogramVisualReview');
 const expect = chai.expect;
 const AI_ENV_KEYS = [
   'COMMUNICATION_OMNI_AUDIO_ENABLED',
+  'AI_PROVIDER',
   'AI_API_KEY',
   'AI_BASE_URL',
   'AI_MODEL',
@@ -21,9 +22,29 @@ const AI_ENV_KEYS = [
   'AI_FAST_TIMEOUT_MS',
   'AI_SEMANTIC_TIMEOUT_MS',
   'AI_RECOMMEND_REQUEST_OPTIONS',
+  'AI_IMAGE_PROVIDER',
+  'AI_IMAGE_FALLBACK_PROVIDER',
+  'AI_IMAGE_API_KEY',
+  'AI_IMAGE_BASE_URL',
   'AI_IMAGE_MODEL',
   'PICTOGRAM_REVIEW_GENERATED',
   'AI_IMAGE_REQUEST_TIMEOUT_MS',
+  'DASHSCOPE_API_KEY',
+  'DASHSCOPE_BASE_URL',
+  'DASHSCOPE_IMAGE_BASE_URL',
+  'DASHSCOPE_IMAGE_MODEL',
+  'VOLCENGINE_ARK_API_KEY',
+  'VOLCENGINE_ARK_BASE_URL',
+  'VOLCENGINE_IMAGE_MODEL',
+  'AI_BUDGET_TIER',
+  'AI_ALLOWLIST_ENABLED',
+  'AI_ALLOWLIST_USER_IDS',
+  'AI_DAILY_COST_CAP_CNY',
+  'AI_DAILY_IMAGE_MAX_COUNT',
+  'AI_DAILY_TEXT_MAX_COUNT',
+  'AI_MAX_CONCURRENCY',
+  'AI_ESTIMATED_COST_PER_IMAGE_CNY',
+  'AI_ESTIMATED_COST_PER_TEXT_CNY',
   'AI_TTS_PROVIDER',
   'AI_TTS_API_KEY',
   'AI_TTS_BASE_URL',
@@ -225,6 +246,9 @@ describe('Communication AI controller configuration', function() {
       imageAiConfigured: true,
       imageAiProvider: 'openai-compatible',
       imageAiModel: 'gpt-image-1',
+      imageAiFallbackConfigured: false,
+      imageAiFallbackProvider: 'none',
+      imageAiFallbackModel: '',
       omniAudioConfigured: false,
       omniAudioProvider: 'none',
       omniAudioModel: '',
@@ -244,7 +268,15 @@ describe('Communication AI controller configuration', function() {
       aiTokenQuotaEnabled: false,
       aiMonthlyTokenQuota: 1000000,
       aiTextTokenReservation: 4096,
-      aiImageTokenReservation: 32768
+      aiImageTokenReservation: 32768,
+      aiBudgetTier: '',
+      aiDailyCostCapCny: 0,
+      aiDailyImageMaxCount: 0,
+      aiDailyTextMaxCount: 0,
+      aiMaxConcurrency: 0,
+      aiAllowlistEnabled: false,
+      aiAllowlistCount: 0,
+      aiBudgetHardCapValid: true
     });
     expect(harness.value.body).not.to.have.property('apiKey');
   });
@@ -265,6 +297,9 @@ describe('Communication AI controller configuration', function() {
       imageAiConfigured: false,
       imageAiProvider: 'none',
       imageAiModel: '',
+      imageAiFallbackConfigured: false,
+      imageAiFallbackProvider: 'none',
+      imageAiFallbackModel: '',
       omniAudioConfigured: false,
       omniAudioProvider: 'none',
       omniAudioModel: '',
@@ -284,7 +319,15 @@ describe('Communication AI controller configuration', function() {
       aiTokenQuotaEnabled: false,
       aiMonthlyTokenQuota: 1000000,
       aiTextTokenReservation: 4096,
-      aiImageTokenReservation: 32768
+      aiImageTokenReservation: 32768,
+      aiBudgetTier: '',
+      aiDailyCostCapCny: 0,
+      aiDailyImageMaxCount: 0,
+      aiDailyTextMaxCount: 0,
+      aiMaxConcurrency: 0,
+      aiAllowlistEnabled: false,
+      aiAllowlistCount: 0,
+      aiBudgetHardCapValid: true
     });
   });
 

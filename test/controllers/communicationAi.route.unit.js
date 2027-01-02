@@ -55,6 +55,9 @@ describe('Communication AI routes', function() {
       'imageAiConfigured',
       'imageAiProvider',
       'imageAiModel',
+      'imageAiFallbackConfigured',
+      'imageAiFallbackProvider',
+      'imageAiFallbackModel',
       'omniAudioConfigured',
       'omniAudioProvider',
       'omniAudioModel',
@@ -74,7 +77,15 @@ describe('Communication AI routes', function() {
       'aiTokenQuotaEnabled',
       'aiMonthlyTokenQuota',
       'aiTextTokenReservation',
-      'aiImageTokenReservation'
+      'aiImageTokenReservation',
+      'aiBudgetTier',
+      'aiDailyCostCapCny',
+      'aiDailyImageMaxCount',
+      'aiDailyTextMaxCount',
+      'aiMaxConcurrency',
+      'aiAllowlistEnabled',
+      'aiAllowlistCount',
+      'aiBudgetHardCapValid'
     );
     expect(response.body).not.to.have.property('apiKey');
   });

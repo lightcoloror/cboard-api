@@ -14,6 +14,11 @@ const {
   createCommunicationPictogramGenerationProvider
 } = require('../helpers/communicationPictogramGenerationProvider');
 const {
+  createDailyBudgetGuard,
+  getBudgetHealthSummary,
+  resolveCommunicationAiBudgetPolicy
+} = require('../helpers/communicationAiBudgetPolicy');
+const {
   createCommunicationBackgroundRemovalProvider
 } = require('../helpers/communicationBackgroundRemovalProvider');
 const {
@@ -42,6 +47,7 @@ const {
 } = require('../helpers/errorSanitizer');
 
 const AI_ENV_KEYS = [
+  'AI_PROVIDER',
   'AI_API_KEY',
   'AI_BASE_URL',
   'AI_MODEL',
@@ -52,6 +58,10 @@ const AI_ENV_KEYS = [
   'AI_REQUEST_TIMEOUT_MS',
   'AI_FAST_TIMEOUT_MS',
   'AI_SEMANTIC_TIMEOUT_MS',
+  'DASHSCOPE_API_KEY',
+  'DASHSCOPE_BASE_URL',
+  'VOLCENGINE_ARK_API_KEY',
+  'VOLCENGINE_ARK_BASE_URL',
   'AZURE_OPENAI_API_KEY',
   'AZURE_OPENAI_ENDPOINT',
   'AZURE_OPENAI_API_VERSION',
@@ -65,8 +75,15 @@ const BACKGROUND_REMOVAL_ENV_KEYS = [
 ];
 const PICTOGRAM_GENERATION_ENV_KEYS = [
   ...AI_ENV_KEYS,
+  'AI_IMAGE_PROVIDER',
+  'AI_IMAGE_FALLBACK_PROVIDER',
+  'AI_IMAGE_API_KEY',
+  'AI_IMAGE_BASE_URL',
   'AI_IMAGE_MODEL',
   'AI_IMAGE_REQUEST_TIMEOUT_MS',
+  'DASHSCOPE_IMAGE_BASE_URL',
+  'DASHSCOPE_IMAGE_MODEL',
+  'VOLCENGINE_IMAGE_MODEL',
   'AZURE_OPENAI_IMAGE_DEPLOYMENT'
 ];
 const DIALECT_ASR_ENV_KEYS = [
@@ -121,6 +138,7 @@ let cachedOmniAudioProvider = null;
 let cachedOmniAudioProviderSignature = null;
 let cachedTtsProvider = null;
 let cachedTtsProviderSignature = null;
+const dailyBudgetGuard = createDailyBudgetGuard();
 
 function getCommunicationAiProvider() {
   const signature = AI_ENV_KEYS.map(key => process.env[key] || '').join('\n');
@@ -263,6 +281,7 @@ function getCommunicationAiHealth(req, res) {
   const speechProvider = getCommunicationTtsProvider();
   const rateLimit = resolveCommunicationEnhancementRateLimitConfig();
   const tokenQuota = resolveCommunicationAiTokenQuotaConfig();
+  const budgetPolicy = resolveCommunicationAiBudgetPolicy();
   return res.status(200).json({
     configured: Boolean(provider),
     provider: provider ? provider.provider : 'none',
@@ -277,6 +296,16 @@ function getCommunicationAiHealth(req, res) {
       : 'none',
     imageAiModel: pictogramGenerationProvider
       ? pictogramGenerationProvider.model
+      : '',
+    imageAiFallbackConfigured: Boolean(
+      pictogramGenerationProvider &&
+        pictogramGenerationProvider.fallbackConfigured
+    ),
+    imageAiFallbackProvider: pictogramGenerationProvider
+      ? pictogramGenerationProvider.fallbackProvider
+      : 'none',
+    imageAiFallbackModel: pictogramGenerationProvider
+      ? pictogramGenerationProvider.fallbackModel
       : '',
     dialectAsrConfigured: Boolean(dialectAsrProvider),
     dialectAsrProvider: dialectAsrProvider
@@ -301,7 +330,8 @@ function getCommunicationAiHealth(req, res) {
     aiTokenQuotaEnabled: tokenQuota.enabled,
     aiMonthlyTokenQuota: tokenQuota.monthlyTokens,
     aiTextTokenReservation: tokenQuota.textReservationTokens,
-    aiImageTokenReservation: tokenQuota.imageReservationTokens
+    aiImageTokenReservation: tokenQuota.imageReservationTokens,
+    ...getBudgetHealthSummary(budgetPolicy)
   });
 }
 
@@ -409,6 +439,25 @@ async function generateCommunicationPictogram(req, res) {
     });
   }
 
+  const budgetPolicy = resolveCommunicationAiBudgetPolicy();
+  const enforceBudgetGuard = Boolean(
+    budgetPolicy.allowlistEnabled ||
+      budgetPolicy.dailyCostCapCny > 0 ||
+      budgetPolicy.dailyImageMaxCount > 0 ||
+      budgetPolicy.maxConcurrency > 0
+  );
+  let budgetTicket = null;
+  if (enforceBudgetGuard) {
+    try {
+      budgetTicket = dailyBudgetGuard.reserve(budgetPolicy, {
+        userId: req.user?.id,
+        kind: 'image'
+      });
+    } catch (budgetError) {
+      return sendCommunicationAiError(res, budgetError);
+    }
+  }
+
   const abortController = new AbortController();
   const onResponseClose = () => {
     if (!res.writableEnded) abortController.abort();
@@ -437,6 +486,7 @@ async function generateCommunicationPictogram(req, res) {
       }
     );
     if (outcome.block || outcome.circuitBroken) {
+      if (outcome.block && budgetTicket) dailyBudgetGuard.refund(budgetTicket);
       setCommunicationPrivateResponseHeaders(res);
       return res.status(422).json({ error: outcome.block || {
         code: 'PICTOGRAM_THUMBNAIL_REJECTED', issues: outcome.thumbnail.issues, route: outcome.route
@@ -498,6 +548,7 @@ async function generateCommunicationPictogram(req, res) {
     const isTimeout = Boolean(error && (error.isSoftTimeout || status === 504));
     const isAborted = Boolean(error && (error.isAborted || status === 499));
     if (isTimeout || isAborted || status === 429 || status === 502 || status === 503) {
+      if (budgetTicket) dailyBudgetGuard.refund(budgetTicket);
       const quotaService = req.communicationAiTokenQuotaService;
       const reservation = req.communicationAiTokenQuotaReservation;
       if (quotaService && reservation) {
@@ -509,6 +560,7 @@ async function generateCommunicationPictogram(req, res) {
     if (res.headersSent || res.destroyed) return undefined;
     return sendCommunicationAiError(res, error);
   } finally {
+    if (budgetTicket) dailyBudgetGuard.releaseConcurrency(budgetTicket);
     if (typeof res.removeListener === 'function') {
       res.removeListener('close', onResponseClose);
     }

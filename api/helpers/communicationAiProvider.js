@@ -5,6 +5,10 @@ const { validateOutboundUrl } = require('./outboundUrlGuard');
 const { markSafeClientError } = require('./errorSanitizer');
 
 const DEFAULT_AI_BASE_URL = 'https://api.openai.com/v1';
+const DEFAULT_DASHSCOPE_BASE_URL =
+  'https://dashscope.aliyuncs.com/compatible-mode/v1';
+const DEFAULT_VOLCENGINE_ARK_BASE_URL =
+  'https://ark.cn-beijing.volces.com/api/v3';
 const DEFAULT_AI_MODEL = 'gpt-4o-mini';
 const DEFAULT_AI_TIMEOUT_MS = 15000;
 const DEFAULT_FAST_AI_TIMEOUT_MS = 2000;
@@ -172,35 +176,94 @@ function resolveModelTiers(baseModel, env = process.env) {
   return { fastModel, semanticModel };
 }
 
+function normalizeTextProviderName(value) {
+  const raw = normalizeText(value).toLowerCase();
+  if (!raw) return '';
+  if (raw === 'dashscope' || raw === 'bailian') return 'dashscope';
+  if (raw === 'volcengine' || raw === 'ark' || raw === 'doubao') {
+    return 'volcengine';
+  }
+  if (raw === 'openai-compatible' || raw === 'openai') {
+    return 'openai-compatible';
+  }
+  if (raw === 'azure-openai' || raw === 'azure') return 'azure-openai';
+  return 'invalid';
+}
+
+function buildTextConfig(kind, apiKey, baseUrl, model, env, extras = {}) {
+  const timeoutMs = normalizeTimeout(env.AI_REQUEST_TIMEOUT_MS);
+  const { fastModel, semanticModel } = resolveModelTiers(model, env);
+  const fastTimeoutMs = normalizeFastTimeout(env.AI_FAST_TIMEOUT_MS);
+  const semanticTimeoutMs = normalizeText(env.AI_SEMANTIC_TIMEOUT_MS)
+    ? normalizeTimeout(env.AI_SEMANTIC_TIMEOUT_MS)
+    : timeoutMs;
+  return {
+    kind,
+    apiKey,
+    baseUrl,
+    model,
+    fastModel,
+    semanticModel,
+    timeoutMs,
+    fastTimeoutMs,
+    semanticTimeoutMs,
+    ...extras
+  };
+}
+
 function resolveCommunicationAiConfig(env = process.env) {
-  const compatibleKey = normalizeText(env.AI_API_KEY);
-  if (compatibleKey) {
+  const requested = normalizeTextProviderName(env.AI_PROVIDER);
+  if (requested === 'invalid') return null;
+
+  if (requested === 'dashscope') {
+    const apiKey =
+      normalizeText(env.DASHSCOPE_API_KEY) || normalizeText(env.AI_API_KEY);
+    const model = normalizeText(env.AI_MODEL);
+    if (!apiKey || !model) return null;
     const baseUrl = normalizeBaseUrl(
-      env.AI_BASE_URL,
-      DEFAULT_AI_BASE_URL,
+      env.DASHSCOPE_BASE_URL || env.AI_BASE_URL,
+      DEFAULT_DASHSCOPE_BASE_URL,
       env
     );
     if (!baseUrl) return null;
+    return buildTextConfig('dashscope-qwen', apiKey, baseUrl, model, env);
+  }
 
-    const model = normalizeText(env.AI_MODEL) || DEFAULT_AI_MODEL;
-    const timeoutMs = normalizeTimeout(env.AI_REQUEST_TIMEOUT_MS);
-    const { fastModel, semanticModel } = resolveModelTiers(model, env);
-    const fastTimeoutMs = normalizeFastTimeout(env.AI_FAST_TIMEOUT_MS);
-    const semanticTimeoutMs = normalizeText(env.AI_SEMANTIC_TIMEOUT_MS)
-      ? normalizeTimeout(env.AI_SEMANTIC_TIMEOUT_MS)
-      : timeoutMs;
+  if (requested === 'volcengine') {
+    const apiKey =
+      normalizeText(env.VOLCENGINE_ARK_API_KEY) ||
+      normalizeText(env.AI_API_KEY);
+    const model = normalizeText(env.AI_MODEL);
+    if (!apiKey || !model) return null;
+    const baseUrl = normalizeBaseUrl(
+      env.VOLCENGINE_ARK_BASE_URL || env.AI_BASE_URL,
+      DEFAULT_VOLCENGINE_ARK_BASE_URL,
+      env
+    );
+    if (!baseUrl) return null;
+    return buildTextConfig('volcengine-ark', apiKey, baseUrl, model, env);
+  }
 
-    return {
-      kind: 'openai-compatible',
-      apiKey: compatibleKey,
-      baseUrl,
-      model,
-      fastModel,
-      semanticModel,
-      timeoutMs,
-      fastTimeoutMs,
-      semanticTimeoutMs
-    };
+  if (requested !== 'azure-openai') {
+    const compatibleKey = normalizeText(env.AI_API_KEY);
+    if (compatibleKey) {
+      const baseUrl = normalizeBaseUrl(
+        env.AI_BASE_URL,
+        DEFAULT_AI_BASE_URL,
+        env
+      );
+      if (!baseUrl) return null;
+
+      const model = normalizeText(env.AI_MODEL) || DEFAULT_AI_MODEL;
+      return buildTextConfig(
+        'openai-compatible',
+        compatibleKey,
+        baseUrl,
+        model,
+        env
+      );
+    }
+    if (requested === 'openai-compatible') return null;
   }
 
   const azureKey = normalizeText(env.AZURE_OPENAI_API_KEY);
@@ -211,26 +274,9 @@ function resolveCommunicationAiConfig(env = process.env) {
 
   const model =
     normalizeText(env.AZURE_OPENAI_DEPLOYMENT) || DEFAULT_AI_MODEL;
-  const timeoutMs = normalizeTimeout(env.AI_REQUEST_TIMEOUT_MS);
-  const { fastModel, semanticModel } = resolveModelTiers(model, env);
-  const fastTimeoutMs = normalizeFastTimeout(env.AI_FAST_TIMEOUT_MS);
-  const semanticTimeoutMs = normalizeText(env.AI_SEMANTIC_TIMEOUT_MS)
-    ? normalizeTimeout(env.AI_SEMANTIC_TIMEOUT_MS)
-    : timeoutMs;
-
-  return {
-    kind: 'azure-openai',
-    apiKey: azureKey,
-    baseUrl,
-    model,
-    fastModel,
-    semanticModel,
-    apiVersion:
-      normalizeText(env.AZURE_OPENAI_API_VERSION) || '2024-02-01',
-    timeoutMs,
-    fastTimeoutMs,
-    semanticTimeoutMs
-  };
+  return buildTextConfig('azure-openai', azureKey, baseUrl, model, env, {
+    apiVersion: normalizeText(env.AZURE_OPENAI_API_VERSION) || '2024-02-01'
+  });
 }
 
 function createCommunicationAiProvider({
@@ -246,16 +292,16 @@ function createCommunicationAiProvider({
     maxRetries: 1
   };
   const client =
-    config.kind === 'openai-compatible'
-      ? new sdk.OpenAI({
-          ...sharedOptions,
-          baseURL: config.baseUrl
-        })
-      : new sdk.AzureOpenAI({
+    config.kind === 'azure-openai'
+      ? new sdk.AzureOpenAI({
           ...sharedOptions,
           endpoint: config.baseUrl,
           apiVersion: config.apiVersion,
           deployment: config.model
+        })
+      : new sdk.OpenAI({
+          ...sharedOptions,
+          baseURL: config.baseUrl
         });
 
   return {
@@ -275,7 +321,9 @@ module.exports = {
   DEFAULT_AI_BASE_URL,
   DEFAULT_AI_MODEL,
   DEFAULT_AI_TIMEOUT_MS,
+  DEFAULT_DASHSCOPE_BASE_URL,
   DEFAULT_FAST_AI_TIMEOUT_MS,
+  DEFAULT_VOLCENGINE_ARK_BASE_URL,
   createCommunicationAiProvider,
   normalizeBaseUrl,
   normalizeFastTimeout,

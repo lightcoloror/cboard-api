@@ -6675,6 +6675,12 @@ definitions:
         type: string
       imageAiModel:
         type: string
+      imageAiFallbackConfigured:
+        type: boolean
+      imageAiFallbackProvider:
+        type: string
+      imageAiFallbackModel:
+        type: string
       dialectAsrConfigured:
         type: boolean
       dialectAsrProvider:
@@ -6730,6 +6736,27 @@ definitions:
         type: integer
         minimum: 1
         maximum: 1000000000
+      aiBudgetTier:
+        type: string
+      aiDailyCostCapCny:
+        type: number
+        minimum: 0
+      aiDailyImageMaxCount:
+        type: integer
+        minimum: 0
+      aiDailyTextMaxCount:
+        type: integer
+        minimum: 0
+      aiMaxConcurrency:
+        type: integer
+        minimum: 0
+      aiAllowlistEnabled:
+        type: boolean
+      aiAllowlistCount:
+        type: integer
+        minimum: 0
+      aiBudgetHardCapValid:
+        type: boolean
   CommunicationAiUsage:
     type: object
     additionalProperties: false
