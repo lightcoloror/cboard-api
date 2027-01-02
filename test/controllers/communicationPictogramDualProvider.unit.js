@@ -1,8 +1,10 @@
 'use strict';
 
+const axios = require('axios');
 const chai = require('chai');
 const sharp = require('sharp');
 const gptController = require('../../api/controllers/gpt');
+const communicationAiUsage = require('../../api/helpers/communicationAiUsage');
 const {
   DEFAULT_DASHSCOPE_BASE_URL,
   DEFAULT_VOLCENGINE_ARK_BASE_URL,
@@ -14,7 +16,11 @@ const {
   resolveCommunicationAiBudgetPolicy
 } = require('../../api/helpers/communicationAiBudgetPolicy');
 const {
+  DASHSCOPE_MULTIMODAL_GENERATION_PATH,
+  DEFAULT_DASHSCOPE_IMAGE_BASE_URL,
   createCommunicationPictogramGenerationProvider,
+  extractDashscopeNativeImageUrl,
+  resolveDashscopeNativeEndpoint,
   safeDownloadImageUrl
 } = require('../../api/helpers/communicationPictogramGenerationProvider');
 
@@ -290,17 +296,316 @@ describe('Dual-provider text/image (DashScope + Volcengine Seedream) and CNY 5/d
     ).to.equal(null);
   });
 
+  it('generates DashScope qwen-image-2.0 via native multimodal-generation/generation, downloads URL, and normalizes to 300x300 PNG', async function() {
+    const png = await createPng(1024, 1024);
+    const postCalls = [];
+    const downloadCalls = [];
+    const expectedEndpoint = `${DEFAULT_DASHSCOPE_IMAGE_BASE_URL}${DASHSCOPE_MULTIMODAL_GENERATION_PATH}`;
+    const sampleUrl = 'https://dashscope-result.oss-cn-wulanchabu.aliyuncs.com/out/water.png';
+
+    const provider = createCommunicationPictogramGenerationProvider({
+      env: {
+        AI_IMAGE_PROVIDER: 'dashscope',
+        DASHSCOPE_API_KEY: 'ds-fixture-key',
+        DASHSCOPE_IMAGE_MODEL: 'qwen-image-2.0'
+      },
+      httpPost: async (url, body, opts) => {
+        postCalls.push({ url, body, opts });
+        return {
+          status: 200,
+          headers: {},
+          data: {
+            usage: { image_count: 1, width: 1024, height: 1024 },
+            output: {
+              choices: [
+                {
+                  finish_reason: 'stop',
+                  message: {
+                    role: 'assistant',
+                    content: [{ text: 'ok' }, { image: sampleUrl }]
+                  }
+                }
+              ]
+            }
+          }
+        };
+      },
+      downloadImageUrl: async (url, opts) => {
+        downloadCalls.push({ url, hasSignal: Boolean(opts.signal), timeoutMs: opts.timeoutMs });
+        return png;
+      }
+    });
+
+    expect(provider.provider).to.equal('dashscope-qwen-image');
+    expect(provider.model).to.equal('qwen-image-2.0');
+    expect(provider.baseUrl).to.equal(DEFAULT_DASHSCOPE_IMAGE_BASE_URL);
+
+    const out = await provider.generate(
+      { label: '水杯', libraryStatus: 'missing' },
+      { userId: 'u-ds-1' }
+    );
+    const meta = await sharp(Buffer.from(out.imageBase64, 'base64')).metadata();
+    expect(meta).to.include({ format: 'png', width: 300, height: 300 });
+    expect(out).to.include({
+      provider: 'dashscope-qwen-image',
+      model: 'qwen-image-2.0',
+      usedFallback: false,
+      useScope: 'device-private',
+      sourceStored: false,
+      publicLicenseDeclared: false,
+      providerTermsApply: true
+    });
+    expect(out.usage).to.deep.equal({ image_count: 1, width: 1024, height: 1024 });
+
+    expect(postCalls).to.have.lengthOf(1);
+    expect(postCalls[0].url).to.equal(expectedEndpoint);
+    expect(postCalls[0].body.model).to.equal('qwen-image-2.0');
+    expect(postCalls[0].body.input.messages).to.have.lengthOf(1);
+    expect(postCalls[0].body.input.messages[0].role).to.equal('user');
+    expect(postCalls[0].body.input.messages[0].content[0].text).to.include('水杯');
+    expect(postCalls[0].body.parameters).to.deep.equal({
+      size: '1024*1024',
+      n: 1,
+      watermark: false
+    });
+    expect(postCalls[0].opts.headers.Authorization).to.equal('Bearer ds-fixture-key');
+    expect(postCalls[0].opts.maxRedirects).to.equal(0);
+    expect(postCalls[0].opts.signal).to.exist;
+    expect(postCalls[0].opts.timeout).to.be.within(1, 30000);
+    expect(downloadCalls).to.have.lengthOf(1);
+    expect(downloadCalls[0]).to.include({ url: sampleUrl, hasSignal: true });
+
+    // editFromReference returns 501 cleanly when native target has no SDK client
+    let editErr;
+    try {
+      await provider.editFromReference({
+        label: '水杯',
+        libraryStatus: 'missing',
+        referencePngBuffer: png
+      });
+    } catch (caught) {
+      editErr = caught;
+    }
+    expect(editErr).to.have.property('status', 501);
+  });
+
+  it('maps legacy compatible-mode/v1 DASHSCOPE_IMAGE_BASE_URL to native endpoint and handles malformed responses', async function() {
+    expect(
+      resolveDashscopeNativeEndpoint('https://dashscope.aliyuncs.com/compatible-mode/v1')
+    ).to.equal(
+      'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation'
+    );
+    expect(
+      resolveDashscopeNativeEndpoint('https://dashscope-intl.aliyuncs.com/compatible-mode/v1/')
+    ).to.equal(
+      'https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation'
+    );
+    expect(
+      resolveDashscopeNativeEndpoint('https://dashscope.aliyuncs.com/api/v1')
+    ).to.equal(
+      'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation'
+    );
+    expect(
+      extractDashscopeNativeImageUrl({ output: { choices: [{ message: { content: [{}] } }] } })
+    ).to.equal('');
+
+    const png = await createPng(96, 96);
+    const seenUrls = [];
+    const seenHttpGetUrls = [];
+    const provider = createCommunicationPictogramGenerationProvider({
+      env: {
+        AI_IMAGE_PROVIDER: 'dashscope',
+        DASHSCOPE_API_KEY: 'ds-fixture-key',
+        DASHSCOPE_IMAGE_BASE_URL: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+        DASHSCOPE_IMAGE_MODEL: 'qwen-image-2.0'
+      },
+      httpPost: async url => {
+        seenUrls.push(url);
+        return {
+          status: 200,
+          headers: {},
+          data: {
+            output: {
+              choices: [
+                {
+                  message: {
+                    content: [{ image: 'https://dashscope-result.example/ok.png' }]
+                  }
+                }
+              ]
+            }
+          }
+        };
+      },
+      downloadImageUrl: (rawUrl, opts) =>
+        safeDownloadImageUrl(rawUrl, {
+          ...opts,
+          env: { NODE_ENV: 'production' },
+          httpGet: async url => {
+            seenHttpGetUrls.push(url);
+            return {
+              status: 200,
+              headers: { 'content-type': 'image/png' },
+              data: png
+            };
+          }
+        })
+    });
+
+    const out = await provider.generate({ label: '苹果', libraryStatus: 'missing' });
+    const meta = await sharp(Buffer.from(out.imageBase64, 'base64')).metadata();
+    expect(meta).to.include({ format: 'png', width: 300, height: 300 });
+    expect(seenUrls).to.deep.equal([
+      'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation'
+    ]);
+    expect(seenHttpGetUrls).to.deep.equal(['https://dashscope-result.example/ok.png']);
+
+    // Malformed / HTTP error / redirect / SSRF URL all fail safely with 502
+    for (const badResp of [
+      { status: 404, headers: {}, data: { code: 'InvalidParameter', message: 'not found' } },
+      { status: 302, headers: { location: 'https://evil.example' }, data: {} },
+      { status: 200, headers: {}, data: { output: { choices: [] } } },
+      {
+        status: 200,
+        headers: {},
+        data: { output: { choices: [{ message: { content: [{ image: 'http://127.0.0.1/secret.png' }] } }] } }
+      }
+    ]) {
+      const badProvider = createCommunicationPictogramGenerationProvider({
+        env: {
+          AI_IMAGE_PROVIDER: 'dashscope',
+          DASHSCOPE_API_KEY: 'ds-fixture-key',
+          DASHSCOPE_IMAGE_MODEL: 'qwen-image-2.0'
+        },
+        httpPost: async () => badResp
+      });
+      let err;
+      try {
+        await badProvider.generate({ label: '水', libraryStatus: 'missing' });
+      } catch (caught) {
+        err = caught;
+      }
+      expect(err).to.have.property('status', 502);
+    }
+  });
+
+  it('refunds daily budget and token quota reservation on DashScope native error and timeout (zero network)', async function() {
+    process.env.AI_IMAGE_PROVIDER = 'dashscope';
+    process.env.DASHSCOPE_API_KEY = 'ds-refund-fixture-key';
+    process.env.DASHSCOPE_IMAGE_MODEL = 'qwen-image-2.0';
+    process.env.AI_BUDGET_TIER = 'low-5cny-day';
+    process.env.AI_ALLOWLIST_ENABLED = 'true';
+    process.env.AI_ALLOWLIST_USER_IDS = 'refund-user-1';
+    process.env.AI_DAILY_IMAGE_MAX_COUNT = '1';
+    process.env.AI_MAX_CONCURRENCY = '1';
+
+    const originalPost = axios.post;
+    const originalGet = axios.get;
+    const originalSettleUsage =
+      communicationAiUsage.settleAndRecordCommunicationAiUsage;
+    const png = await sharp(
+      Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128">' +
+          '<rect width="128" height="128" fill="#ffffff"/>' +
+          '<circle cx="64" cy="64" r="42" fill="#2563eb" stroke="#111827" stroke-width="6"/>' +
+          '</svg>'
+      )
+    )
+      .png()
+      .toBuffer();
+    let callIndex = 0;
+
+    communicationAiUsage.settleAndRecordCommunicationAiUsage = async () => {};
+    axios.post = async (_url, _body, opts) => {
+      callIndex += 1;
+      if (callIndex === 1) {
+        return { status: 500, headers: {}, data: { message: 'upstream error' } };
+      }
+      if (callIndex === 2) {
+        const timeoutErr = new Error('timeout of 30000ms exceeded');
+        timeoutErr.code = 'ECONNABORTED';
+        throw timeoutErr;
+      }
+      expect(opts.maxRedirects).to.equal(0);
+      return {
+        status: 200,
+        headers: {},
+        data: {
+          output: {
+            choices: [
+              {
+                message: {
+                  content: [{ image: 'https://dashscope-result.example/ok.png' }]
+                }
+              }
+            ]
+          }
+        }
+      };
+    };
+    axios.get = async () => ({
+      status: 200,
+      headers: { 'content-type': 'image/png' },
+      data: png
+    });
+
+    try {
+      const releases = [];
+      const makeReq = id => ({
+        body: { label: '喝水', libraryStatus: 'missing' },
+        user: { id: 'refund-user-1' },
+        communicationAiTokenQuotaReservation: { id },
+        communicationAiTokenQuotaService: {
+          releaseReservation: async (reservation, opts) => {
+            releases.push({ id: reservation.id, opts });
+          }
+        }
+      });
+
+      // 1) Upstream 500 -> 502, refunds budget ticket + releases concurrency, token quota refundDaily=false
+      const h1 = createResponseHarness();
+      await gptController.generateCommunicationPictogram(makeReq('r-err'), h1.response);
+      expect(h1.value.statusCode).to.equal(502);
+
+      // 2) Upstream timeout -> 504, refunds budget ticket + releases concurrency, token quota refundDaily=true
+      const h2 = createResponseHarness();
+      await gptController.generateCommunicationPictogram(makeReq('r-timeout'), h2.response);
+      expect(h2.value.statusCode).to.equal(504);
+
+      expect(releases).to.deep.equal([
+        { id: 'r-err', opts: { refundDaily: false } },
+        { id: 'r-timeout', opts: { refundDaily: true } }
+      ]);
+
+      // 3) Because both failures refunded the 1-image/day & concurrency=1 slot, the 3rd request succeeds
+      const h3 = createResponseHarness();
+      await gptController.generateCommunicationPictogram(makeReq('r-ok'), h3.response);
+      expect(h3.value.statusCode).to.equal(200);
+      expect(h3.value.body.provider).to.equal('dashscope-qwen-image');
+      expect(h3.value.body.model).to.equal('qwen-image-2.0');
+      const h3Meta = await sharp(
+        Buffer.from(h3.value.body.imageBase64, 'base64')
+      ).metadata();
+      expect(h3Meta).to.include({ format: 'png', width: 300, height: 300 });
+    } finally {
+      axios.post = originalPost;
+      axios.get = originalGet;
+      communicationAiUsage.settleAndRecordCommunicationAiUsage = originalSettleUsage;
+    }
+  });
+
   it('switches to explicit fallback provider only on retryable upstream errors, never without opt-in or on 400/abort', async function() {
     const png = await createPng(48, 48);
     let primaryError = Object.assign(new Error('rate limited'), { status: 503 });
     let fallbackCalls = 0;
 
+    const fakeHttpPost = async () => {
+      throw primaryError;
+    };
     const fakeSdk = {
-      OpenAI: function MockOpenAI(opts) {
-        const isDash = opts.baseURL.includes('dashscope');
+      OpenAI: function MockOpenAI() {
         this.images = {
           generate: async () => {
-            if (isDash) throw primaryError;
             fallbackCalls += 1;
             return { data: [{ b64_json: png.toString('base64') }] };
           }
@@ -317,7 +622,8 @@ describe('Dual-provider text/image (DashScope + Volcengine Seedream) and CNY 5/d
         VOLCENGINE_ARK_API_KEY: 'ark-fixture-key',
         VOLCENGINE_IMAGE_MODEL: 'doubao-seedream-3-0-t2i-250415'
       },
-      sdk: fakeSdk
+      sdk: fakeSdk,
+      httpPost: fakeHttpPost
     });
     expect(noFallback.fallbackConfigured).to.equal(false);
     let noFbErr;
@@ -339,7 +645,8 @@ describe('Dual-provider text/image (DashScope + Volcengine Seedream) and CNY 5/d
         VOLCENGINE_ARK_API_KEY: 'ark-fixture-key',
         VOLCENGINE_IMAGE_MODEL: 'doubao-seedream-3-0-t2i-250415'
       },
-      sdk: fakeSdk
+      sdk: fakeSdk,
+      httpPost: fakeHttpPost
     });
     expect(withFallback.fallbackConfigured).to.equal(true);
     expect(withFallback.fallbackProvider).to.equal('volcengine-seedream');

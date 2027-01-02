@@ -31,6 +31,10 @@ const DEFAULT_IMAGE_TIMEOUT_MS = 30000;
 const MIN_IMAGE_TIMEOUT_MS = 10000;
 const MAX_IMAGE_TIMEOUT_MS = 180000;
 const MAX_GENERATION_LABEL_LENGTH = 24;
+const DEFAULT_DASHSCOPE_IMAGE_BASE_URL = 'https://dashscope.aliyuncs.com/api/v1';
+const DASHSCOPE_MULTIMODAL_GENERATION_PATH =
+  '/services/aigc/multimodal-generation/generation';
+const MAX_NATIVE_RESPONSE_BYTES = 1 * 1024 * 1024;
 const ALLOWED_IMAGE_DOWNLOAD_TYPES = new Set([
   'image/png',
   'image/jpeg',
@@ -252,6 +256,82 @@ function isDashscopeHost(baseUrl) {
   }
 }
 
+function isDashscopeQwenImageModel(model) {
+  return /^qwen-image/i.test(normalizeText(model));
+}
+
+function resolveDashscopeNativeEndpoint(baseUrl) {
+  const normalized = normalizeText(baseUrl).replace(/\/+$/, '');
+  if (!normalized) {
+    return `${DEFAULT_DASHSCOPE_IMAGE_BASE_URL}${DASHSCOPE_MULTIMODAL_GENERATION_PATH}`;
+  }
+  if (/\/services\/aigc\/multimodal-generation\/generation$/i.test(normalized)) {
+    return normalized;
+  }
+  if (/\/compatible-mode\/v1$/i.test(normalized)) {
+    return normalized.replace(
+      /\/compatible-mode\/v1$/i,
+      `/api/v1${DASHSCOPE_MULTIMODAL_GENERATION_PATH}`
+    );
+  }
+  if (/\/api\/v1$/i.test(normalized)) {
+    return `${normalized}${DASHSCOPE_MULTIMODAL_GENERATION_PATH}`;
+  }
+  try {
+    const parsed = new URL(normalized);
+    if (!parsed.pathname || parsed.pathname === '/') {
+      return `${normalized}/api/v1${DASHSCOPE_MULTIMODAL_GENERATION_PATH}`;
+    }
+  } catch (_) {
+    return '';
+  }
+  return `${normalized}${DASHSCOPE_MULTIMODAL_GENERATION_PATH}`;
+}
+
+function buildDashscopeMultimodalGenerateBody(target, { label }) {
+  const prompt = buildAacPictogramPrompt(label);
+  return {
+    model: target.model,
+    input: {
+      messages: [
+        {
+          role: 'user',
+          content: [{ text: prompt }]
+        }
+      ]
+    },
+    parameters: {
+      size: '1024*1024',
+      n: 1,
+      watermark: false
+    }
+  };
+}
+
+function extractDashscopeNativeImageUrl(apiResponse) {
+  const choices =
+    apiResponse &&
+    apiResponse.output &&
+    Array.isArray(apiResponse.output.choices)
+      ? apiResponse.output.choices
+      : null;
+  const content =
+    choices &&
+    choices[0] &&
+    choices[0].message &&
+    Array.isArray(choices[0].message.content)
+      ? choices[0].message.content
+      : null;
+  if (!content) return '';
+  for (const item of content) {
+    if (item && typeof item === 'object' && typeof item.image === 'string') {
+      const url = item.image.trim();
+      if (url) return url;
+    }
+  }
+  return '';
+}
+
 function isVolcengineArkHost(baseUrl) {
   try {
     const parsed = new URL(baseUrl);
@@ -299,19 +379,30 @@ function resolveNamedImageProviderConfig(alias, env = process.env) {
       normalizeText(env.DASHSCOPE_IMAGE_MODEL) ||
       normalizeText(env.AI_IMAGE_MODEL);
     if (!apiKey || !model) return null;
+    const useNativeMultimodal = isDashscopeQwenImageModel(model);
     const baseUrl = normalizeBaseUrl(
       env.DASHSCOPE_IMAGE_BASE_URL ||
         env.DASHSCOPE_BASE_URL ||
         (isDashscopeHost(env.AI_BASE_URL) ? env.AI_BASE_URL : ''),
-      DEFAULT_DASHSCOPE_BASE_URL,
+      useNativeMultimodal
+        ? DEFAULT_DASHSCOPE_IMAGE_BASE_URL
+        : DEFAULT_DASHSCOPE_BASE_URL,
       env
     );
     if (!baseUrl) return null;
+    const endpointUrl = useNativeMultimodal
+      ? resolveDashscopeNativeEndpoint(baseUrl)
+      : '';
+    if (useNativeMultimodal && !endpointUrl) return null;
     return {
       alias: 'dashscope',
       provider: 'dashscope-qwen-image',
+      protocol: useNativeMultimodal
+        ? 'dashscope-native-multimodal'
+        : 'openai-compatible',
       apiKey,
       baseUrl,
+      endpointUrl,
       model,
       allowUrlDownload: true,
       isSeedream: false
@@ -378,6 +469,20 @@ function buildImageTargetFromAiProvider(provider, model) {
 
 function createSdkTarget(config, timeoutMs, sdk) {
   if (!config) return null;
+  if (config.protocol === 'dashscope-native-multimodal') {
+    return {
+      alias: config.alias,
+      provider: config.provider,
+      protocol: config.protocol,
+      apiKey: config.apiKey,
+      model: config.model,
+      baseUrl: config.baseUrl,
+      endpointUrl: config.endpointUrl,
+      client: null,
+      allowUrlDownload: Boolean(config.allowUrlDownload),
+      isSeedream: false
+    };
+  }
   const OpenAiCtor = (sdk && sdk.OpenAI) || OpenAI;
   const client = new OpenAiCtor({
     apiKey: config.apiKey,
@@ -388,8 +493,10 @@ function createSdkTarget(config, timeoutMs, sdk) {
   return {
     alias: config.alias,
     provider: config.provider,
+    protocol: config.protocol || 'openai-compatible',
     model: config.model,
     baseUrl: config.baseUrl,
+    endpointUrl: '',
     client,
     allowUrlDownload: Boolean(config.allowUrlDownload),
     isSeedream: Boolean(config.isSeedream)
@@ -603,7 +710,8 @@ function createCommunicationPictogramGenerationProvider({
   fallbackAiProvider,
   sdk,
   normalizeImage = normalizePublicPictogramImage,
-  downloadImageUrl = safeDownloadImageUrl
+  downloadImageUrl = safeDownloadImageUrl,
+  httpPost = axios.post
 } = {}) {
   const timeoutMs = normalizeTimeout(env.AI_IMAGE_REQUEST_TIMEOUT_MS);
   const { primary, fallback } = resolvePrimaryAndFallbackTargets({
@@ -615,6 +723,73 @@ function createCommunicationPictogramGenerationProvider({
   });
   if (!primary) return null;
 
+  async function executeDashscopeNativeGenerate(
+    target,
+    { label },
+    signal,
+    deadlineMs
+  ) {
+    const allowLoopback =
+      env &&
+      env.OUTBOUND_ALLOW_LOOPBACK_PROVIDERS === 'true' &&
+      String(env.NODE_ENV || process.env.NODE_ENV || '').toLowerCase() !==
+        'production';
+    const parsedEndpoint = validateOutboundUrl(target.endpointUrl, {
+      allowHttp: allowLoopback,
+      allowLoopback
+    });
+    if (!parsedEndpoint) {
+      throw createHttpError('Image provider endpoint is disallowed', 502);
+    }
+
+    const requestBody = buildDashscopeMultimodalGenerateBody(target, { label });
+    const httpResponse = await httpPost(parsedEndpoint.toString(), requestBody, {
+      headers: {
+        Authorization: `Bearer ${target.apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      timeout: Math.max(1, deadlineMs - Date.now()),
+      signal,
+      maxRedirects: 0,
+      maxContentLength: MAX_NATIVE_RESPONSE_BYTES,
+      maxBodyLength: MAX_NATIVE_RESPONSE_BYTES,
+      httpAgent: allowLoopback ? undefined : defaultSafeAgents.httpAgent,
+      httpsAgent: allowLoopback ? undefined : defaultSafeAgents.httpsAgent,
+      validateStatus: () => true
+    });
+
+    if (!httpResponse || isRedirectStatus(httpResponse.status)) {
+      throw createHttpError('Image provider returned invalid data', 502);
+    }
+    if (httpResponse.status === 429) {
+      throw createHttpError('Pictogram generation rate limit reached', 429, {
+        retryAfter: extractRetryAfterSeconds(
+          { headers: httpResponse.headers },
+          30
+        )
+      });
+    }
+    if (httpResponse.status === 504) {
+      throw createTimeoutError();
+    }
+    if (httpResponse.status !== 200) {
+      throw createHttpError('Pictogram generation provider failed', 502);
+    }
+
+    const apiResponse = httpResponse.data;
+    const imageUrl = extractDashscopeNativeImageUrl(apiResponse);
+    if (!imageUrl) {
+      throw createHttpError('Image provider returned invalid data', 502);
+    }
+
+    const bytes = await downloadImageUrl(imageUrl, {
+      env,
+      signal,
+      timeoutMs: Math.max(1, deadlineMs - Date.now())
+    });
+    return { apiResponse, bytes };
+  }
+
   async function executeGenerateOnTarget(
     target,
     { label, endUser },
@@ -625,7 +800,6 @@ function createCommunicationPictogramGenerationProvider({
     if (remainingMs <= 0) {
       throw createTimeoutError();
     }
-    const body = buildImageGenerateBody(target, { label, endUser });
     let response;
     let raw;
     let normalized;
@@ -633,6 +807,15 @@ function createCommunicationPictogramGenerationProvider({
     try {
       const result = await runWithAbortableTimeout(
         async signal => {
+          if (target.protocol === 'dashscope-native-multimodal') {
+            return executeDashscopeNativeGenerate(
+              target,
+              { label },
+              signal,
+              deadlineMs
+            );
+          }
+          const body = buildImageGenerateBody(target, { label, endUser });
           const apiResponse = await target.client.images.generate(body, {
             timeout: remainingMs,
             signal,
@@ -772,6 +955,7 @@ function createCommunicationPictogramGenerationProvider({
       }
 
       if (
+        !primary.client ||
         !primary.client.images ||
         typeof primary.client.images.edit !== 'function'
       ) {
@@ -891,17 +1075,23 @@ function createCommunicationPictogramGenerationProvider({
 }
 
 module.exports = {
+  DASHSCOPE_MULTIMODAL_GENERATION_PATH,
+  DEFAULT_DASHSCOPE_IMAGE_BASE_URL,
   DEFAULT_IMAGE_TIMEOUT_MS,
   MAX_GENERATION_LABEL_LENGTH,
   MAX_IMAGE_TIMEOUT_MS,
   MIN_IMAGE_TIMEOUT_MS,
   buildAacPictogramPrompt,
+  buildDashscopeMultimodalGenerateBody,
   buildImageGenerateBody,
   buildReferenceEditPrompt,
   createCommunicationPictogramGenerationProvider,
+  extractDashscopeNativeImageUrl,
+  isDashscopeQwenImageModel,
   normalizeGenerationLabel,
   normalizeImageProviderAlias,
   normalizeTimeout,
+  resolveDashscopeNativeEndpoint,
   resolveNamedImageProviderConfig,
   resolvePrimaryAndFallbackTargets,
   runWithAbortableTimeout,
