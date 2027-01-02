@@ -7,6 +7,17 @@ const MAX_TILE_ID_LENGTH = 64;
 const MAX_TILE_LABEL_LENGTH = 24;
 const MAX_TILE_ROLE_LENGTH = 24;
 const UNSAFE_ID_CHARS_RE = /[\u0000-\u001f\u007f]/;
+const INVISIBLE_FORMAT_CHARS_RE = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF\u00AD]/g;
+const UNSAFE_URI_RE = /(?:data:[a-z0-9.+-]+\/[a-z0-9.+-]+|https?:\/\/|blob:|wxfile:\/\/)/i;
+
+function sliceCodePoints(text, maxLength) {
+  const chars = Array.from(String(text || ''));
+  return chars.length <= maxLength ? chars.join('') : chars.slice(0, maxLength).join('');
+}
+
+function hasVisibleText(text) {
+  return Boolean(String(text || '').replace(INVISIBLE_FORMAT_CHARS_RE, '').trim());
+}
 
 function normalizeExcludedTileIds(values) {
   const excluded = new Set();
@@ -19,7 +30,13 @@ function normalizeExcludedTileIds(values) {
         : [];
   list.forEach(entry => {
     const id = typeof entry === 'string' ? entry.trim() : '';
-    if (id && id.length <= MAX_TILE_ID_LENGTH && !UNSAFE_ID_CHARS_RE.test(id)) {
+    if (
+      id &&
+      hasVisibleText(id) &&
+      Array.from(id).length <= MAX_TILE_ID_LENGTH &&
+      !UNSAFE_ID_CHARS_RE.test(id) &&
+      !UNSAFE_URI_RE.test(id)
+    ) {
       excluded.add(id);
     }
   });
@@ -35,21 +52,29 @@ function normalizeCandidateTiles(values, options = {}) {
 
   (Array.isArray(values) ? values : []).forEach(entry => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return;
-    const id = typeof entry.id === 'string' ? entry.id.trim() : '';
-    const label =
-      typeof entry.label === 'string'
-        ? entry.label.trim().replace(/\s+/g, ' ').slice(0, MAX_TILE_LABEL_LENGTH)
-        : '';
-    const role =
-      typeof entry.role === 'string'
-        ? entry.role.trim().replace(/\s+/g, ' ').slice(0, MAX_TILE_ROLE_LENGTH)
-        : '';
+    const rawId = typeof entry.id === 'string' ? entry.id : '';
+    const id = rawId.trim();
+    const rawLabel = typeof entry.label === 'string' ? entry.label : '';
+    const label = sliceCodePoints(
+      rawLabel.trim().replace(/\s+/g, ' '),
+      MAX_TILE_LABEL_LENGTH
+    );
+    const rawRole = typeof entry.role === 'string' ? entry.role : '';
+    const role = sliceCodePoints(
+      rawRole.trim().replace(/\s+/g, ' '),
+      MAX_TILE_ROLE_LENGTH
+    );
 
     if (
       !id ||
-      id.length > MAX_TILE_ID_LENGTH ||
-      UNSAFE_ID_CHARS_RE.test(id) ||
+      !hasVisibleText(id) ||
+      Array.from(id).length > MAX_TILE_ID_LENGTH ||
+      UNSAFE_ID_CHARS_RE.test(rawId) ||
+      UNSAFE_URI_RE.test(id) ||
       !label ||
+      !hasVisibleText(label) ||
+      UNSAFE_ID_CHARS_RE.test(rawLabel) ||
+      UNSAFE_URI_RE.test(rawLabel) ||
       excludedIds.has(id) ||
       allowedIds.has(id) ||
       candidates.length >= MAX_RECOMMEND_CANDIDATES
@@ -58,7 +83,7 @@ function normalizeCandidateTiles(values, options = {}) {
     }
 
     allowedIds.add(id);
-    candidates.push(role ? { id, label, role } : { id, label });
+    candidates.push(role && !UNSAFE_ID_CHARS_RE.test(rawRole) ? { id, label, role } : { id, label });
   });
 
   return { candidates, allowedIds };

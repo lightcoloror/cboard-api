@@ -47,6 +47,106 @@ const MAX_FUTURE_SKEW_MS = 24 * 60 * 60 * 1000;
 const DAILY_FILE_PREFIX = 'client-errors-';
 const DAILY_FILE_SUFFIX = '.jsonl';
 const DAILY_FILE_RE = /^client-errors-(\d{4}-\d{2}-\d{2})\.jsonl$/;
+const FILE_LOCK_TIMEOUT_MS = 1500;
+const FILE_LOCK_STALE_MS = 10000;
+const SYNC_WAIT_ARRAY = new Int32Array(new SharedArrayBuffer(4));
+
+const NAME_PROSE_STOPWORDS = new Set([
+  'failed',
+  'error',
+  'timeout',
+  'timed',
+  'not',
+  'found',
+  'is',
+  'was',
+  'were',
+  'are',
+  'has',
+  'had',
+  'have',
+  'cannot',
+  'could',
+  'did',
+  'does',
+  'thrown',
+  'occurred',
+  'rejected',
+  'aborted',
+  'missing',
+  'invalid',
+  'null',
+  'undefined',
+  'at',
+  'in',
+  'on',
+  'for',
+  'from',
+  'with',
+  'to',
+  'of',
+  'by',
+  'and',
+  'or',
+  'the',
+  'when',
+  'while'
+]);
+
+function sleepSync(ms) {
+  Atomics.wait(SYNC_WAIT_ARRAY, 0, 0, Math.max(1, ms));
+}
+
+function unlinkSyncQuiet(filePath) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      fs.unlinkSync(filePath);
+      return;
+    } catch (error) {
+      if (!error || error.code === 'ENOENT') return;
+      if (error.code === 'EPERM' || error.code === 'EBUSY') {
+        sleepSync(2 * (attempt + 1));
+        continue;
+      }
+      return;
+    }
+  }
+}
+
+function acquireFileLockSync(lockPath) {
+  const deadline = Date.now() + FILE_LOCK_TIMEOUT_MS;
+  let attempt = 0;
+  while (true) {
+    try {
+      const fd = fs.openSync(lockPath, 'wx', 0o600);
+      try {
+        fs.writeSync(fd, `${process.pid}\n`);
+      } finally {
+        fs.closeSync(fd);
+      }
+      return true;
+    } catch (error) {
+      if (!error || error.code !== 'EEXIST') {
+        return false;
+      }
+      try {
+        const stat = fs.lstatSync(lockPath);
+        if (Date.now() - stat.mtimeMs > FILE_LOCK_STALE_MS) {
+          unlinkSyncQuiet(lockPath);
+          continue;
+        }
+      } catch (_) {
+        // Lock was released concurrently; retry immediately.
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        return false;
+      }
+      attempt += 1;
+      sleepSync(Math.min(12, 2 + attempt));
+    }
+  }
+}
 
 function boundedInteger(value, fallback, minimum, maximum) {
   const parsed = Number(value);
@@ -87,11 +187,24 @@ function sanitizeSensitiveText(
   let text = stripControlChars(rawValue);
   if (!text.trim()) return '';
 
-  // 1) Embedded data URLs / photos / base64 payloads
+  // 1) Embedded data URLs / blob URLs / photos / base64 payloads
   text = text.replace(
     /data:[a-z0-9.+-]+\/[a-z0-9.+-]+(?:;[a-z0-9.+-]+=[^;,\s]+)*;base64,[A-Za-z0-9+/=_-]+/gi,
     '[redacted-media]'
   );
+  text = text.replace(/\bblob:[^\s"'<>()[\]{}]+/gi, '[redacted-media]');
+
+  // 1b) Strip URL query strings, hashes, credentials, and sensitive/percent-encoded path segments
+  text = text.replace(/\bhttps?:\/\/[^\s"'<>()[\]{}]+/gi, rawUrl => {
+    const withoutQueryHash = rawUrl.split('#')[0].split('?')[0];
+    try {
+      const parsed = new URL(withoutQueryHash);
+      const safePath = sanitizeRoute(parsed.pathname || '/');
+      return `${parsed.protocol}//${parsed.host}${safePath || '/'}`;
+    } catch (_) {
+      return withoutQueryHash.replace(/%[0-9A-Fa-f]{2}/g, '');
+    }
+  });
 
   // 2) Authorization / Bearer / JWT / API keys / key=value secrets
   text = text.replace(/\bauthorization\s*[:=]\s*(?:bearer\s+)?[^\s,;]+/gi, '[redacted-auth]');
@@ -115,9 +228,9 @@ function sanitizeSensitiveText(
     '[redacted-email]'
   );
 
-  // 4) Chinese ID card numbers (18-digit and 15-digit)
+  // 4) Chinese ID card numbers (18-digit including trailing X/x, and 15-digit)
   text = text.replace(
-    /(?<!\d)[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?!\d)/g,
+    /(?<!\d)[1-9]\d{5}[- ]?(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[- ]?\d{3}[\dXx](?!\d)/g,
     '[redacted-id]'
   );
   text = text.replace(
@@ -125,22 +238,60 @@ function sanitizeSensitiveText(
     '[redacted-id]'
   );
 
-  // 5) Mobile & landline phone numbers
+  // 4b) Medical record / inpatient / outpatient numbers (MRN, 病历号, 住院号, 门诊号)
   text = text.replace(
-    /(?<!\d)(?:\+?86[- ]?)?1[3-9]\d{9}(?!\d)/g,
+    /(?:病历号|病歷號|住院号|住院號|门诊号|門診號|就诊号|就診號|医疗号|醫療號|病例号|病例號|mrn|medical[_\s-]*record(?:[_\s-]*(?:no|num|number|id))?|chart[_\s-]*(?:no|num|number|id)|patient[_\s-]*id)\s*[:：=#]?\s*[A-Za-z0-9][A-Za-z0-9._-]{2,31}/gi,
+    '[redacted-mrn]'
+  );
+  text = text.replace(
+    /\b(?:MRN|HOSP|ZY|BL|MZ|PT|PAT)[-_]?[A-Za-z0-9]{4,24}\b/gi,
+    match => (/\d{3,}/.test(match) ? '[redacted-mrn]' : match)
+  );
+
+  // 5) Mobile & landline phone numbers (contiguous, 2-part, or 3-part separated)
+  text = text.replace(
+    /(?<!\d)(?:\+?86[- ]?)?1[3-9]\d(?:[- ]?\d){8}(?!\d)/g,
     '[redacted-phone]'
   );
   text = text.replace(
     /(?<!\d)(?:\+\d{1,3}[- ]?)?\d{3,4}[- ]\d{3,4}[- ]\d{3,4}(?!\d)/g,
     '[redacted-phone]'
   );
+  text = text.replace(
+    /(?<!\d)(?:\+?86[- ]?)?0\d{2,3}[- ]\d{7,8}(?!\d)/g,
+    '[redacted-phone]'
+  );
 
-  // 6) Name placeholders and labeled personal names
+  // 6) Name placeholders and labeled personal names (including multi-word English names)
   text = text.replace(/⟦P\d+⟧/g, '[redacted-name]');
   text = text.replace(/\[P\d+\]/g, '[redacted-name]');
   text = text.replace(
-    /(?:姓名|患者|病人|家属|联系人|用户名|昵称|收件人|name|patient|caregiver)\s*[:：=]\s*[^\s,;，。！？]{1,24}/gi,
-    '[redacted-name]'
+    /(?:姓名|患者|病人|家属|联系人|用户名|昵称|收件人|name|patient|caregiver)\s*[:：=]\s*([^\s,;，。！？()[\]{}]{1,24}(?:\s+[^\s,;，。！？()[\]{}]{1,24}){0,2})/gi,
+    (_match, captured) => {
+      const parts = String(captured || '').split(/\s+/).filter(Boolean);
+      if (parts.length <= 1) return '[redacted-name]';
+      const firstIsLatin = /^[A-Za-z][A-Za-z'’.-]*$/.test(parts[0]);
+      if (!firstIsLatin) {
+        return `[redacted-name] ${parts.slice(1).join(' ')}`;
+      }
+      const firstIsLower = /^[a-z][a-z'’.-]*$/.test(parts[0]);
+      let consumeEnd = 1;
+      for (let i = 1; i < parts.length; i += 1) {
+        const token = parts[i];
+        const isTitleOrUpperName = /^[A-Z][A-Za-z'’.-]{0,23}$/.test(token);
+        const isLowerName =
+          firstIsLower &&
+          /^[a-z][a-z'’.-]{1,23}$/.test(token) &&
+          !NAME_PROSE_STOPWORDS.has(token.toLowerCase());
+        if (isTitleOrUpperName || isLowerName) {
+          consumeEnd = i + 1;
+        } else {
+          break;
+        }
+      }
+      const trailing = parts.slice(consumeEnd);
+      return trailing.length ? `[redacted-name] ${trailing.join(' ')}` : '[redacted-name]';
+    }
   );
 
   // 7) Standalone base64 blobs
@@ -186,27 +337,43 @@ function sanitizeRoute(rawRoute) {
   pathname = pathname.split('#')[0].split('?')[0].trim();
   if (!pathname) return '';
 
-  // Redact any sensitive path segments (emails, phones, IDs, long tokens/UUIDs)
+  // Redact any sensitive path segments (emails, phones, IDs, MRNs, percent-encoded UTF-8/CJK, long tokens/UUIDs)
   const segments = pathname
     .replace(/\\+/g, '/')
     .split('/')
     .map(segment => {
       if (!segment) return '';
-      if (
-        /@/.test(segment) ||
-        /^(?:\+?86)?1[3-9]\d{9}$/.test(segment) ||
-        /^[1-9]\d{14}(?:\d{2}[\dXx])?$/.test(segment) ||
-        /^eyJ[A-Za-z0-9_-]{6,}\./.test(segment) ||
-        /^[a-f0-9]{24,}$/i.test(segment) ||
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(segment) ||
-        segment.length > 48
-      ) {
+      if (/%[89A-Fa-f][0-9A-Fa-f]/.test(segment)) {
         return '[redacted]';
       }
-      if (/[\u3400-\u4dbf\u4e00-\u9fff]/.test(segment)) {
-        return '[redacted]';
+      let decoded = segment;
+      if (/%[0-9A-Fa-f]{2}/.test(segment)) {
+        try {
+          decoded = decodeURIComponent(segment);
+        } catch (_) {
+          return '[redacted]';
+        }
       }
-      return segment.replace(/[^A-Za-z0-9._~:@-]/g, '');
+      for (const candidate of [segment, decoded]) {
+        if (
+          /@/.test(candidate) ||
+          /^(?:\+?86[- ]?)?1[3-9]\d(?:[- ]?\d){8}$/.test(candidate) ||
+          /^[1-9]\d{14}(?:\d{2}[\dXx])?$/.test(candidate) ||
+          /^(?:MRN|HOSP|ZY|BL|MZ|PT|PAT)[-_]?[A-Za-z0-9]{4,24}$/i.test(candidate) && /\d{3,}/.test(candidate) ||
+          /^eyJ[A-Za-z0-9_-]{6,}\./.test(candidate) ||
+          /^[a-f0-9]{24,}$/i.test(candidate) ||
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(candidate) ||
+          /[^\x20-\x7e]/.test(candidate) ||
+          /[\u3400-\u4dbf\u4e00-\u9fff]/.test(candidate) ||
+          candidate.length > 48
+        ) {
+          return '[redacted]';
+        }
+      }
+      const stripped = segment
+        .replace(/%[0-9A-Fa-f]{2}/g, '')
+        .replace(/[^A-Za-z0-9._~:@-]/g, '');
+      return stripped || '[redacted]';
     });
 
   const normalized = segments.join('/').replace(/\/{2,}/g, '/');
@@ -569,42 +736,73 @@ function createClientErrorSink({
         resolvedDir,
         `${DAILY_FILE_PREFIX}${activeDay}${DAILY_FILE_SUFFIX}`
       );
-      let diskBytes = 0;
-      try {
-        const stat = fs.lstatSync(filePath);
-        if (!stat.isFile()) {
-          droppedToday += 1;
-          return { stored: false, reason: 'sink_unavailable', day: activeDay };
-        }
-        diskBytes = stat.size;
-      } catch (error) {
-        if (!error || error.code !== 'ENOENT') {
-          droppedToday += 1;
-          return { stored: false, reason: 'sink_unavailable', day: activeDay };
-        }
-      }
-
-      const effectiveBytes = Math.max(bytesToday, diskBytes);
-      if (
-        countToday >= maxEntriesPerDay ||
-        diskBytes >= maxBytesPerDay ||
-        effectiveBytes + lineBytes > maxBytesPerDay
-      ) {
-        bytesToday = effectiveBytes;
-        droppedToday += 1;
-        return { stored: false, reason: 'daily_cap_reached', day: activeDay };
-      }
+      const lockPath = path.join(
+        resolvedDir,
+        `.${DAILY_FILE_PREFIX}${activeDay}.lock`
+      );
 
       try {
         fs.mkdirSync(resolvedDir, { recursive: true, mode: 0o700 });
+      } catch (_) {
+        droppedToday += 1;
+        return { stored: false, reason: 'sink_unavailable', day: activeDay };
+      }
+
+      if (!acquireFileLockSync(lockPath)) {
+        droppedToday += 1;
+        return { stored: false, reason: 'sink_unavailable', day: activeDay };
+      }
+
+      try {
+        let diskBytes = 0;
+        let fileExists = false;
+        try {
+          const stat = fs.lstatSync(filePath);
+          if (!stat.isFile()) {
+            droppedToday += 1;
+            return { stored: false, reason: 'sink_unavailable', day: activeDay };
+          }
+          diskBytes = stat.size;
+          fileExists = true;
+        } catch (error) {
+          if (!error || error.code !== 'ENOENT') {
+            droppedToday += 1;
+            return { stored: false, reason: 'sink_unavailable', day: activeDay };
+          }
+        }
+
+        if (diskBytes !== bytesToday) {
+          bytesToday = diskBytes;
+          if (!fileExists || diskBytes === 0) {
+            countToday = 0;
+          } else if (diskBytes <= maxBytesPerDay * 2) {
+            const content = fs.readFileSync(filePath, 'utf8');
+            countToday = content ? content.split('\n').filter(Boolean).length : 0;
+          } else {
+            countToday = maxEntriesPerDay;
+          }
+        }
+
+        if (
+          countToday >= maxEntriesPerDay ||
+          diskBytes >= maxBytesPerDay ||
+          diskBytes + lineBytes > maxBytesPerDay
+        ) {
+          bytesToday = diskBytes;
+          droppedToday += 1;
+          return { stored: false, reason: 'daily_cap_reached', day: activeDay };
+        }
+
         fs.appendFileSync(filePath, line, { encoding: 'utf8', mode: 0o600 });
-        bytesToday = effectiveBytes + lineBytes;
+        bytesToday = diskBytes + lineBytes;
         countToday += 1;
         pruneOldDailyFiles(activeDay);
         return { stored: true, day: activeDay, filePath };
       } catch (_) {
         droppedToday += 1;
         return { stored: false, reason: 'sink_unavailable', day: activeDay };
+      } finally {
+        unlinkSyncQuiet(lockPath);
       }
     },
     getEntries() {

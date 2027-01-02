@@ -6,11 +6,14 @@ const RESEGMENT_CONTRACT_VERSION = 2;
 // D4 / I02: receiver resegmentation input limit unified at 80 Unicode code points.
 const MAX_RESEGMENT_SOURCE_LENGTH = 80;
 
+const RESEGMENT_CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+const RESEGMENT_INVISIBLE_FORMAT_RE = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF\u00AD]/g;
+
 function validateResegmentSource(text) {
   return (
     typeof text === 'string' &&
-    Boolean(text.trim()) &&
-    !text.includes('\u0000') &&
+    Boolean(text.replace(RESEGMENT_INVISIBLE_FORMAT_RE, '').trim()) &&
+    !RESEGMENT_CONTROL_CHAR_RE.test(text) &&
     Array.from(text).length <= MAX_RESEGMENT_SOURCE_LENGTH
   );
 }

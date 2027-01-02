@@ -572,5 +572,53 @@ describe('Communication AI Stage 1/2/3 upgrades', function() {
       expect(rejected[0].reason.code).to.equal('COMMUNICATION_AI_GLOBAL_DAILY_TOKEN_QUOTA_EXCEEDED');
       expect(dailyBudget.getSpent()).to.equal(4096);
     });
+
+    it('deduplicates selectedTileIds before truncating and enforces code-point slicing and URI rejection on candidates (V-P2-01/02/06)', async function() {
+      let sentPayload;
+      const ai = createCommunicationAi({
+        fastModel: 'fast-rec',
+        client: {
+          chat: {
+            completions: {
+              async create(payload) {
+                sentPayload = payload;
+                return {
+                  choices: [{ message: { content: '{"tileIds":["t_warm","t_cup"]}' }, finish_reason: 'stop' }],
+                  usage: { total_tokens: 14 }
+                };
+              }
+            }
+          }
+        }
+      });
+
+      const repeatedSelected = [...Array(12).fill('t_water'), 't_warm'];
+      const result = await ai.recommendTiles({
+        selectedTileIds: repeatedSelected,
+        candidates: [
+          { id: 't_water', label: '水' },
+          { id: 't_warm', label: '温水' },
+          { id: 't_cup', label: '水'.repeat(23) + '😀' },
+          { id: 'https://evil.example/a.png', label: '坏ID' },
+          { id: 't_img', label: 'data:image/png;base64,AAAA' }
+        ],
+        limit: 3
+      });
+
+      const sent = JSON.parse(sentPayload.messages[1].content);
+      expect(sent.selectedTileIds).to.deep.equal(['t_water', 't_warm']);
+      expect(sent.candidates.map(c => c.id)).to.deep.equal(['t_cup']);
+      expect(sent.candidates[0].label).to.equal('水'.repeat(23) + '😀');
+      expect(result.tileIds).to.deep.equal(['t_cup']);
+      expect(result.rejectedCount).to.equal(1);
+
+      const { candidates: normalized } = normalizeCandidateTiles([
+        { id: 't_emoji', label: '水'.repeat(23) + '😀多出来' },
+        { id: 't_zw', label: '\u200B\u200C\u200D' },
+        { id: 't_url', label: 'https://example.com/x' }
+      ]);
+      expect(normalized).to.deep.equal([{ id: 't_emoji', label: '水'.repeat(23) + '😀' }]);
+      expect(normalized[0].label.endsWith('\uD83D')).to.equal(false);
+    });
   });
 });

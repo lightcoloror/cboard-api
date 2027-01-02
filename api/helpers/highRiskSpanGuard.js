@@ -1,9 +1,15 @@
 'use strict';
 
+const INVISIBLE_FORMAT_CHARS_RE = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF\u00AD]/g;
+
+function stripInvisibleFormatChars(text) {
+  return String(text || '').replace(INVISIBLE_FORMAT_CHARS_RE, '');
+}
+
 const NEGATION_PATTERN =
-  "唔好|不要|不用|毋須|毋须|沒有|没有|停\\s*止|禁\\s*止|避\\s*免|拒\\s*[绝絕]|[冇沒没別别唔不未無无勿莫忌免非否咪毋]|\\b(?:not|no|don['’]t|never)\\b";
+  "唔好|不要|不用|毋須|毋须|沒有|没有|停\\s*止|禁\\s*止|避\\s*免|拒\\s*[绝絕]|停(?=[药藥服]|降[压壓糖脂]|抗凝|止痛|安眠|口服|阿司匹林|拜新同|氯吡格雷|胰[岛島]素|华法林|華法林|二甲双胍|二甲雙胍|氨氯地平|硝苯地平)|[冇沒没別别唔不未無无勿莫忌免非否咪毋]|\\b(?:not|no|don['’]t|never)\\b";
 const NEGATION = new RegExp(NEGATION_PATTERN, 'i');
-const DANGLING_NEGATION_END_RE = /(?:不要|不用|没有|停止|禁止|避免|拒绝|[不没未无别勿莫忌免非否毋])$/;
+const DANGLING_NEGATION_END_RE = /(?:不是|不可以|不要|不用|不想|不能|不会|不會|没有|沒有|唔系|唔係|唔好|唔想|唔要|唔使|唔驶|唔駛|毋须|毋須|停止|禁止|避免|拒绝|拒絕|[不没沒未无無别別勿莫忌免非否毋唔冇咪])$/;
 const PURE_NEGATION_PREFIX_RE = /^(?:不是|不要|不用|不想|不能|不会|不會|不可以|没有|沒有|唔好|唔系|唔係|唔想|唔要|唔使|唔驶|唔駛|毋须|毋須|停止|禁止|避免|拒绝|拒絕|don['’]t|never|not|no|[不没沒别別勿未无無唔冇咪非否毋莫忌免])+$/i;
 const DIGIT_OR_CN_NUM_RE = /[\d零〇一二两兩俩倆三四五六七八九十廿百千万萬半]/;
 
@@ -71,6 +77,7 @@ const NON_NEGATION_FIXED_RE = new RegExp(NON_NEGATION_FIXED_TERMS.join('|'), 'g'
 
 const MEDICATION_PATTERN =
   '阿司匹林|布洛芬|对乙酰氨基酚|對乙醯氨基酚|二甲双胍|二甲雙胍|阿莫西林|青霉素|抗生素|维生素|維生素|胰[岛島]素|' +
+  '拜新同|络活喜|絡活喜|波立维|波立維|立普妥|倍他乐克|倍他樂克|诺和灵|諾和靈|拜唐苹|拜唐蘋|格华止|格華止|施慧达|施慧達|科素亚|科素亞|安博维|安博維|达美康|達美康|' +
   '氨氯地平|硝苯地平|非洛地平|缬沙坦|纈沙坦|氯沙坦|厄贝沙坦|厄貝沙坦|替米沙坦|奥美沙坦|奧美沙坦|' +
   '培哚普利|依那普利|贝那普利|貝那普利|卡托普利|美托洛尔|美托洛爾|比索洛尔|比索洛爾|普萘洛尔|普萘洛爾|' +
   '华法林|華法林|利伐沙班|达比加群|達比加群|阿哌沙班|氯吡格雷|替格瑞洛|' +
@@ -85,9 +92,11 @@ const MEDICATION_PATTERN =
   '安眠药|安眠藥|助眠药|助眠藥|镇静药|鎮靜藥|抗癫痫药|抗癲癇藥|抗抑郁药|抗抑鬱藥|帕金森药|帕金森藥|' +
   '止痛药|止痛藥|退烧药|退燒藥|感冒药|感冒藥|消炎药|消炎藥|止咳药|止咳藥|化痰药|化痰藥|平喘药|平喘藥|抗过敏药|抗過敏藥|激素药|激素藥|' +
   '胃药|胃藥|护胃药|護胃藥|止泻药|止瀉藥|泻药|瀉藥|口服药|口服藥|眼药水|眼藥水|滴眼液|中药|中藥|西药|西藥|钙片|鈣片|钾片|鉀片|' +
-  '药片|藥片|药丸|藥丸|药物|藥物|胶囊|膠囊|處方|处方|剂量|劑量|服用|注射|停服|加量|减量|減量|[药藥]';
+  '药片|藥片|药丸|藥丸|药物|藥物|胶囊|膠囊|處方|处方|剂量|劑量|服用|注射|停服|停药|停藥|加量|减量|減量|加倍|翻倍|减半|減半|半量|双倍|雙倍|[药藥]';
 const MEDICATION = new RegExp(MEDICATION_PATTERN);
 const MEDICATION_GLOBAL = new RegExp(MEDICATION_PATTERN, 'g');
+const DOSE_MULTIPLIER_RE = /加倍|翻倍|减半|減半|半量|双倍|雙倍/g;
+const DOSE_MAINTENANCE_RE = /照常|按原量|原量/g;
 
 const DOSE_UNIT = '(?:毫克|毫[升昇]|微克|克|[μµ]g|mcg|mg|ml|片|粒|顆|颗|滴|錠|锭|單位|单位)';
 const UNIT = DOSE_UNIT + '|公斤|千克|厘米|升|杯|次|小[時时]|分鐘|分钟|秒|[點点]|天|日|週|周|個|个|碗|瓶|口|毫[米秒]|%';
@@ -135,6 +144,10 @@ const EQUIVALENTS = {
   识别: '识别',
   告别: '告别',
   而家: '现在',
+  依家: '现在',
+  家阵: '现在',
+  家陣: '现在',
+  屋企人: '家人',
   今朝早: '今早',
   今朝: '今早',
   听朝早: '明早',
@@ -238,6 +251,24 @@ const CLAUSE_SPLIT_RE = /[，。!！；;、]+|(?<!\d)[,.]|[,.](?!\d)/;
 
 // Time expressions (canonicalized so dialect synonyms match while distinct times never do)
 const TIME_MAP = {
+  今天早上: '今早',
+  今天早晨: '今早',
+  今天清晨: '今早',
+  今日早上: '今早',
+  明天早上: '明早',
+  明天早晨: '明早',
+  明天清晨: '明早',
+  明日早上: '明早',
+  昨天早上: '昨早',
+  昨天早晨: '昨早',
+  昨天清晨: '昨早',
+  昨日早上: '昨早',
+  今天晚上: '今晚',
+  今日晚上: '今晚',
+  明天晚上: '明晚',
+  明日晚上: '明晚',
+  昨天晚上: '昨晚',
+  昨日晚上: '昨晚',
   今天: '今天',
   今日: '今天',
   明天: '明天',
@@ -272,6 +303,7 @@ const TIME_MAP = {
   半夜: '半夜',
   凌晨: '半夜',
   现在: '现在',
+  依家: '现在',
   如今: '现在',
   目前: '现在',
   刚才: '刚才',
@@ -283,6 +315,11 @@ const TIME_MAP = {
   待会儿: '一会儿',
   等会: '一会儿',
   等会儿: '一会儿',
+  等一下: '一会儿',
+  等一会: '一会儿',
+  等一会儿: '一会儿',
+  过一会: '一会儿',
+  过一会儿: '一会儿',
   马上: '马上',
   立刻: '马上',
   立即: '马上',
@@ -347,11 +384,24 @@ const PERSON_MAP = {
   妻子: '妻子',
   老婆: '妻子',
   医生: '医生',
+  醫生: '医生',
+  大夫: '医生',
+  医师: '医生',
+  醫師: '医生',
   护士: '护士',
+  護士: '护士',
   护工: '护工',
+  護工: '护工',
+  陪护: '护工',
+  保姆: '保姆',
+  看护: '看护',
+  阿姨: '阿姨',
+  叔叔: '叔叔',
+  伯伯: '伯伯',
   老师: '老师',
   朋友: '朋友',
   家人: '家人',
+  屋企人: '家人',
   您: '你',
   你: '你',
   我: '我',
@@ -416,7 +466,7 @@ function canonicalQuantity(amount, unit) {
 }
 
 function normalizeSpans(text) {
-  return String(text || '')
+  return stripInvisibleFormatChars(text)
     .normalize('NFKC')
     .toLowerCase()
     .replace(/^\s*(?:我的意思是|我想表达的是)\s*[:：]/, '')
@@ -428,7 +478,9 @@ function stripNonNegationFixedTerms(text) {
 }
 
 function hasNegationSpan(text) {
-  return NEGATION.test(stripNonNegationFixedTerms(String(text || '').normalize('NFKC')));
+  return NEGATION.test(
+    stripNonNegationFixedTerms(stripInvisibleFormatChars(text).normalize('NFKC'))
+  );
 }
 
 function canonicalNegationToken(token) {
@@ -473,7 +525,7 @@ function extractNegationDetails(clause) {
 
 function extractMedicationTerms(compact) {
   const matches = compact.match(MEDICATION_GLOBAL) || [];
-  return matches.map(term =>
+  const normalized = matches.map(term =>
     term
       .replace(/藥/g, '药')
       .replace(/劑/g, '剂')
@@ -515,7 +567,19 @@ function extractMedicationTerms(compact) {
       .replace(/貝/g, '贝')
       .replace(/奧/g, '奥')
       .replace(/齊/g, '齐')
+      .replace(/絡/g, '络')
+      .replace(/樂/g, '乐')
+      .replace(/靈/g, '灵')
+      .replace(/蘋/g, '苹')
+      .replace(/亞/g, '亚')
   );
+  if (normalized.length > 0) {
+    const maintenance = compact.match(DOSE_MAINTENANCE_RE) || [];
+    if (maintenance.length > 0) {
+      normalized.push(...maintenance);
+    }
+  }
+  return normalized;
 }
 
 function extractTimeTokens(compact) {
@@ -574,6 +638,13 @@ function extractHighRiskSpans(text) {
       return value;
     });
     canonicalClauses.push(canonical);
+
+    const doseMultipliers = compact.match(DOSE_MULTIPLIER_RE) || [];
+    if (doseMultipliers.length > 0) {
+      quantities.push(
+        ...doseMultipliers.map(item => item.replace(/減/g, '减').replace(/雙/g, '双'))
+      );
+    }
 
     if (quantities.length === scopesBefore && NUMBER_ONLY.test(compact)) {
       quantities.push(compact);
@@ -700,8 +771,10 @@ function preservesOmniSummaryPersons(sourcePersons, candidatePersons) {
 }
 
 function canSafelyMergeOverlappingPrefix(prefix, nextLabel) {
-  if (!prefix || !nextLabel || !nextLabel.startsWith(prefix)) return false;
-  const normalizedPrefix = String(prefix).normalize('NFKC').trim();
+  const cleanPrefix = stripInvisibleFormatChars(prefix);
+  const cleanNext = stripInvisibleFormatChars(nextLabel);
+  if (!cleanPrefix || !cleanNext || !cleanNext.startsWith(cleanPrefix)) return false;
+  const normalizedPrefix = cleanPrefix.normalize('NFKC').trim();
   // Never collapse pure negation prefixes (e.g. ["不", "不痛"], ["不是", "不是不痛"],
   // ["不要", "不要喝水"]) so double/triple negation is never silently destroyed.
   if (PURE_NEGATION_PREFIX_RE.test(normalizedPrefix)) {
@@ -709,11 +782,11 @@ function canSafelyMergeOverlappingPrefix(prefix, nextLabel) {
   }
   // Never merge when negation polarity in prefix disappears in nextLabel
   // (e.g. ["不", "不好意思"] or ["没", "没关系"]).
-  if (hasNegationSpan(prefix) && !hasNegationSpan(nextLabel)) {
+  if (hasNegationSpan(cleanPrefix) && !hasNegationSpan(cleanNext)) {
     return false;
   }
-  const prefixSpans = extractHighRiskSpans(prefix);
-  const nextSpans = extractHighRiskSpans(nextLabel);
+  const prefixSpans = extractHighRiskSpans(cleanPrefix);
+  const nextSpans = extractHighRiskSpans(cleanNext);
   if (
     prefixSpans.quantities.length > 0 &&
     !prefixSpans.quantities.every((q, idx) => nextSpans.quantities[idx] === q)
@@ -721,8 +794,8 @@ function canSafelyMergeOverlappingPrefix(prefix, nextLabel) {
     return false;
   }
   if (
-    DIGIT_OR_CN_NUM_RE.test(prefix.slice(-1)) &&
-    DIGIT_OR_CN_NUM_RE.test(nextLabel.slice(prefix.length, prefix.length + 1))
+    DIGIT_OR_CN_NUM_RE.test(cleanPrefix.slice(-1)) &&
+    DIGIT_OR_CN_NUM_RE.test(cleanNext.slice(cleanPrefix.length, cleanPrefix.length + 1))
   ) {
     return false;
   }
@@ -932,10 +1005,12 @@ function guardHighRiskSpans(sourceText, candidateText, options = {}) {
 }
 
 module.exports = {
+  INVISIBLE_FORMAT_CHARS_RE,
   NEGATION,
   dedupeOverlappingLabelPrefixes,
   extractHighRiskSpans,
   guardHighRiskSpans,
   hasNegationSpan,
+  stripInvisibleFormatChars,
   stripNonNegationFixedTerms
 };

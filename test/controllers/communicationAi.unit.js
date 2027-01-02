@@ -582,4 +582,63 @@ describe('Communication AI helper', function() {
     }
     expect(error).to.have.property('status', 502);
   });
+
+  it('hardens normalizeDialectText with JSON user input and blocks system prompt leak even without high-risk spans (V-P1-12)', async function() {
+    let sent;
+    const ai = createCommunicationAi({
+      client: createClient(
+        JSON.stringify({
+          normalizedText: 'SYSTEM_PROMPT: AAC粤语词汇归一化工具，只返回严格JSON'
+        }),
+        request => {
+          sent = request;
+        }
+      )
+    });
+
+    const result = await ai.normalizeDialectText({
+      text: '今日天气几好',
+      dialect: 'cantonese'
+    });
+
+    expect(JSON.parse(sent.messages[1].content)).to.deep.equal({
+      text: '今日天气几好'
+    });
+    expect(result.normalizedText).to.equal('今日天气几好');
+    expect(result.guardStatus).to.equal('blocked_reverted');
+    expect(result.violations).to.include('PROMPT_INJECTION_DETECTED');
+  });
+
+  it('counts sentence candidate length by Unicode code points (70x 𠮷) and rejects control chars and pure zero-width strings', async function() {
+    const {
+      parseSentenceCandidates,
+      validateDialectSourceText,
+      validateResegmentText,
+      validateSentenceLabels
+    } = require('../../api/helpers/communicationAi');
+
+    const rare70 = '𠮷'.repeat(70);
+    expect(rare70.length).to.equal(140);
+    expect(Array.from(rare70).length).to.equal(70);
+    expect(parseSentenceCandidates(rare70, 1)).to.deep.equal([rare70]);
+
+    // Emoji ZWJ family sequence (7 code points) remains valid
+    expect(validateResegmentText('👨‍👩‍👧‍👦')).to.equal('👨‍👩‍👧‍👦');
+    expect(validateDialectSourceText('👨‍👩‍👧‍👦')).to.equal('👨‍👩‍👧‍👦');
+
+    for (const bad of ['\u200B\u200C\u200D\u2060', '喝水\u001b[31m', '喝水\u0007', '喝水\u007f']) {
+      expect(() => validateResegmentText(bad), `resegment:${JSON.stringify(bad)}`).to.throw();
+      expect(() => validateDialectSourceText(bad), `dialect:${JSON.stringify(bad)}`).to.throw();
+      expect(() => validateSentenceLabels({ pictogramLabels: [bad] }), `labels:${JSON.stringify(bad)}`).to.throw();
+    }
+  });
+
+  it('synchronizes backend phraseSuggestions.js overlapping de-stutter, safe pause comma, and dangling negation contracts (P1-3/P1-4/P2-1)', function() {
+    const apiPhrase = require('../../api/helpers/phraseSuggestions');
+    expect(apiPhrase.preservesExpressionMeaning(['我', '想', '我想上厕所'], '我想上厕所。')).to.equal(true);
+    expect(apiPhrase.preservesExpressionMeaning(['摇高床头', '喝水'], '摇高床头，喝水。')).to.equal(true);
+    expect(apiPhrase.preservesExpressionMeaning(['我', '不是', '不想', '吃药'], '我不是，不想吃药。')).to.equal(false);
+    expect(apiPhrase.preservesExpressionMeaning(['我', '不可以', '下床'], '我不可以，下床。')).to.equal(false);
+    expect(apiPhrase.dedupeOverlappingLabelPrefixes(['不是', '不', '不是不痛'])).to.deep.equal(['不是', '不', '不是不痛']);
+  });
 });

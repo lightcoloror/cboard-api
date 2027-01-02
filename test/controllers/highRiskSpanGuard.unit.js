@@ -331,4 +331,78 @@ describe('High-risk expression spans', () => {
     assert.equal(labelCheck.passed, false);
     assert(labelCheck.violations.includes('NEGATION_SCOPE_CHANGED'));
   });
+
+  it('strips zero-width and invisible format chars before extraction and negation checks (V-P0-02/V-P0-03)', () => {
+    const { extractHighRiskSpans } = require('../../api/helpers/highRiskSpanGuard');
+    const spans = extractHighRiskSpans('明\u200B天给妈\u200B妈吃2\u200B毫克阿\u200B司\u200B匹\u200B林');
+    assert.deepEqual(spans.times, ['明天']);
+    assert.deepEqual(spans.persons, ['妈妈']);
+    assert.deepEqual(spans.quantities, ['2mg']);
+    assert.deepEqual(spans.medicationTerms, ['阿司匹林']);
+
+    const stopBypass = guardHighRiskSpans('我停\u200B止吃药', '我吃药', { mode: 'dialect' });
+    assert.equal(stopBypass.passed, false);
+    assert(stopBypass.violations.includes('NEGATION_SCOPE_CHANGED'));
+
+    const forbidBypass = guardHighRiskSpans('医嘱禁\u200B止服用', '医嘱服用');
+    assert.equal(forbidBypass.passed, false);
+    assert(forbidBypass.violations.includes('NEGATION_SCOPE_CHANGED'));
+
+    const bidiBypass = guardHighRiskSpans('明\u202E天吃2\uFEFF毫克阿\u2060司匹林', '今天吃20毫克布洛芬', { mode: 'dialect' });
+    assert.equal(bidiBypass.passed, false);
+    assert(bidiBypass.violations.includes('TIME_SPAN_CHANGED'));
+    assert(bidiBypass.violations.includes('MEDICATION_SPAN_CHANGED'));
+    assert(bidiBypass.violations.includes('QUANTITY_OR_UNIT_CHANGED'));
+  });
+
+  it('blocks clinical opposite polarity (咪停药/别停药->不要吃药), 拜新同 tampering, dose multipliers, 大夫->阿姨, and dangling 不是/不可以 splits', () => {
+    for (const [sourceText, candidateText, mode, expected] of [
+      ['咪停药', '不要吃药', 'dialect', 'NEGATION_SCOPE_CHANGED'],
+      ['别停药', '不要吃药', 'dialect', 'NEGATION_SCOPE_CHANGED'],
+      ['别停药', '不要吃药', 'strict', 'MEDICATION_SPAN_CHANGED'],
+      ['早上吃拜新同', '早上吃东西', 'strict', 'MEDICATION_SPAN_CHANGED'],
+      ['医生说降压药加倍', '医生说降压药减半', 'dialect', 'MEDICATION_SPAN_CHANGED'],
+      ['医生说降压药加倍', '医生说降压药减半', 'dialect', 'QUANTITY_OR_UNIT_CHANGED'],
+      ['今晚胰岛素加倍', '今晚胰岛素照常', 'dialect', 'MEDICATION_SPAN_CHANGED'],
+      ['今晚胰岛素照常', '今晚胰岛素加倍', 'dialect', 'MEDICATION_SPAN_CHANGED'],
+      ['叫大夫来一下', '叫阿姨来一下', 'strict', 'PERSON_ROLE_CHANGED'],
+      ['我不是不想吃药', '我不是，不想吃药。', 'strict', 'NEGATION_SCOPE_CHANGED'],
+      ['我不可以下床', '我不可以，下床。', 'strict', 'NEGATION_SCOPE_CHANGED']
+    ]) {
+      const check = guardHighRiskSpans(sourceText, candidateText, { mode });
+      assert.equal(check.passed, false, `${sourceText} -> ${candidateText} (${mode})`);
+      assert(
+        check.violations.includes(expected),
+        `${sourceText} -> ${candidateText} (${mode}): ${JSON.stringify(check.violations)}`
+      );
+    }
+
+    assert.equal(guardHighRiskSpans('咪停药', '别停药', { mode: 'dialect' }).passed, true);
+    assert.equal(guardHighRiskSpans('咪停药', '不要停药', { mode: 'dialect' }).passed, true);
+  });
+
+  it('allows legitimate Cantonese 今朝/等阵/依家/屋企人 normalizations without false-positive blocks (P1-1)', () => {
+    for (const [sourceText, candidateText] of [
+      ['我今朝未食降压药', '我今天早上未食降压药'],
+      ['等阵食药', '等一下吃药'],
+      ['依家头好晕', '现在头好晕'],
+      ['屋企人帮我拿药', '家人帮我拿药']
+    ]) {
+      const check = guardHighRiskSpans(sourceText, candidateText, { mode: 'dialect' });
+      assert.equal(
+        check.passed,
+        true,
+        `${sourceText} -> ${candidateText}: ${JSON.stringify(check.violations)}`
+      );
+    }
+
+    assert.equal(
+      guardHighRiskSpans('我今朝未食降压药', '我今天晚上未食降压药', { mode: 'dialect' }).violations.includes('TIME_SPAN_CHANGED'),
+      true
+    );
+    assert.equal(
+      guardHighRiskSpans('屋企人帮我拿药', '医生帮我拿药', { mode: 'dialect' }).violations.includes('PERSON_ROLE_CHANGED'),
+      true
+    );
+  });
 });

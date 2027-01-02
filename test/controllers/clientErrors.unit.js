@@ -541,4 +541,131 @@ describe('Privacy-compliant client error intake (POST /api/client-errors)', func
         .catch(done);
     });
   });
+
+  it('redacts multi-word English names, MRN, 18-digit X/x IDs, spaced/hyphenated phones, UTF-8 hex routes, and message URL query/hash', function() {
+    const report = normalizeClientErrorReport({
+      channel: 'web',
+      appVersion: '1.3.1',
+      route: 'https://app.tuyujia.com.cn/board/张三?token=secret#frag',
+      errorName: 'TypeError',
+      message: [
+        'name: John Doe, patient: Alice Wang failed',
+        '病历号: MRN20260819 MRN=HOSP-99812 住院号:ZY-88412',
+        'id1=11010119900101123X id2=11010119900101123x',
+        'p1=138 00138000 p2=138-0013-8000',
+        'url=https://app.tuyujia.com.cn/board/%E5%BC%A0%E4%B8%89?text=%E6%88%91&uid=pat9981#sec_hash'
+      ].join(' ')
+    });
+
+    expect(report.route).to.equal('/board/[redacted]');
+    expect(report.route).not.to.include('E5BCA0E4B889');
+
+    const encodedRouteReport = normalizeClientErrorReport({
+      channel: 'web',
+      appVersion: '1.3.1',
+      route: '/board/%E5%BC%A0%E4%B8%89',
+      errorName: 'Error',
+      message: 'ok'
+    });
+    expect(encodedRouteReport.route).to.equal('/board/[redacted]');
+    expect(encodedRouteReport.route).not.to.include('E5BCA0E4B889');
+
+    const msg = report.message;
+    for (const forbidden of [
+      'John',
+      'Doe',
+      'Alice',
+      'Wang',
+      'MRN20260819',
+      'HOSP-99812',
+      'ZY-88412',
+      '11010119900101123X',
+      '11010119900101123x',
+      '138 00138000',
+      '138-0013-8000',
+      'E5BCA0E4B889',
+      'uid=pat9981',
+      'sec_hash',
+      '%E6%88%91'
+    ]) {
+      expect(msg, `must not leak ${forbidden}`).not.to.include(forbidden);
+    }
+    expect(msg).to.include('failed');
+
+    // Also test URL stripping without truncation from long message prefix
+    const urlReport = normalizeClientErrorReport({
+      channel: 'web',
+      appVersion: '1.3.1',
+      errorName: 'NetworkError',
+      message: 'GET https://app.tuyujia.com.cn/board/%E5%BC%A0%E4%B8%89?text=%E6%88%91&uid=pat9981#sec_hash failed'
+    });
+    expect(urlReport.message).to.equal('GET https://app.tuyujia.com.cn/board/[redacted] failed');
+  });
+
+  it('enforces exact daily byte hard cap across 4 concurrent OS child processes without overflow (B30)', async function() {
+    this.timeout(15000);
+    const { spawn } = require('child_process');
+    const helperPath = path.resolve(__dirname, '../../api/helpers/clientErrors.js');
+    const nowIso = '2027-01-02T12:00:00.000Z';
+    const sample = normalizeClientErrorReport(
+      { channel: 'web', appVersion: '1.3.1', errorName: 'Err', message: 'proc-probe-01' },
+      { now: () => new Date(nowIso) }
+    );
+    const singleBytes = Buffer.byteLength(`${JSON.stringify(sample)}\n`, 'utf8');
+    const capBytes = singleBytes * 2;
+    const workerScript = [
+      `const { createClientErrorSink, normalizeClientErrorReport } = require(${JSON.stringify(helperPath)});`,
+      'const dir = process.argv[1];',
+      'const cap = Number(process.argv[2]);',
+      'const tag = process.argv[3];',
+      `const now = () => new Date(${JSON.stringify(nowIso)});`,
+      'const sink = createClientErrorSink({ mode: "file", dir, maxEntriesPerDay: 100, maxBytesPerDay: cap, now });',
+      'const rec = normalizeClientErrorReport({ channel: "web", appVersion: "1.3.1", errorName: "Err", message: `proc-probe-${tag}` }, { now });',
+      'const res = sink.write(rec);',
+      'process.stdout.write(JSON.stringify(res));'
+    ].join('\n');
+
+    for (let round = 0; round < 6; round += 1) {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cboard-client-errors-mp-'));
+      try {
+        // Seed 1 record so exactly 1 slot remains under capBytes
+        const seedSink = createClientErrorSink({
+          mode: 'file',
+          dir: tmpDir,
+          maxEntriesPerDay: 100,
+          maxBytesPerDay: capBytes,
+          now: () => new Date(nowIso)
+        });
+        expect(seedSink.write(sample).stored).to.equal(true);
+
+        const results = await Promise.all(
+          ['01', '02', '03', '04'].map(
+            tag =>
+              new Promise((resolve, reject) => {
+                const child = spawn(process.execPath, ['-e', workerScript, tmpDir, String(capBytes), tag], {
+                  stdio: ['ignore', 'pipe', 'pipe']
+                });
+                let out = '';
+                let err = '';
+                child.stdout.on('data', chunk => { out += chunk.toString(); });
+                child.stderr.on('data', chunk => { err += chunk.toString(); });
+                child.on('error', reject);
+                child.on('close', code => {
+                  if (code !== 0) return reject(new Error(`worker exit ${code}: ${err}`));
+                  resolve(JSON.parse(out));
+                });
+              })
+          )
+        );
+
+        const storedCount = results.filter(item => item.stored).length;
+        expect(storedCount, `round ${round}`).to.equal(1);
+        const dailyFile = path.join(tmpDir, 'client-errors-2027-01-02.jsonl');
+        expect(fs.statSync(dailyFile).size, `round ${round} size`).to.be.at.most(capBytes);
+        expect(fs.readdirSync(tmpDir)).to.deep.equal(['client-errors-2027-01-02.jsonl']);
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    }
+  });
 });
