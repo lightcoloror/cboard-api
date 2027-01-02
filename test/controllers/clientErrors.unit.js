@@ -164,11 +164,11 @@ describe('Privacy-compliant client error intake (POST /api/client-errors)', func
     // Message length <= 200 code points
     expect(Array.from(stored.message).length).to.be.at.most(MAX_MESSAGE_LENGTH);
 
-    // Stack keeps at most 10 sanitized filename+line frames and no query/message/OS username
+    // Stack keeps at most 10 sanitized basename+line frames and no query/message/OS username
     const stackLines = stored.stack.split('\n').filter(Boolean);
     expect(stackLines).to.have.lengthOf(MAX_STACK_LINES);
-    expect(stackLines[0]).to.equal('js/chunk-0.js:10:20');
-    expect(stackLines[9]).to.equal('js/chunk-9.js:19:29');
+    expect(stackLines[0]).to.equal('chunk-0.js:10:20');
+    expect(stackLines[9]).to.equal('chunk-9.js:19:29');
 
     // Zero leakage of any PII, tokens, Authorization, dialogue, cards, or base64
     for (const forbidden of [
@@ -327,6 +327,169 @@ describe('Privacy-compliant client error intake (POST /api/client-errors)', func
         .split('\n');
       expect(day3Lines).to.have.lengthOf(1);
       expect(JSON.parse(day3Lines[0]).errorCode).to.equal('d3-1');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('enforces strict appVersion whitelist, basename-only ASCII stack frames, and short/mixed CJK redaction', function() {
+    // 1) appVersion strict whitelist ^[0-9A-Za-z._-]{1,48}$ else 'unknown'
+    for (const validVersion of ['1.3.1', '2027.01.02-rc1_build9', 'a'.repeat(48)]) {
+      const normalized = normalizeClientErrorReport({
+        channel: 'web',
+        appVersion: validVersion,
+        errorName: 'Error',
+        message: 'ok'
+      });
+      expect(normalized.appVersion, validVersion).to.equal(validVersion);
+    }
+
+    for (const invalidVersion of [
+      undefined,
+      '',
+      '   ',
+      '1.3.1+secretbuild',
+      '1.3.1 患者张三',
+      '1.3.1/dev',
+      '1.3.1\n2.0.0',
+      'v'.repeat(49)
+    ]) {
+      const normalized = normalizeClientErrorReport({
+        channel: 'web',
+        appVersion: invalidVersion,
+        errorName: 'Error',
+        message: 'ok'
+      });
+      expect(normalized.appVersion, String(invalidVersion)).to.equal('unknown');
+    }
+
+    // 2) Short Chinese & mixed CJK-English fragments -> [redacted-cjk], while retaining PII/token/data-URL stripping
+    const mixedReport = normalizeClientErrorReport({
+      channel: 'weapp',
+      appVersion: '1.3.1',
+      errorName: '错误Error',
+      errorCode: 'ERR_喝水',
+      platform: '微信-iOS',
+      message:
+        'TTS failed: 喝水 timeout, card 我不要吃药, user patient@example.com phone 13800138000 Bearer secretToken12345 data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=='
+    });
+    expect(mixedReport.message).to.include('[redacted-cjk]');
+    expect(mixedReport.message).to.include('[redacted-email]');
+    expect(mixedReport.message).to.include('[redacted-phone]');
+    expect(mixedReport.message).to.include('[redacted-auth]');
+    expect(mixedReport.message).to.include('[redacted-media]');
+    expect(mixedReport.errorName).to.equal('[redacted-cjk]Error');
+    expect(mixedReport.errorCode).to.equal('ERR_[redacted-cjk]');
+    expect(mixedReport.platform).to.equal('[redacted-cjk]-iOS');
+    expect(JSON.stringify(mixedReport)).not.to.match(/[\u3400-\u4dbf\u4e00-\u9fff]/);
+
+    // 3) Stack frames: strictly sanitized ASCII basename only, strip local paths/query/hash/non-ASCII, max 10 lines
+    const dirtyStack = [
+      'Error: 崩溃消息',
+      '    at a (C:\\Users\\张三\\Documents\\project\\app.js:12:3)',
+      '    at b (file:///C:/Users/alice/workspace/board.ts:45:6)',
+      '    at c (https://app.tuyujia.com.cn/static/患者目录/病历_chunk.js?token=leak:123#frag:77:8)',
+      '    at d (/home/李四/纯中文文件名.js:9:1)',
+      '    at e (https://app.tuyujia.com.cn/assets/%E5%BC%A0%E4%B8%89_ui.js?a=1#b:21:4)',
+      ...Array.from({ length: 12 }, (_, i) => `    at f${i} (/srv/private/dir${i}/mod-${i}.mjs:${i + 1}:2)`)
+    ].join('\n');
+
+    const stackReport = normalizeClientErrorReport({
+      channel: 'beta',
+      appVersion: '1.3.1',
+      errorName: 'TypeError',
+      stack: dirtyStack
+    });
+    const frames = stackReport.stack.split('\n').filter(Boolean);
+    expect(frames).to.have.lengthOf(MAX_STACK_LINES);
+    expect(frames[0]).to.equal('app.js:12:3');
+    expect(frames[1]).to.equal('board.ts:45:6');
+    expect(frames[2]).to.equal('_chunk.js:77:8');
+    // Pure CJK filename line (d) is dropped; %E5%BC%A0%E4%B8%89 stripped to _ui.js
+    expect(frames[3]).to.equal('_ui.js:21:4');
+    expect(frames[4]).to.equal('mod-0.mjs:1:2');
+    for (const frame of frames) {
+      expect(frame).not.to.include('/');
+      expect(frame).not.to.include('\\');
+      expect(frame).not.to.include('?');
+      expect(frame).not.to.include('#');
+      expect(frame).to.match(/^[A-Za-z0-9._-]+:\d+(?::\d+)?$/);
+    }
+  });
+
+  it('enforces daily byte hard cap via disk stat across multi-instance workers and restarts without exceeding limit', async function() {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cboard-client-errors-cap-'));
+    const nowDate = new Date(Date.UTC(2027, 0, 2, 12, 0, 0));
+    const dailyFile = path.join(tmpDir, 'client-errors-2027-01-02.jsonl');
+
+    try {
+      const sample = normalizeClientErrorReport(
+        { channel: 'web', appVersion: '1.3.1', errorName: 'Err', message: 'cap-probe' },
+        { now: () => nowDate }
+      );
+      const singleBytes = Buffer.byteLength(`${JSON.stringify(sample)}\n`, 'utf8');
+      const maxBytesPerDay = singleBytes * 2 + 16;
+
+      // Two independent sink instances simulating multi-process workers sharing the same log dir
+      const workerA = createClientErrorSink({
+        mode: 'file',
+        dir: tmpDir,
+        maxEntriesPerDay: 100,
+        maxBytesPerDay,
+        now: () => nowDate
+      });
+      const workerB = createClientErrorSink({
+        mode: 'file',
+        dir: tmpDir,
+        maxEntriesPerDay: 100,
+        maxBytesPerDay,
+        now: () => nowDate
+      });
+
+      const mk = tag =>
+        normalizeClientErrorReport(
+          { channel: 'web', appVersion: '1.3.1', errorName: 'Err', message: `cap-${tag}` },
+          { now: () => nowDate }
+        );
+
+      expect(workerA.write(mk('w1')).stored).to.equal(true);
+      expect(workerB.write(mk('w2')).stored).to.equal(true);
+      // 3rd write from either worker sees actual on-disk bytes >= cap - lineBytes and skips cleanly
+      expect(workerA.write(mk('w3'))).to.include({ stored: false, reason: 'daily_cap_reached' });
+      expect(workerB.write(mk('w4'))).to.include({ stored: false, reason: 'daily_cap_reached' });
+
+      const bytesAfterWorkers = fs.statSync(dailyFile).size;
+      expect(bytesAfterWorkers).to.be.at.most(maxBytesPerDay);
+
+      // Simulated restart: fresh sink instance + HTTP handler gracefully return 202 without growing file
+      const restartedSink = createClientErrorSink({
+        mode: 'file',
+        dir: tmpDir,
+        maxEntriesPerDay: 100,
+        maxBytesPerDay,
+        now: () => nowDate
+      });
+      expect(restartedSink.write(mk('after-restart'))).to.include({
+        stored: false,
+        reason: 'daily_cap_reached'
+      });
+
+      const { app } = buildTestApp({
+        sink: restartedSink,
+        now: () => nowDate
+      });
+      const res = await request(app)
+        .post('/api/client-errors')
+        .send({
+          channel: 'web',
+          appVersion: '1.3.1',
+          errorName: 'Err',
+          message: 'graceful-after-cap'
+        })
+        .expect(202);
+      expect(res.body.accepted).to.equal(true);
+      expect(fs.statSync(dailyFile).size).to.equal(bytesAfterWorkers);
+      expect(fs.statSync(dailyFile).size).to.be.at.most(maxBytesPerDay);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

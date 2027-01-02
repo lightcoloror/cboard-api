@@ -372,63 +372,36 @@ function createDailyBudgetGuard({
   let userUsage = new Map();
   let resetGeneration = 0;
   let hydratedDay = null;
+  let activeLoadPromise = null;
+  let activeLoadDay = null;
+  let activeLoadGeneration = -1;
   const inFlightLoads = new Set();
 
   function createDeltaTracker(day, generation, isInitial) {
+    const baselineUsers = new Map();
+    for (const [hashedKey, bucket] of userUsage.entries()) {
+      baselineUsers.set(hashedKey, { ...bucket });
+    }
     return {
       day,
       generation,
       isInitial,
       mutated: false,
-      imageCount: 0,
-      textCount: 0,
-      pointsUsed: 0,
-      estimatedSpentCny: 0,
-      users: new Map()
+      baseline: {
+        imageCount,
+        textCount,
+        pointsUsed,
+        estimatedSpentCny,
+        users: baselineUsers
+      }
     };
   }
 
-  function recordInFlightDelta({
-    day,
-    isImage,
-    sign,
-    unitPoints,
-    unitCostCny,
-    userKey
-  }) {
+  function markInFlightMutation(day) {
     if (!inFlightLoads.size) return;
     for (const tracker of inFlightLoads) {
-      if (tracker.day !== day) continue;
-      tracker.mutated = true;
-      if (isImage) {
-        tracker.imageCount += sign;
-      } else {
-        tracker.textCount += sign;
-      }
-      tracker.pointsUsed += sign * unitPoints;
-      tracker.estimatedSpentCny = Number(
-        (tracker.estimatedSpentCny + sign * unitCostCny).toFixed(6)
-      );
-      if (userKey) {
-        let userDelta = tracker.users.get(userKey);
-        if (!userDelta) {
-          userDelta = {
-            imageCount: 0,
-            textCount: 0,
-            pointsUsed: 0,
-            estimatedSpentCny: 0
-          };
-          tracker.users.set(userKey, userDelta);
-        }
-        if (isImage) {
-          userDelta.imageCount += sign;
-        } else {
-          userDelta.textCount += sign;
-        }
-        userDelta.pointsUsed += sign * unitPoints;
-        userDelta.estimatedSpentCny = Number(
-          (userDelta.estimatedSpentCny + sign * unitCostCny).toFixed(6)
-        );
+      if (tracker.day === day) {
+        tracker.mutated = true;
       }
     }
   }
@@ -439,32 +412,41 @@ function createDailyBudgetGuard({
     if (tracker && tracker.generation !== resetGeneration) return false;
     if (tracker && tracker.isInitial && hydratedDay === activeDay) return false;
 
-    const deltaImage = tracker ? tracker.imageCount : 0;
-    const deltaText = tracker ? tracker.textCount : 0;
-    const deltaPoints = tracker ? tracker.pointsUsed : 0;
-    const deltaSpent = tracker ? tracker.estimatedSpentCny : 0;
+    const baseline = tracker ? tracker.baseline : null;
+    const deltaImage = baseline ? imageCount - baseline.imageCount : 0;
+    const deltaText = baseline ? textCount - baseline.textCount : 0;
+    const deltaPoints = baseline ? pointsUsed - baseline.pointsUsed : 0;
+    const deltaSpent = baseline
+      ? Number((estimatedSpentCny - baseline.estimatedSpentCny).toFixed(6))
+      : 0;
 
-    imageCount = Math.max(
-      0,
-      Math.floor(sanitizeCounterNumber(snapshot.imageCount)) + deltaImage
+    const snapImage = Math.floor(sanitizeCounterNumber(snapshot.imageCount));
+    const snapText = Math.floor(sanitizeCounterNumber(snapshot.textCount));
+    const snapPoints = Math.floor(sanitizeCounterNumber(snapshot.pointsUsed));
+    const snapSpent = Number(
+      sanitizeCounterNumber(snapshot.estimatedSpentCny).toFixed(6)
     );
-    textCount = Math.max(
+
+    const mergedImage = Math.max(0, snapImage + deltaImage);
+    const mergedText = Math.max(0, snapText + deltaText);
+    const mergedPoints = Math.max(0, snapPoints + deltaPoints);
+    const mergedSpent = Math.max(
       0,
-      Math.floor(sanitizeCounterNumber(snapshot.textCount)) + deltaText
+      Number((snapSpent + deltaSpent).toFixed(6))
     );
-    pointsUsed = Math.max(
-      0,
-      Math.floor(sanitizeCounterNumber(snapshot.pointsUsed)) + deltaPoints
-    );
-    estimatedSpentCny = Math.max(
-      0,
-      Number(
-        (sanitizeCounterNumber(snapshot.estimatedSpentCny) + deltaSpent).toFixed(
-          6
-        )
-      )
-    );
-    const nextUsers = new Map();
+
+    imageCount = Math.max(imageCount, mergedImage);
+    textCount = Math.max(textCount, mergedText);
+    pointsUsed = Math.max(pointsUsed, mergedPoints);
+    estimatedSpentCny = Math.max(estimatedSpentCny, mergedSpent);
+
+    let differsFromSnapshot =
+      imageCount !== snapImage ||
+      textCount !== snapText ||
+      pointsUsed !== snapPoints ||
+      estimatedSpentCny !== snapSpent;
+
+    const snapshotUsers = new Map();
     if (
       snapshot.users &&
       typeof snapshot.users === 'object' &&
@@ -472,32 +454,81 @@ function createDailyBudgetGuard({
     ) {
       for (const [hashedKey, rawBucket] of Object.entries(snapshot.users)) {
         if (/^[a-f0-9]{64}$/.test(hashedKey)) {
-          nextUsers.set(hashedKey, sanitizeUserBucket(rawBucket));
+          snapshotUsers.set(hashedKey, sanitizeUserBucket(rawBucket));
         }
       }
     }
-    if (tracker && tracker.users.size) {
-      for (const [hashedKey, userDelta] of tracker.users.entries()) {
-        const base = nextUsers.get(hashedKey) || {
-          imageCount: 0,
-          textCount: 0,
-          pointsUsed: 0,
-          estimatedSpentCny: 0
-        };
-        nextUsers.set(hashedKey, {
-          imageCount: Math.max(0, base.imageCount + userDelta.imageCount),
-          textCount: Math.max(0, base.textCount + userDelta.textCount),
-          pointsUsed: Math.max(0, base.pointsUsed + userDelta.pointsUsed),
-          estimatedSpentCny: Math.max(
+
+    const baselineUsers = baseline ? baseline.users : null;
+    const allUserKeys = new Set([
+      ...userUsage.keys(),
+      ...snapshotUsers.keys(),
+      ...(baselineUsers ? baselineUsers.keys() : [])
+    ]);
+    const nextUsers = new Map();
+    for (const hashedKey of allUserKeys) {
+      const prevBucket = userUsage.get(hashedKey) || {
+        imageCount: 0,
+        textCount: 0,
+        pointsUsed: 0,
+        estimatedSpentCny: 0
+      };
+      const baseBucket =
+        baselineUsers && baselineUsers.has(hashedKey)
+          ? baselineUsers.get(hashedKey)
+          : { imageCount: 0, textCount: 0, pointsUsed: 0, estimatedSpentCny: 0 };
+      const snapBucket = snapshotUsers.get(hashedKey) || {
+        imageCount: 0,
+        textCount: 0,
+        pointsUsed: 0,
+        estimatedSpentCny: 0
+      };
+      const userDelta = baseline
+        ? {
+            imageCount: prevBucket.imageCount - baseBucket.imageCount,
+            textCount: prevBucket.textCount - baseBucket.textCount,
+            pointsUsed: prevBucket.pointsUsed - baseBucket.pointsUsed,
+            estimatedSpentCny: Number(
+              (prevBucket.estimatedSpentCny - baseBucket.estimatedSpentCny).toFixed(6)
+            )
+          }
+        : { imageCount: 0, textCount: 0, pointsUsed: 0, estimatedSpentCny: 0 };
+
+      const mergedBucket = {
+        imageCount: Math.max(
+          prevBucket.imageCount,
+          Math.max(0, snapBucket.imageCount + userDelta.imageCount)
+        ),
+        textCount: Math.max(
+          prevBucket.textCount,
+          Math.max(0, snapBucket.textCount + userDelta.textCount)
+        ),
+        pointsUsed: Math.max(
+          prevBucket.pointsUsed,
+          Math.max(0, snapBucket.pointsUsed + userDelta.pointsUsed)
+        ),
+        estimatedSpentCny: Math.max(
+          prevBucket.estimatedSpentCny,
+          Math.max(
             0,
-            Number((base.estimatedSpentCny + userDelta.estimatedSpentCny).toFixed(6))
+            Number((snapBucket.estimatedSpentCny + userDelta.estimatedSpentCny).toFixed(6))
           )
-        });
+        )
+      };
+
+      if (
+        mergedBucket.imageCount !== snapBucket.imageCount ||
+        mergedBucket.textCount !== snapBucket.textCount ||
+        mergedBucket.pointsUsed !== snapBucket.pointsUsed ||
+        mergedBucket.estimatedSpentCny !== snapBucket.estimatedSpentCny
+      ) {
+        differsFromSnapshot = true;
       }
+      nextUsers.set(hashedKey, mergedBucket);
     }
     userUsage = nextUsers;
     hydratedDay = activeDay;
-    if (tracker && tracker.mutated) {
+    if (tracker && (tracker.mutated || differsFromSnapshot)) {
       persistSnapshot();
     }
     return true;
@@ -531,21 +562,40 @@ function createDailyBudgetGuard({
     }
   }
 
+  function startTrackedAsyncLoad(loadedPromise, tracker) {
+    inFlightLoads.add(tracker);
+    const promise = loadedPromise
+      .then(snapshot => {
+        inFlightLoads.delete(tracker);
+        if (activeLoadPromise === promise) {
+          activeLoadPromise = null;
+          activeLoadDay = null;
+          activeLoadGeneration = -1;
+        }
+        return applySnapshot(snapshot, tracker);
+      })
+      .catch(() => {
+        inFlightLoads.delete(tracker);
+        if (activeLoadPromise === promise) {
+          activeLoadPromise = null;
+          activeLoadDay = null;
+          activeLoadGeneration = -1;
+        }
+        return false;
+      });
+    activeLoadPromise = promise;
+    activeLoadDay = tracker.day;
+    activeLoadGeneration = tracker.generation;
+    return promise;
+  }
+
   function loadInitialSync() {
     if (!persistenceStore || typeof persistenceStore.load !== 'function') return;
     const tracker = createDeltaTracker(activeDay, resetGeneration, true);
     try {
       const loaded = persistenceStore.load(activeDay);
       if (loaded && typeof loaded.then === 'function') {
-        inFlightLoads.add(tracker);
-        loaded
-          .then(snapshot => {
-            inFlightLoads.delete(tracker);
-            applySnapshot(snapshot, tracker);
-          })
-          .catch(() => {
-            inFlightLoads.delete(tracker);
-          });
+        startTrackedAsyncLoad(loaded, tracker);
       } else {
         applySnapshot(loaded, tracker);
       }
@@ -567,6 +617,9 @@ function createDailyBudgetGuard({
       estimatedSpentCny = 0;
       userUsage = new Map();
       hydratedDay = null;
+      activeLoadPromise = null;
+      activeLoadDay = null;
+      activeLoadGeneration = -1;
       inFlightLoads.clear();
     }
   }
@@ -590,11 +643,19 @@ function createDailyBudgetGuard({
       if (!persistenceStore || typeof persistenceStore.load !== 'function') {
         return false;
       }
+      if (
+        activeLoadPromise &&
+        activeLoadDay === activeDay &&
+        activeLoadGeneration === resetGeneration
+      ) {
+        return activeLoadPromise;
+      }
       const tracker = createDeltaTracker(activeDay, resetGeneration, false);
-      inFlightLoads.add(tracker);
       try {
-        const loaded = await persistenceStore.load(activeDay);
-        inFlightLoads.delete(tracker);
+        const loaded = persistenceStore.load(activeDay);
+        if (loaded && typeof loaded.then === 'function') {
+          return await startTrackedAsyncLoad(loaded, tracker);
+        }
         return applySnapshot(loaded, tracker);
       } catch (_) {
         inFlightLoads.delete(tracker);
@@ -745,14 +806,7 @@ function createDailyBudgetGuard({
         );
       }
 
-      recordInFlightDelta({
-        day: activeDay,
-        isImage,
-        sign: 1,
-        unitPoints,
-        unitCostCny,
-        userKey
-      });
+      markInFlightMutation(activeDay);
       persistSnapshot();
 
       return {
@@ -800,14 +854,7 @@ function createDailyBudgetGuard({
           Number((bucket.estimatedSpentCny - ticket.unitCostCny).toFixed(6))
         );
       }
-      recordInFlightDelta({
-        day: activeDay,
-        isImage,
-        sign: -1,
-        unitPoints: ticket.unitPoints || 0,
-        unitCostCny: ticket.unitCostCny || 0,
-        userKey: ticket.userKey
-      });
+      markInFlightMutation(activeDay);
       persistSnapshot();
     },
 
@@ -850,6 +897,9 @@ function createDailyBudgetGuard({
       activeConcurrency = 0;
       userUsage = new Map();
       hydratedDay = null;
+      activeLoadPromise = null;
+      activeLoadDay = null;
+      activeLoadGeneration = -1;
       inFlightLoads.clear();
       persistSnapshot();
     }

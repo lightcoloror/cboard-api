@@ -1526,5 +1526,209 @@ describe('Dual-provider text/image (DashScope + Volcengine Seedream) and CNY 5/d
       imageCount: 0,
       pointsUsed: 0
     });
+
+    // Case 4: Non-zero in-memory baseline before hydrate() must NOT be double-counted,
+    // while concurrent delta during hydrate() must NOT be overwritten
+    let resolveBaselineLoad;
+    let loadCalls4 = 0;
+    const savedSnapshots4 = [];
+    const userHash4 = hashBudgetUserKey('baseline-user');
+    const baselineStore = {
+      kind: 'mongo',
+      load() {
+        loadCalls4 += 1;
+        if (loadCalls4 === 1) {
+          // Initial sync/async load resolves cleanly with prior count 3
+          return Promise.resolve({
+            version: 1,
+            day: '2027-01-02',
+            imageCount: 0,
+            textCount: 3,
+            pointsUsed: 6,
+            estimatedSpentCny: 0.03,
+            users: {
+              [userHash4]: {
+                imageCount: 0,
+                textCount: 3,
+                pointsUsed: 6,
+                estimatedSpentCny: 0.03
+              }
+            }
+          });
+        }
+        return new Promise(resolve => {
+          resolveBaselineLoad = resolve;
+        });
+      },
+      async save(snapshot) {
+        savedSnapshots4.push(snapshot);
+      }
+    };
+    const guard4 = createDailyBudgetGuard({
+      now: () => nowDate,
+      store: baselineStore
+    });
+    await guard4.hydrate();
+    expect(guard4.getState()).to.include({ textCount: 3, pointsUsed: 6 });
+
+    // Start second hydrate with memory baseline = 3, then reserve +1 concurrently during load
+    const secondHydrate = guard4.hydrate();
+    const t4 = guard4.reserve(customPolicy, { userId: 'baseline-user', kind: 'text' });
+    guard4.releaseConcurrency(t4);
+    expect(guard4.getState()).to.include({ textCount: 4, pointsUsed: 8 });
+
+    // Persisted snapshot has peer-updated count 5; only in-flight delta (+1) merges -> 6 (NOT 5, NOT 9)
+    resolveBaselineLoad({
+      version: 1,
+      day: '2027-01-02',
+      imageCount: 0,
+      textCount: 5,
+      pointsUsed: 10,
+      estimatedSpentCny: 0.05,
+      users: {
+        [userHash4]: {
+          imageCount: 0,
+          textCount: 5,
+          pointsUsed: 10,
+          estimatedSpentCny: 0.05
+        }
+      }
+    });
+    await secondHydrate;
+    expect(guard4.getState()).to.include({
+      textCount: 6,
+      pointsUsed: 12,
+      estimatedSpentCny: 0.06
+    });
+    expect(guard4.getUserState('baseline-user')).to.include({
+      textCount: 6,
+      pointsUsed: 12,
+      estimatedSpentCny: 0.06
+    });
+    expect(savedSnapshots4[savedSnapshots4.length - 1].textCount).to.equal(6);
+
+    // Third hydrate with stale/equal snapshot and zero concurrent delta must NOT double baseline 6
+    const thirdHydrate = guard4.hydrate();
+    resolveBaselineLoad({
+      version: 1,
+      day: '2027-01-02',
+      imageCount: 0,
+      textCount: 6,
+      pointsUsed: 12,
+      estimatedSpentCny: 0.06,
+      users: {
+        [userHash4]: {
+          imageCount: 0,
+          textCount: 6,
+          pointsUsed: 12,
+          estimatedSpentCny: 0.06
+        }
+      }
+    });
+    await thirdHydrate;
+    expect(guard4.getState()).to.include({ textCount: 6, pointsUsed: 12 });
+
+    // Case 5: Overlapping initial load + hydrate() coalesces without dropping pre-hydrate reserves
+    let resolveOverlapLoad;
+    let overlapLoadCalls = 0;
+    const overlapStore = {
+      kind: 'mongo',
+      load() {
+        overlapLoadCalls += 1;
+        return new Promise(resolve => {
+          resolveOverlapLoad = resolve;
+        });
+      },
+      async save() {}
+    };
+    const guard5 = createDailyBudgetGuard({
+      now: () => nowDate,
+      store: overlapStore
+    });
+    const t5a = guard5.reserve(customPolicy, { userId: 'overlap-user', kind: 'text' });
+    guard5.releaseConcurrency(t5a);
+    const hydratePromise5 = guard5.hydrate();
+    const t5b = guard5.reserve(customPolicy, { userId: 'overlap-user', kind: 'text' });
+    guard5.releaseConcurrency(t5b);
+    expect(overlapLoadCalls).to.equal(1);
+
+    resolveOverlapLoad({
+      version: 1,
+      day: '2027-01-02',
+      imageCount: 0,
+      textCount: 5,
+      pointsUsed: 10,
+      estimatedSpentCny: 0.05,
+      users: {}
+    });
+    await hydratePromise5;
+    expect(guard5.getState()).to.include({ textCount: 7, pointsUsed: 14 });
+    expect(guard5.getUserState('overlap-user')).to.include({
+      textCount: 2,
+      pointsUsed: 4
+    });
+
+    // Case 6: Concurrent refund during hydrate() applies negative delta (-1) cleanly
+    let resolveRefundLoad;
+    const refundUserHash = hashBudgetUserKey('refund-race-user');
+    const refundStore = {
+      kind: 'mongo',
+      load() {
+        return new Promise(resolve => {
+          resolveRefundLoad = resolve;
+        });
+      },
+      async save() {}
+    };
+    const guard6 = createDailyBudgetGuard({
+      now: () => nowDate,
+      store: refundStore
+    });
+    const t6 = guard6.reserve(customPolicy, { userId: 'refund-race-user', kind: 'text' });
+    guard6.releaseConcurrency(t6);
+    resolveRefundLoad({
+      version: 1,
+      day: '2027-01-02',
+      imageCount: 0,
+      textCount: 4,
+      pointsUsed: 8,
+      estimatedSpentCny: 0.04,
+      users: {
+        [refundUserHash]: {
+          imageCount: 0,
+          textCount: 4,
+          pointsUsed: 8,
+          estimatedSpentCny: 0.04
+        }
+      }
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(guard6.getState()).to.include({ textCount: 5, pointsUsed: 10 });
+
+    const refundHydrate = guard6.hydrate();
+    guard6.refund(t6);
+    resolveRefundLoad({
+      version: 1,
+      day: '2027-01-02',
+      imageCount: 0,
+      textCount: 5,
+      pointsUsed: 10,
+      estimatedSpentCny: 0.05,
+      users: {
+        [refundUserHash]: {
+          imageCount: 0,
+          textCount: 5,
+          pointsUsed: 10,
+          estimatedSpentCny: 0.05
+        }
+      }
+    });
+    await refundHydrate;
+    expect(guard6.getState()).to.include({ textCount: 4, pointsUsed: 8 });
+    expect(guard6.getUserState('refund-race-user')).to.include({
+      textCount: 4,
+      pointsUsed: 8
+    });
   });
 });

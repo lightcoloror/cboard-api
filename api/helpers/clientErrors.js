@@ -24,7 +24,8 @@ const ALLOWED_FIELDS = Object.freeze([
 ]);
 const ALLOWED_CHANNELS = Object.freeze(['web', 'weapp', 'beta']);
 const MAX_PAYLOAD_BYTES = 8 * 1024;
-const MAX_APP_VERSION_LENGTH = 64;
+const MAX_APP_VERSION_LENGTH = 48;
+const STRICT_APP_VERSION_RE = /^[0-9A-Za-z._-]{1,48}$/;
 const MAX_ROUTE_LENGTH = 160;
 const MAX_ERROR_NAME_LENGTH = 80;
 const MAX_ERROR_CODE_LENGTH = 64;
@@ -75,7 +76,14 @@ function createValidationError(message, code = 'INVALID_CLIENT_ERROR_PAYLOAD', s
   return error;
 }
 
-function sanitizeSensitiveText(rawValue, { maxLength = MAX_MESSAGE_LENGTH, stripLongChinese = true } = {}) {
+function sanitizeSensitiveText(
+  rawValue,
+  {
+    maxLength = MAX_MESSAGE_LENGTH,
+    stripLongChinese = true,
+    stripChinese = true
+  } = {}
+) {
   let text = stripControlChars(rawValue);
   if (!text.trim()) return '';
 
@@ -152,6 +160,11 @@ function sanitizeSensitiveText(rawValue, { maxLength = MAX_MESSAGE_LENGTH, strip
     );
   }
 
+  // 9) Any remaining short CJK / mixed CJK-English fragments
+  if (stripChinese) {
+    text = text.replace(/[\u3400-\u4dbf\u4e00-\u9fff]+/g, '[redacted-cjk]');
+  }
+
   text = text.replace(/\s+/g, ' ').trim();
   return truncateCodePoints(text, maxLength);
 }
@@ -190,7 +203,7 @@ function sanitizeRoute(rawRoute) {
       ) {
         return '[redacted]';
       }
-      if (/[\u4e00-\u9fff]/.test(segment)) {
+      if (/[\u3400-\u4dbf\u4e00-\u9fff]/.test(segment)) {
         return '[redacted]';
       }
       return segment.replace(/[^A-Za-z0-9._~:@-]/g, '');
@@ -207,13 +220,18 @@ function sanitizeStack(rawStack) {
 
   for (const rawLine of lines) {
     if (frames.length >= MAX_STACK_LINES) break;
-    const line = stripControlChars(rawLine).replace(/\\+/g, '/').trim();
+    const line = stripControlChars(rawLine)
+      .replace(/\\+/g, '/')
+      .trim()
+      .slice(0, 512);
     if (!line) continue;
 
-    // Strip query strings and hashes before extracting filename:line[:col]
-    const withoutQuery = line.replace(/[?#][^:\s)]*/g, '');
+    // Strip query strings and hashes before extracting basename:line[:col]
+    const withoutQuery = line
+      .replace(/[?#][^\s)]*?(?=:\d{1,7}(?::\d{1,7})?(?:[)\s]|$))/g, '')
+      .replace(/[?#][^\s)]*/g, '');
     const match = withoutQuery.match(
-      /((?:[a-z][a-z0-9+.-]*:\/\/[^/\s)]+\/)?[A-Za-z0-9_./:-]*[A-Za-z0-9_.-]+\.(?:js|mjs|cjs|ts|tsx|jsx|vue|wxs|html|wasm)):(\d{1,7})(?::(\d{1,7}))?/i
+      /([^\s()]+?\.(?:js|mjs|cjs|ts|tsx|jsx|vue|wxs|html|wasm)):(\d{1,7})(?::(\d{1,7}))?/i
     );
     if (!match) continue;
 
@@ -221,31 +239,33 @@ function sanitizeStack(rawStack) {
     const lineNumber = match[2];
     const colNumber = match[3];
 
-    // Strip URL origin
-    filePath = filePath.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]+\//i, '');
+    // Strip URL origin (including file:/// and bare origin with no path)
+    filePath = filePath
+      .replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*(?:\/|$)/i, '')
+      .replace(/^[A-Za-z]:/, '');
 
-    // Strip local OS paths so usernames / host directories are never stored
-    const isAbsoluteOsPath =
-      /^[A-Za-z]:\//.test(filePath) ||
-      /^\/?(?:Users|home|var|root|srv|opt|tmp|private|Windows|Program Files)\//i.test(filePath);
+    // Strip all local/parent directories; keep sanitized ASCII basename only
     const parts = filePath
       .split('/')
       .filter(Boolean)
       .filter(part => part !== '.' && part !== '..');
     if (!parts.length) continue;
 
-    const keptParts = isAbsoluteOsPath
-      ? [parts[parts.length - 1]]
-      : parts.slice(-2);
-    const safePath = keptParts
-      .map(part => part.replace(/[^A-Za-z0-9._-]/g, ''))
-      .filter(Boolean)
-      .join('/');
-    if (!safePath) continue;
+    const rawBase = parts[parts.length - 1];
+    const safeBase = rawBase
+      .replace(/%[0-9A-Fa-f]{2}/g, '')
+      .replace(/[^A-Za-z0-9._-]/g, '')
+      .replace(/\.{2,}/g, '.');
+    if (!safeBase || !/^[A-Za-z0-9_-]/.test(safeBase)) continue;
+    const stem = safeBase.replace(
+      /\.(?:js|mjs|cjs|ts|tsx|jsx|vue|wxs|html|wasm)$/i,
+      ''
+    );
+    if (!stem || !/[A-Za-z0-9]/.test(stem)) continue;
 
     const frame = colNumber
-      ? `${safePath}:${lineNumber}:${colNumber}`
-      : `${safePath}:${lineNumber}`;
+      ? `${safeBase}:${lineNumber}:${colNumber}`
+      : `${safeBase}:${lineNumber}`;
     frames.push(truncateCodePoints(frame, MAX_STACK_FRAME_LENGTH));
   }
 
@@ -253,9 +273,12 @@ function sanitizeStack(rawStack) {
 }
 
 function sanitizeAppVersion(rawValue) {
-  const cleaned = stripControlChars(rawValue).trim();
-  if (!cleaned) return '';
-  return truncateCodePoints(cleaned.replace(/[^A-Za-z0-9._+-]/g, ''), MAX_APP_VERSION_LENGTH);
+  if (typeof rawValue !== 'string' || /[\u0000-\u001f\u007f]/.test(rawValue)) {
+    return 'unknown';
+  }
+  const cleaned = rawValue.trim();
+  if (!cleaned || !STRICT_APP_VERSION_RE.test(cleaned)) return 'unknown';
+  return cleaned;
 }
 
 function sanitizePlatform(rawValue) {
@@ -340,7 +363,8 @@ function normalizeClientErrorReport(rawBody, { now = () => new Date() } = {}) {
     : undefined;
 
   const nowDate = now();
-  const appVersion = rawAppVersion ? sanitizeAppVersion(rawAppVersion) : '';
+  const appVersion =
+    rawAppVersion !== undefined ? sanitizeAppVersion(rawAppVersion) : 'unknown';
   const route = rawRoute ? sanitizeRoute(rawRoute) : '';
   const errorName = rawErrorName
     ? sanitizeSensitiveText(rawErrorName, {
@@ -478,7 +502,12 @@ function createClientErrorSink({
         countToday = 0;
         return;
       }
-      const stat = fs.statSync(filePath);
+      const stat = fs.lstatSync(filePath);
+      if (!stat.isFile()) {
+        bytesToday = 0;
+        countToday = 0;
+        return;
+      }
       bytesToday = stat.size;
       if (stat.size <= maxBytesPerDay * 2) {
         const content = fs.readFileSync(filePath, 'utf8');
@@ -536,22 +565,40 @@ function createClientErrorSink({
         return { stored: true, day: activeDay };
       }
 
+      const filePath = path.join(
+        resolvedDir,
+        `${DAILY_FILE_PREFIX}${activeDay}${DAILY_FILE_SUFFIX}`
+      );
+      let diskBytes = 0;
+      try {
+        const stat = fs.lstatSync(filePath);
+        if (!stat.isFile()) {
+          droppedToday += 1;
+          return { stored: false, reason: 'sink_unavailable', day: activeDay };
+        }
+        diskBytes = stat.size;
+      } catch (error) {
+        if (!error || error.code !== 'ENOENT') {
+          droppedToday += 1;
+          return { stored: false, reason: 'sink_unavailable', day: activeDay };
+        }
+      }
+
+      const effectiveBytes = Math.max(bytesToday, diskBytes);
       if (
         countToday >= maxEntriesPerDay ||
-        bytesToday + lineBytes > maxBytesPerDay
+        diskBytes >= maxBytesPerDay ||
+        effectiveBytes + lineBytes > maxBytesPerDay
       ) {
+        bytesToday = effectiveBytes;
         droppedToday += 1;
         return { stored: false, reason: 'daily_cap_reached', day: activeDay };
       }
 
       try {
         fs.mkdirSync(resolvedDir, { recursive: true, mode: 0o700 });
-        const filePath = path.join(
-          resolvedDir,
-          `${DAILY_FILE_PREFIX}${activeDay}${DAILY_FILE_SUFFIX}`
-        );
         fs.appendFileSync(filePath, line, { encoding: 'utf8', mode: 0o600 });
-        bytesToday += lineBytes;
+        bytesToday = effectiveBytes + lineBytes;
         countToday += 1;
         pruneOldDailyFiles(activeDay);
         return { stored: true, day: activeDay, filePath };
@@ -826,15 +873,18 @@ module.exports = {
   DEFAULT_MAX_RETAINED_DAYS,
   DEFAULT_RATE_LIMIT_DURATION_SEC,
   DEFAULT_RATE_LIMIT_POINTS,
+  MAX_APP_VERSION_LENGTH,
   MAX_MESSAGE_LENGTH,
   MAX_PAYLOAD_BYTES,
   MAX_STACK_LINES,
+  STRICT_APP_VERSION_RE,
   createClientErrorHandler,
   createClientErrorRateLimiter,
   createClientErrorSink,
   createClientErrorsRouter,
   normalizeClientErrorReport,
   resolveClientErrorConfig,
+  sanitizeAppVersion,
   sanitizePlatform,
   sanitizeRoute,
   sanitizeSensitiveText,
