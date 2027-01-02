@@ -279,4 +279,39 @@ describe('High-risk expression spans', () => {
       true
     );
   });
+
+  it('allows overlapping word-prefix de-stuttering (["我","想","我想上厕所"] -> 我想上厕所) while still blocking semantic tampering (D2)', () => {
+    for (const [sourceText, candidateText, options] of [
+      ['我想我想上厕所', '我想上厕所。', {}],
+      ['我想 我想上厕所', '我想上厕所。', {}],
+      ['我 想 我想上厕所', '我想上厕所。', {}],
+      ['我想我想上厕所', '我想上厕所', { sourceLabels: ['我', '想', '我想上厕所'] }],
+      ['我想我想上厕所', '我的意思是：我想上厕所。', { sourceLabels: ['我', '想', '我想上厕所'] }],
+      ['我想我想上厕所请帮忙', '我想上厕所，请帮忙。', { sourceLabels: ['我', '想', '我想上厕所', '请', '帮忙'] }],
+      ['我不要我不要吃药', '我不要吃药。', { sourceLabels: ['我', '不要', '我不要吃药'] }]
+    ]) {
+      const check = guardHighRiskSpans(sourceText, candidateText, options);
+      assert.equal(
+        check.passed,
+        true,
+        `${sourceText} -> ${candidateText}: ${JSON.stringify(check.violations)}`
+      );
+      assert.equal(check.safeText, candidateText);
+    }
+
+    for (const [sourceText, candidateText, expected] of [
+      ['我想我想上厕所', '我现在想上厕所。', 'TIME_SPAN_CHANGED'],
+      ['我想我想上厕所', '我不想上厕所。', 'NEGATION_SCOPE_CHANGED'],
+      ['我想我想上厕所', '他想上厕所。', 'PERSON_ROLE_CHANGED'],
+      ['不不好意思', '不好意思。', 'NEGATION_SCOPE_CHANGED'],
+      ['不要不要吃药', '不要吃药。', 'NEGATION_SCOPE_CHANGED']
+    ]) {
+      const check = guardHighRiskSpans(sourceText, candidateText);
+      assert.equal(check.passed, false, `${sourceText} -> ${candidateText}`);
+      assert(
+        check.violations.includes(expected),
+        `${sourceText} -> ${candidateText}: ${JSON.stringify(check.violations)}`
+      );
+    }
+  });
 });

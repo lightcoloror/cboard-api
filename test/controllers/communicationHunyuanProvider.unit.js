@@ -333,11 +333,11 @@ describe('Tencent Hunyuan explicit text AI provider support', function() {
       expect(hForbidden.value.statusCode).to.equal(403);
       expect(hForbidden.value.body.error.code).to.equal('AI_ALLOWLIST_REQUIRED');
 
-      // 2) Resegment routes to fastModel (hunyuan-lite) and increments budget count
-      let seenResegmentModel = null;
+      // 2) Resegment routes to fastModel (hunyuan-lite) with json_object compatibility (D6)
+      let seenResegmentBody = null;
       const resegScope = nock(origin)
         .post('/v1/chat/completions', body => {
-          seenResegmentModel = body.model;
+          seenResegmentBody = body;
           return true;
         })
         .reply(200, {
@@ -357,7 +357,8 @@ describe('Tencent Hunyuan explicit text AI provider support', function() {
       );
       expect(resegScope.isDone()).to.equal(true);
       expect(hReseg.value.statusCode).to.equal(200);
-      expect(seenResegmentModel).to.equal('hunyuan-lite');
+      expect(seenResegmentBody.model).to.equal('hunyuan-lite');
+      expect(seenResegmentBody.response_format).to.deep.equal({ type: 'json_object' });
       expect(hReseg.value.body.tokens).to.deep.equal(['我', '想', '喝水']);
 
       // 3) Sentences route to semanticModel (hunyuan-turbos-latest) and enforce highRiskSpanGuard
@@ -393,9 +394,13 @@ describe('Tencent Hunyuan explicit text AI provider support', function() {
         'NEGATION_SCOPE_CHANGED'
       );
 
-      // 4) Soft timeout on recommend-tiles degrades with 504 and refunds text budget
+      // 4) Soft timeout on recommend-tiles uses json_object (D6), degrades 504, and conservatively retains text budget (D1)
+      let seenRecommendBody = null;
       const slowScope = nock(origin)
-        .post('/v1/chat/completions')
+        .post('/v1/chat/completions', body => {
+          seenRecommendBody = body;
+          return true;
+        })
         .delayConnection(900)
         .reply(200, {
           choices: [
@@ -420,17 +425,113 @@ describe('Tencent Hunyuan explicit text AI provider support', function() {
       expect(hTimeout.value.statusCode).to.equal(504);
       expect(hTimeout.value.body.degraded).to.equal(true);
       expect(hTimeout.value.body.degradedReason).to.equal('timeout');
+      expect(seenRecommendBody.response_format).to.deep.equal({ type: 'json_object' });
       expect(slowScope.pendingMocks()).to.be.an('array');
 
       const hHealth = createResponseHarness();
       gptController.getCommunicationAiHealth(null, hHealth.response);
-      expect(hHealth.value.body.aiDailyTextUsedCount).to.equal(2);
+      // D1: 504 soft timeout conservatively retains daily budget pre-charge (2 completed + 1 timed-out = 3)
+      expect(hHealth.value.body.aiDailyTextUsedCount).to.equal(3);
       expect(hHealth.value.body.aiActiveConcurrency).to.equal(0);
       expect(recordedProviders.map(r => r.provider)).to.deep.equal([
         'tencent-hunyuan',
         'tencent-hunyuan'
       ]);
     } finally {
+      communicationAiUsage.settleAndRecordCommunicationAiUsage = originalSettle;
+    }
+  });
+
+  it('downgrades json_schema to json_object compatibility mode on Tencent Hunyuan across JSON routes (D6)', async function() {
+    const {
+      resolveRecommendRequestOptions,
+      resolveResegmentRequestOptions
+    } = require('../../api/helpers/communicationAiProvider');
+
+    expect(
+      resolveResegmentRequestOptions('{"response_format":"json_schema"}', {
+        provider: 'tencent-hunyuan'
+      }).response_format
+    ).to.deep.equal({ type: 'json_object' });
+    expect(
+      resolveRecommendRequestOptions('{"response_format":"json_schema"}', undefined, {
+        provider: 'tencent-hunyuan'
+      }).response_format
+    ).to.deep.equal({ type: 'json_object' });
+    // Non-Hunyuan providers keep json_schema unchanged
+    expect(
+      resolveRecommendRequestOptions('{"response_format":"json_schema"}', undefined, {
+        provider: 'dashscope-qwen'
+      }).response_format.type
+    ).to.equal('json_schema');
+
+    const origin = 'https://hunyuan-json-compat.example.invalid';
+    process.env.AI_PROVIDER = 'hunyuan';
+    process.env.HUNYUAN_API_KEY = 'hy-json-compat-key';
+    process.env.HUNYUAN_BASE_URL = origin + '/v1';
+    process.env.AI_RESEGMENT_REQUEST_OPTIONS = '{"response_format":"json_schema"}';
+    process.env.AI_RECOMMEND_REQUEST_OPTIONS = '{"response_format":"json_schema"}';
+    const originalSettle = communicationAiUsage.settleAndRecordCommunicationAiUsage;
+    communicationAiUsage.settleAndRecordCommunicationAiUsage = async () => {};
+
+    const capturedFormats = [];
+    try {
+      const scope = nock(origin)
+        .post('/v1/chat/completions', body => {
+          capturedFormats.push(body.response_format);
+          return true;
+        })
+        .reply(200, {
+          choices: [{ message: { content: '{"tileIds":["t1"]}' }, finish_reason: 'stop' }],
+          usage: { total_tokens: 15 }
+        })
+        .post('/v1/chat/completions', body => {
+          capturedFormats.push(body.response_format);
+          return true;
+        })
+        .reply(200, {
+          choices: [{ message: { content: '{"tokens":["我","喝水"]}' }, finish_reason: 'stop' }],
+          usage: { total_tokens: 15 }
+        })
+        .post('/v1/chat/completions', body => {
+          capturedFormats.push(body.response_format);
+          return true;
+        })
+        .reply(200, {
+          choices: [{ message: { content: '{"normalizedText":"我想喝水"}' }, finish_reason: 'stop' }],
+          usage: { total_tokens: 15 }
+        });
+
+      const hRec = createResponseHarness();
+      await gptController.recommendCommunicationTiles(
+        { body: { candidates: [{ id: 't1', label: '喝水' }], selectedLabels: ['我'] }, user: { id: 'u1' } },
+        hRec.response
+      );
+      expect(hRec.value.statusCode).to.equal(200);
+
+      const hReseg = createResponseHarness();
+      await gptController.resegmentCommunicationText(
+        { body: { text: '我喝水' }, user: { id: 'u1' } },
+        hReseg.response
+      );
+      expect(hReseg.value.statusCode).to.equal(200);
+
+      const hDialect = createResponseHarness();
+      await gptController.normalizeCommunicationDialectText(
+        { body: { text: '我想饮水', dialect: 'cantonese' }, user: { id: 'u1' } },
+        hDialect.response
+      );
+      expect(hDialect.value.statusCode).to.equal(200);
+
+      expect(scope.isDone()).to.equal(true);
+      expect(capturedFormats).to.deep.equal([
+        { type: 'json_object' },
+        { type: 'json_object' },
+        { type: 'json_object' }
+      ]);
+    } finally {
+      delete process.env.AI_RESEGMENT_REQUEST_OPTIONS;
+      delete process.env.AI_RECOMMEND_REQUEST_OPTIONS;
       communicationAiUsage.settleAndRecordCommunicationAiUsage = originalSettle;
     }
   });

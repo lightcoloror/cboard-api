@@ -6270,7 +6270,7 @@ definitions:
       text:
         type: string
         minLength: 1
-        maxLength: 120
+        maxLength: 80
       unmatchedTokens:
         type: array
         maxItems: 12
@@ -6308,14 +6308,14 @@ definitions:
       tokens:
         type: array
         minItems: 1
-        maxItems: 120
+        maxItems: 80
         items:
           type: string
           minLength: 1
       segments:
         type: array
         minItems: 1
-        maxItems: 120
+        maxItems: 80
         items:
           type: object
           required: [start, end, surface]
@@ -6341,7 +6341,7 @@ definitions:
       text:
         type: string
         minLength: 1
-        maxLength: 120
+        maxLength: 80
       dialect:
         type: string
         enum:
@@ -6367,11 +6367,11 @@ definitions:
       sourceText:
         type: string
         minLength: 1
-        maxLength: 120
+        maxLength: 80
       normalizedText:
         type: string
         minLength: 1
-        maxLength: 120
+        maxLength: 80
       dialect:
         type: string
         enum:

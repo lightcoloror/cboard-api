@@ -3,7 +3,8 @@
 // Canonical contract shared by Web/Taro and vendored into the standalone API.
 // Run cboard-api/scripts/syncResegmentationContract.js after changes.
 const RESEGMENT_CONTRACT_VERSION = 2;
-const MAX_RESEGMENT_SOURCE_LENGTH = 120;
+// D4 / I02: receiver resegmentation input limit unified at 80 Unicode code points.
+const MAX_RESEGMENT_SOURCE_LENGTH = 80;
 
 function validateResegmentSource(text) {
   return (

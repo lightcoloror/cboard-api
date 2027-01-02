@@ -59,3 +59,11 @@ SDK 的 JavaScript 调用使用原生顶层参数；没有照搬 Python SDK 的 
 | 受限文字 AI 开关与明确提示 | 补齐实际产品入口和额度选择 | 默认关闭，按当前账号读取已有上下文 | CareHome/组件与 Axios、Taro 传输测试 | Web UI；mini 测试 |
 
 详细日志、变更前副本、精确差异与本地构建记录：`D:/used-by-codex/outputs/tuyujia-ai-product-trial-20261016/`。Mongo 集成、真实供应商调用、生产发布和手机验收不在本批已完成证据内。
+
+## 更新记录
+
+### 2027-01-02 | Antigravity（Gemini Neon）
+
+- **D4（80 码点上限对齐 I02）**：接收端重分词（`/gpt/communication/resegment`）与方言归一化（`/gpt/communication/dialect-normalization`）输入上限统一收紧为 **80 个 Unicode 码点**；超限时在计费和调用上游前返回 400 中文提示「输入内容超过 80 字上限，请分两句说」，绝不静默截断。
+- **D6（混元 `json_object` 兼容）**：显式启用 `AI_PROVIDER=hunyuan` 时，分词/推荐/方言等结构化 JSON 路由统一使用 `response_format: { type: 'json_object' }` 兼容模式（`json_schema` 自动降级为 `json_object`），避免兼容性风险。
+- **详见：** [通信 AI 安全护栏、去重推荐与可配置预算策略（D1–D6）](./communication-ai-guardrails-and-budget-policy.zh-CN.md)。

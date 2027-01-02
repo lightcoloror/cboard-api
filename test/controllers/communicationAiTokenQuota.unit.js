@@ -428,4 +428,48 @@ describe('Communication AI monthly token quota', function() {
     expect(nextCalled).to.equal(1);
     expect(released).to.equal(1);
   });
+
+  it('exempts 0-LLM local offline single-sentence clarification from token quota reservation (D3)', async function() {
+    const localReq = {
+      user: { id: 'patient-local-clarify' },
+      swagger: { operation: { operationId: 'generateCommunicationSentences' } },
+      body: {
+        pictogramLabels: ['我', '水'],
+        candidateMode: 'clarification',
+        context: { recentSentences: [] }
+      }
+    };
+    expect(getRequestTokenReservation(localReq, config)).to.equal(0);
+
+    const contextualReq = {
+      user: { id: 'patient-local-clarify' },
+      swagger: { operation: { operationId: 'generateCommunicationSentences' } },
+      body: {
+        pictogramLabels: ['我', '水'],
+        candidateMode: 'clarification',
+        context: { recentSentences: ['你要我把什么递给你？'] }
+      }
+    };
+    expect(getRequestTokenReservation(contextualReq, config)).to.equal(4096);
+
+    let reserveCalls = 0;
+    const middleware = createCommunicationAiTokenQuotaMiddleware({
+      config,
+      service: {
+        async reserve() {
+          reserveCalls += 1;
+          throw Object.assign(new Error('quota exhausted'), {
+            code: 'COMMUNICATION_AI_TOKEN_QUOTA_EXCEEDED',
+            status: 429
+          });
+        }
+      }
+    });
+    let nextCalled = 0;
+    await middleware(localReq, { set() {}, status() { return this; }, json() {} }, () => {
+      nextCalled += 1;
+    });
+    expect(nextCalled).to.equal(1);
+    expect(reserveCalls).to.equal(0);
+  });
 });

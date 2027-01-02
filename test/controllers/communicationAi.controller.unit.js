@@ -475,7 +475,7 @@ describe('Communication AI controller configuration', function() {
     );
   });
 
-  it('returns 400 before billing or calling upstream on oversized dialect text or sentence labels', async function() {
+  it('returns 400 with Chinese split-sentence prompt before billing or calling upstream on oversized (>80 code points) dialect/resegment text or sentence labels', async function() {
     process.env.AI_API_KEY = 'fixture';
     process.env.AI_BASE_URL = 'https://oversized-guard.example.invalid/v1';
     process.env.AI_MODEL = 'fixture-chat';
@@ -486,7 +486,7 @@ describe('Communication AI controller configuration', function() {
       {
         user: { id: 'user-oversized' },
         body: {
-          text: `${'我今日想饮水'.repeat(21)}唔食药`,
+          text: `${'我今日想饮水'.repeat(13)}唔食药`,
           dialect: 'cantonese'
         }
       },
@@ -494,6 +494,23 @@ describe('Communication AI controller configuration', function() {
     );
     expect(dialectHarness.value.statusCode).to.equal(400);
     expect(dialectHarness.value.body.error.code).to.equal('AI_DIALECT_INVALID_SOURCE');
+    expect(dialectHarness.value.body.error.message).to.include('80');
+    expect(dialectHarness.value.body.error.message).to.include('请分两句说');
+
+    const resegmentHarness = createResponseHarness();
+    await gptController.resegmentCommunicationText(
+      {
+        user: { id: 'user-oversized' },
+        body: {
+          text: `${'我想喝温水'.repeat(16)}不`
+        }
+      },
+      resegmentHarness.response
+    );
+    expect(resegmentHarness.value.statusCode).to.equal(400);
+    expect(resegmentHarness.value.body.error.code).to.equal('AI_RESEGMENT_INVALID_SOURCE');
+    expect(resegmentHarness.value.body.error.message).to.include('80');
+    expect(resegmentHarness.value.body.error.message).to.include('请分两句说');
 
     const sentenceCountHarness = createResponseHarness();
     await gptController.generateCommunicationSentences(
@@ -984,11 +1001,11 @@ describe('Communication AI controller configuration', function() {
     }
   });
 
-  it('refunds daily token quota (refundDaily: true) on 504 soft timeout across all text AI routes', async function() {
+  it('conservatively retains daily token quota on 504 soft timeout (D1/A02) across text, OCR, metadata, and Omni routes while refunding on unbilled 503/429/pre-provider failures', async function() {
     const {
       createCommunicationAiTokenQuotaService
     } = require('../../api/helpers/communicationAiTokenQuota');
-    const origin = 'https://text-timeout-refund.fixture.invalid';
+    const origin = 'https://text-timeout-conservative.fixture.invalid';
     process.env.AI_API_KEY = 'fixture';
     process.env.AI_BASE_URL = origin + '/v1';
     process.env.AI_MODEL = 'fixture-chat';
@@ -996,6 +1013,10 @@ describe('Communication AI controller configuration', function() {
     process.env.AI_SEMANTIC_MODEL = 'fixture-semantic';
     process.env.AI_FAST_TIMEOUT_MS = '500';
     process.env.AI_SEMANTIC_TIMEOUT_MS = '500';
+    process.env.COMMUNICATION_OMNI_AUDIO_API_KEY = 'fixture-omni-key';
+    process.env.COMMUNICATION_OMNI_AUDIO_BASE_URL = origin + '/v1';
+    process.env.COMMUNICATION_OMNI_AUDIO_MODEL = 'qwen3.8-omni-flash';
+    process.env.AI_DAILY_TEXT_MAX_COUNT = '20';
 
     const createQuotaFixture = () => {
       let monthly = 0;
@@ -1042,51 +1063,82 @@ describe('Communication AI controller configuration', function() {
       return { service, releases, getMonthly: () => monthly, getDaily: () => daily };
     };
 
+    const fakePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const fakeWebm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(32, 0x11)]);
+
     const routes = [
       {
         name: 'resegment',
         op: 'resegmentCommunicationText',
+        expectedDaily: 4096,
         fn: gptController.resegmentCommunicationText,
-        body: { text: '我想喝温水' }
+        reqExtra: { body: { text: '我想喝温水' } }
       },
       {
         name: 'sentences',
         op: 'generateCommunicationSentences',
+        expectedDaily: 4096,
         fn: gptController.generateCommunicationSentences,
-        body: { pictogramLabels: ['我', '喝水'] }
+        reqExtra: { body: { pictogramLabels: ['我', '喝水'] } }
       },
       {
         name: 'recommend-tiles',
         op: 'recommendCommunicationTiles',
+        expectedDaily: 4096,
         fn: gptController.recommendCommunicationTiles,
-        body: { candidates: [{ id: 't1', label: '喝水' }], selectedLabels: ['我'] }
+        reqExtra: { body: { candidates: [{ id: 't1', label: '喝水' }], selectedLabels: ['我'] } }
       },
       {
         name: 'dialect',
         op: 'normalizeCommunicationDialectText',
+        expectedDaily: 4096,
         fn: gptController.normalizeCommunicationDialectText,
-        body: { text: '我想饮水', dialect: 'cantonese' }
+        reqExtra: { body: { text: '我想饮水', dialect: 'cantonese' } }
+      },
+      {
+        name: 'ocr',
+        op: 'recognizeCommunicationImageText',
+        expectedDaily: 32768,
+        fn: gptController.recognizeCommunicationImageText,
+        reqExtra: { files: { image: [{ buffer: fakePng, mimetype: 'image/png' }] } }
+      },
+      {
+        name: 'pictogram-metadata',
+        op: 'suggestCommunicationPictogramMetadata',
+        expectedDaily: 32768,
+        fn: gptController.suggestCommunicationPictogramMetadata,
+        reqExtra: { files: { image: [{ buffer: fakePng, mimetype: 'image/png' }] } }
+      },
+      {
+        name: 'omni-audio',
+        op: 'understandCommunicationOmniAudio',
+        expectedDaily: 32768,
+        fn: gptController.understandCommunicationOmniAudio,
+        reqExtra: {
+          body: {},
+          files: { audio: [{ buffer: fakeWebm, mimetype: 'audio/webm' }] }
+        }
       }
     ];
 
     try {
+      // 1) 504 timeout after providerStarted -> conservatively retain global daily pre-charge
       for (const route of routes) {
         const scope = nock(origin)
           .post('/v1/chat/completions')
           .reply(504, { error: { message: 'upstream gateway timeout' } });
         const q = createQuotaFixture();
         const reservation = await q.service.reserve({
-          userId: 'timeout-text-user',
+          userId: 'timeout-d1-user',
           operationId: route.op
         });
-        expect(q.getMonthly(), route.name).to.equal(4096);
-        expect(q.getDaily(), route.name).to.equal(4096);
+        expect(q.getDaily(), route.name).to.equal(route.expectedDaily);
 
         const harness = createResponseHarness();
         await route.fn(
           {
-            user: { id: 'timeout-text-user' },
-            body: route.body,
+            user: { id: 'timeout-d1-user' },
+            ...route.reqExtra,
             communicationAiTokenQuotaService: q.service,
             communicationAiTokenQuotaReservation: reservation
           },
@@ -1095,12 +1147,108 @@ describe('Communication AI controller configuration', function() {
 
         expect(scope.isDone(), route.name).to.equal(true);
         expect(harness.value.statusCode, route.name).to.equal(504);
-        expect(q.releases, route.name).to.deep.equal([{ refundDaily: true }]);
-        expect(q.getMonthly(), `${route.name} monthly`).to.equal(0);
-        expect(q.getDaily(), `${route.name} daily`).to.equal(0);
+        expect(q.releases, route.name).to.deep.equal([{ refundDaily: false }]);
+        expect(q.getDaily(), `${route.name} daily retained on 504`).to.equal(route.expectedDaily);
       }
+
+      // 4 text 504 timeouts also conservatively retained in dailyBudgetGuard (concurrency released)
+      const healthAfter504 = createResponseHarness();
+      gptController.getCommunicationAiHealth(null, healthAfter504.response);
+      expect(healthAfter504.value.body.aiDailyTextUsedCount).to.equal(4);
+      expect(healthAfter504.value.body.aiActiveConcurrency).to.equal(0);
+
+      // 2) Upstream explicit unbilled 503 and 429 -> refund global daily quota + dailyBudgetGuard
+      for (const status of [503, 429]) {
+        const scope = nock(origin)
+          .post('/v1/chat/completions')
+          .reply(status, { error: { message: 'unbilled upstream reject' } });
+        const q = createQuotaFixture();
+        const reservation = await q.service.reserve({
+          userId: 'unbilled-user',
+          operationId: 'resegmentCommunicationText'
+        });
+        const harness = createResponseHarness();
+        await gptController.resegmentCommunicationText(
+          {
+            user: { id: 'unbilled-user' },
+            body: { text: '我想喝温水' },
+            communicationAiTokenQuotaService: q.service,
+            communicationAiTokenQuotaReservation: reservation
+          },
+          harness.response
+        );
+        expect(scope.isDone()).to.equal(true);
+        expect(harness.value.statusCode).to.equal(status);
+        expect(q.releases).to.deep.equal([{ refundDaily: true }]);
+        expect(q.getDaily()).to.equal(0);
+      }
+
+      // 3) Pre-provider validation failure (415 on OCR) -> refund global daily quota
+      const qPre = createQuotaFixture();
+      const resvPre = await qPre.service.reserve({
+        userId: 'pre-provider-user',
+        operationId: 'recognizeCommunicationImageText'
+      });
+      const hPre = createResponseHarness();
+      await gptController.recognizeCommunicationImageText(
+        {
+          user: { id: 'pre-provider-user' },
+          files: { image: [{ buffer: Buffer.from('plain'), mimetype: 'text/plain' }] },
+          communicationAiTokenQuotaService: qPre.service,
+          communicationAiTokenQuotaReservation: resvPre
+        },
+        hPre.response
+      );
+      expect(hPre.value.statusCode).to.equal(415);
+      expect(qPre.getDaily()).to.equal(0);
+
+      // Text dailyBudgetGuard count stayed 4 (503/429 were refunded)
+      const healthAfterRefund = createResponseHarness();
+      gptController.getCommunicationAiHealth(null, healthAfterRefund.response);
+      expect(healthAfterRefund.value.body.aiDailyTextUsedCount).to.equal(4);
     } finally {
+      delete process.env.COMMUNICATION_OMNI_AUDIO_API_KEY;
+      delete process.env.COMMUNICATION_OMNI_AUDIO_BASE_URL;
+      delete process.env.COMMUNICATION_OMNI_AUDIO_MODEL;
       nock.cleanAll();
     }
+  });
+
+  it('exempts 0-LLM local offline clarification from AI_ALLOWLIST 403, daily budget, and cloud provider config (D3)', async function() {
+    // Cloud provider intentionally unconfigured, allowlist strictly enabled
+    process.env.AI_BUDGET_TIER = 'low-5cny-day';
+    process.env.AI_ALLOWLIST_ENABLED = 'true';
+    process.env.AI_ALLOWLIST_USER_IDS = 'only-vip-user';
+    process.env.AI_DAILY_TEXT_MAX_COUNT = '1';
+
+    const harness = createResponseHarness();
+    await gptController.generateCommunicationSentences(
+      {
+        user: { id: 'non-allowlisted-patient' },
+        body: {
+          pictogramLabels: ['我', '水'],
+          candidateMode: 'clarification',
+          context: { recentSentences: [] }
+        }
+      },
+      harness.response
+    );
+
+    expect(harness.value.statusCode).to.equal(200);
+    expect(harness.value.body).to.include({
+      contextMode: 'single-sentence',
+      modelTier: 'local',
+      provider: 'cboard-api-local-clarification',
+      isOfflineFallback: true,
+      requiresConfirmation: true,
+      sourceStored: false
+    });
+    expect(harness.value.body.candidates).to.deep.equal(['我想喝水。', '请把水递给我。']);
+
+    const health = createResponseHarness();
+    gptController.getCommunicationAiHealth(null, health.response);
+    expect(health.value.body.aiDailyTextUsedCount).to.equal(0);
+    expect(health.value.body.aiDailyEstimatedSpentCny).to.equal(0);
+    expect(health.value.body.aiActiveConcurrency).to.equal(0);
   });
 });

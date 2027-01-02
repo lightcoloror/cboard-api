@@ -1,7 +1,11 @@
 'use strict';
 const crypto = require('crypto');
 const { fail } = require('./carePolicy');
-const { normalizeSentenceLabels } = require('./communicationAi');
+const {
+  buildFallbackSentenceFromLabels,
+  isLocalOfflineClarificationRequest,
+  normalizeSentenceLabels
+} = require('./communicationAi');
 const { guardHighRiskSpans } = require('./highRiskSpanGuard');
 const { buildExpressionClarificationChoices } = require('./phraseSuggestions');
 const { normalizeResegmentResponse } = require('./resegmentationContract');
@@ -29,13 +33,14 @@ function replayableResponse(operation, status, body, input) {
     if (!normalized) fail(503, 'AI_RESPONSE_NOT_PERSISTABLE');
     return { status, body: { ...normalized, provider: 'cboard-api-ai' } };
   }
-  const sourceText = normalizeSentenceLabels(input).join('');
+  const labels = normalizeSentenceLabels(input);
+  const sourceText = labels.join('');
+  const effectiveSourceText = buildFallbackSentenceFromLabels(labels);
   if (!sourceText || !body || !Array.isArray(body.candidates) || !body.candidates.length || body.candidates.length > 5 ||
       body.candidates.some(text => typeof text !== 'string' || !text.length ||
-        (text !== sourceText && Array.from(text).length > 120))) fail(503, 'AI_RESPONSE_NOT_PERSISTABLE');
+        (text !== sourceText && text !== effectiveSourceText && Array.from(text).length > 120))) fail(503, 'AI_RESPONSE_NOT_PERSISTABLE');
 
   // Receipts written before the span guard are checked against the original request on replay.
-  const labels = normalizeSentenceLabels(input);
   const clarification = Boolean(input && input.candidateMode === 'clarification');
   const allowedClarifications = clarification
     ? new Set(
@@ -57,7 +62,7 @@ function replayableResponse(operation, status, body, input) {
         return guardHighRiskSpans(sourceText, candidate, { mode: 'clarification' });
       }
     }
-    return guardHighRiskSpans(sourceText, candidate);
+    return guardHighRiskSpans(sourceText, candidate, { sourceLabels: labels });
   });
   const violations = new Set(checks.flatMap(check => check.violations));
   if (body.guardStatus === 'blocked_reverted' && Array.isArray(body.violations)) {
@@ -73,7 +78,12 @@ function replayableResponse(operation, status, body, input) {
   }
   const safe = checks.filter(check => check.passed).map(check => check.safeText);
   const candidates = violations.size
-    ? [...safe.filter(text => text !== sourceText).slice(0, body.candidates.length - 1), sourceText]
+    ? [
+        ...safe
+          .filter(text => text !== effectiveSourceText && text !== sourceText)
+          .slice(0, body.candidates.length - 1),
+        effectiveSourceText
+      ]
     : safe;
   const replayBody = {
     candidates,
@@ -125,6 +135,13 @@ function createCareAiMetering({ env = process.env, runtimeFactory, authorizeProf
   return async (req, res, next) => {
     const operation = req.swagger && req.swagger.operation && req.swagger.operation.operationId;
     if (!OPERATIONS.has(operation)) return next();
+    // D3: 0-LLM local single-sentence clarification never consumes Care weekly budget.
+    if (
+      operation === 'generateCommunicationSentences' &&
+      isLocalOfflineClarificationRequest(req && req.body)
+    ) {
+      return next();
+    }
     // A generation-bound reply must pass the live floor check before sending.
     // The ledger still settles usage without retaining its response content.
     const replayable = REPLAYABLE_OPERATIONS.has(operation) && !req.assertCommunicationTurnActive;

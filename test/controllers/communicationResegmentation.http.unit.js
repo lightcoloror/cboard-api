@@ -115,12 +115,15 @@ describe('Source-preserving resegmentation HTTP contract', function() {
     expect(events).to.have.length(0);
   });
 
-  it('accepts the documented 120-code-point Unicode boundary without slicing', async function() {
-    const text = '🙂'.repeat(120);
+  it('accepts the documented 80-code-point Unicode boundary without slicing and rejects 81 code points (D4)', async function() {
+    const text = '🙂'.repeat(80);
     provider([text]);
     const response = await request(app).post('/gpt/communication/resegment').send({ text }).expect(200);
     expect(response.body.sourceText).to.equal(text);
-    expect(response.body.segments[0].end).to.equal(120);
+    expect(response.body.segments[0].end).to.equal(80);
+
+    await request(app).post('/gpt/communication/resegment').send({ text: '🙂'.repeat(81) }).expect(400);
+    expect(starts).to.equal(1);
   });
 
   it('sends configured domestic-model options through the real SDK but ignores client overrides', async function() {

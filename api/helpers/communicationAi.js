@@ -22,7 +22,11 @@ const {
   parseRecommendedTileIds
 } = require('./tileRecommendation');
 
-const { extractHighRiskSpans, guardHighRiskSpans } = require('./highRiskSpanGuard');
+const {
+  dedupeOverlappingLabelPrefixes,
+  extractHighRiskSpans,
+  guardHighRiskSpans
+} = require('./highRiskSpanGuard');
 const {
   mapUpstreamAiError,
   markSafeClientError
@@ -41,7 +45,8 @@ const MAX_OCR_TEXT_LENGTH = 120;
 const MAX_PICTOGRAM_METADATA_LABEL_LENGTH = 40;
 const MAX_PICTOGRAM_METADATA_SYNONYMS = 8;
 const MAX_PICTOGRAM_METADATA_CATEGORY_LENGTH = 40;
-const MAX_DIALECT_TEXT_LENGTH = 120;
+// D4 / I02: dialect normalization input limit unified at 80 Unicode code points.
+const MAX_DIALECT_TEXT_LENGTH = 80;
 const EXPRESSION_FRAMES = ['我的意思是：', '我想表达的是：'];
 const SAFE_CLAUSE_PAUSE_SPLIT_RE = /(?<!\d),(?!\d)|[，、]/;
 const DANGLING_NEGATION_LABEL_RE = /^(?:不|不要|不用|不想|不能|没|没有|别|別|勿|未|无|無|唔|唔好|冇|咪|停止|禁止|避免|拒绝|拒絕)$/;
@@ -197,17 +202,32 @@ function preservesExpressionWithSafeClausePauses(labels, candidate) {
   return labelIdx === normalizedLabels.length;
 }
 
+function buildFallbackSentenceFromLabels(labels) {
+  return dedupeOverlappingLabelPrefixes(labels).join('');
+}
+
 function filterFaithfulCandidatesAllowingSafePauses(labels, candidates) {
-  const direct = filterFaithfulExpressionCandidates(labels, candidates);
-  const seen = new Set(
-    direct.map(item =>
-      String(item || '')
+  const dedupedLabels = dedupeOverlappingLabelPrefixes(labels);
+  const labelVariants = [labels];
+  if (
+    dedupedLabels.length !== labels.length ||
+    dedupedLabels.some((item, idx) => item !== labels[idx])
+  ) {
+    labelVariants.push(dedupedLabels);
+  }
+  const seen = new Set();
+  const result = [];
+  for (const variant of labelVariants) {
+    for (const candidate of filterFaithfulExpressionCandidates(variant, candidates)) {
+      const key = String(candidate || '')
         .trim()
         .replace(/\s+/g, '')
-        .replace(/[。.]$/, '')
-    )
-  );
-  const result = [...direct];
+        .replace(/[。.]$/, '');
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      result.push(candidate);
+    }
+  }
   for (const candidate of Array.isArray(candidates) ? candidates : []) {
     if (typeof candidate !== 'string') continue;
     const key = candidate
@@ -215,12 +235,60 @@ function filterFaithfulCandidatesAllowingSafePauses(labels, candidates) {
       .replace(/\s+/g, '')
       .replace(/[。.]$/, '');
     if (!key || seen.has(key)) continue;
-    if (preservesExpressionWithSafeClausePauses(labels, candidate)) {
+    if (
+      labelVariants.some(variant =>
+        preservesExpressionWithSafeClausePauses(variant, candidate)
+      )
+    ) {
       seen.add(key);
       result.push(candidate);
     }
   }
   return result;
+}
+
+function buildLocalOfflineClarificationResponse(input) {
+  const labels = validateSentenceLabels(input);
+  const candidateCount = Math.max(
+    1,
+    Math.min(2, Number(input && input.candidateCount) || 2)
+  );
+  const allowed = buildExpressionClarificationChoices(labels);
+  if (!allowed.length) {
+    const error = createHttpError('No supported clarification for these cards', 422);
+    error.code = 'AI_SENTENCE_NO_CLARIFICATIONS';
+    throw error;
+  }
+  const sourceText = buildFallbackSentenceFromLabels(labels);
+  const allowedChecks = allowed.map(candidate =>
+    guardHighRiskSpans(sourceText, candidate, { mode: 'clarification' })
+  );
+  const violations = [...new Set(allowedChecks.flatMap(check => check.violations))];
+  const safeAllowed = allowedChecks
+    .filter(check => check.passed)
+    .map(check => check.safeText);
+  const finalCandidates = violations.length
+    ? [
+        ...safeAllowed
+          .filter(candidate => candidate !== sourceText)
+          .slice(0, candidateCount - 1),
+        sourceText
+      ]
+    : safeAllowed.slice(0, candidateCount);
+  return {
+    candidates: finalCandidates,
+    clarificationQuestions: buildClarificationQuestions(
+      finalCandidates,
+      violations.length > 0
+    ),
+    contextMode: 'single-sentence',
+    requiresConfirmation: true,
+    sourceStored: false,
+    modelTier: 'local',
+    ...(violations.length ? { guardStatus: 'blocked_reverted', violations } : {}),
+    provider: 'cboard-api-local-clarification',
+    isOfflineFallback: true
+  };
 }
 
 function isLocalOfflineClarificationRequest(input) {
@@ -288,13 +356,38 @@ function validateDialectSourceText(value) {
   }
   if (Array.from(sourceText).length > MAX_DIALECT_TEXT_LENGTH) {
     const error = createHttpError(
-      `text must contain 1-${MAX_DIALECT_TEXT_LENGTH} Unicode code points`,
+      `输入内容超过 ${MAX_DIALECT_TEXT_LENGTH} 字上限，请分两句说`,
       400
     );
     error.code = 'AI_DIALECT_INVALID_SOURCE';
     throw error;
   }
   return sourceText;
+}
+
+function validateResegmentText(text) {
+  if (typeof text !== 'string' || !text.trim() || text.includes('\u0000')) {
+    const error = createHttpError('text is required', 400);
+    error.code = 'AI_RESEGMENT_INVALID_SOURCE';
+    throw error;
+  }
+  if (Array.from(text).length > MAX_RESEGMENT_SOURCE_LENGTH) {
+    const error = createHttpError(
+      `输入内容超过 ${MAX_RESEGMENT_SOURCE_LENGTH} 字上限，请分两句说`,
+      400
+    );
+    error.code = 'AI_RESEGMENT_INVALID_SOURCE';
+    throw error;
+  }
+  if (!validateResegmentSource(text)) {
+    const error = createHttpError(
+      `输入内容超过 ${MAX_RESEGMENT_SOURCE_LENGTH} 字上限，请分两句说`,
+      400
+    );
+    error.code = 'AI_RESEGMENT_INVALID_SOURCE';
+    throw error;
+  }
+  return text;
 }
 
 function parseDialectNormalization(value) {
@@ -596,6 +689,7 @@ function getResponseMessageText(message) {
 
 function createCommunicationAi({
   client,
+  provider,
   model,
   fastModel,
   semanticModel,
@@ -613,6 +707,9 @@ function createCommunicationAi({
       'Communication AI requires an OpenAI-compatible client'
     );
   }
+  const normalizedProvider = String(provider || '').trim().toLowerCase();
+  const isHunyuanProvider =
+    normalizedProvider === 'tencent-hunyuan' || normalizedProvider === 'hunyuan';
   const normalizedModel = String(model || '').trim();
   const normalizedFastModel = String(fastModel || '').trim() || normalizedModel;
   const normalizedSemanticModel = String(semanticModel || '').trim() || normalizedModel;
@@ -626,6 +723,18 @@ function createCommunicationAi({
       : undefined;
   const reportUsage =
     typeof onUsage === 'function' ? onUsage : async function() {};
+
+  function resolveProviderJsonOptions(options, { defaultJsonObject = false } = {}) {
+    const base =
+      options && typeof options === 'object' ? { ...options } : {};
+    if (!isHunyuanProvider) return base;
+    if (base.response_format && base.response_format.type === 'json_schema') {
+      base.response_format = { type: 'json_object' };
+    } else if (defaultJsonObject && !base.response_format) {
+      base.response_format = { type: 'json_object' };
+    }
+    return base;
+  }
 
   async function createChatCompletion(payload, requestOptions, { softTimeoutMs } = {}) {
     try {
@@ -679,29 +788,12 @@ function createCommunicationAi({
     );
     const clarificationContext = recentSentences.slice(-2);
     const sourceText = labels.join('');
-    // Stage 2: Allow empty-context single-sentence clarification cleanly with
+    const effectiveSourceText = buildFallbackSentenceFromLabels(labels);
+    // Stage 2 / D3: Allow empty-context single-sentence clarification cleanly with
     // zero provider call / zero token charge, while still rejecting unrelated
     // or uncertain non-empty context with 422.
     if (clarification && !clarificationContext.length) {
-      const allowedChecks = allowed.map(candidate =>
-        guardHighRiskSpans(sourceText, candidate, { mode: 'clarification' })
-      );
-      const violations = [...new Set(allowedChecks.flatMap(check => check.violations))];
-      const safeAllowed = allowedChecks.filter(check => check.passed).map(check => check.safeText);
-      const finalCandidates = violations.length
-        ? [...safeAllowed.filter(candidate => candidate !== sourceText).slice(0, candidateCount - 1), sourceText]
-        : safeAllowed.slice(0, candidateCount);
-      return {
-        candidates: finalCandidates,
-        clarificationQuestions: buildClarificationQuestions(finalCandidates, violations.length > 0),
-        contextMode: 'single-sentence',
-        requiresConfirmation: true,
-        sourceStored: false,
-        modelTier: 'local',
-        ...(violations.length ? { guardStatus: 'blocked_reverted', violations } : {}),
-        provider: 'cboard-api-local-clarification',
-        isOfflineFallback: true
-      };
+      return buildLocalOfflineClarificationResponse(input);
     }
     if (clarification && !isClarificationContextEligible(allowed, clarificationContext, labels)) {
       const error = createHttpError('Clarification context is insufficient for online ranking', 422);
@@ -753,7 +845,7 @@ function createCommunicationAi({
             :
             `你是辅助失语症患者表达的 AAC 助手。根据按顺序给出的图卡标签生成 ${candidateCount} 个简短、自然且不改变原意的中文句子。` +
             '每行只输出一个候选句，不要编号、解释或添加标签中没有的新事实。' +
-            '逐字保留图卡标签的内容和次序，只补句末标点；可用“我的意思是：”或“我想表达的是：”引出原话。' +
+            '逐字保留图卡标签的内容和次序，只补句末标点或自然分句停顿逗号（不得在否定词后断句）；若前面图卡拼出的内容恰好是紧邻下一张图卡的前缀（如“我、想、我想上厕所”），自然合并重叠前缀（输出“我想上厕所。”），不重复结巴；可用“我的意思是：”或“我想表达的是：”引出原话。' +
             '不得擅加主体、动作、愿望、程度、时间、数量或疑问；不够三个时返回较少候选，不为凑数改意。' +
             '例如图卡“我、痛”可输出“我痛。”“我的意思是：我痛。”“我想表达的是：我痛。”，不能输出“我好痛”“我现在很痛”。' +
             '⟦P数字⟧ 是匿名人物代号，必须逐字保留，所有代号的顺序与出现次数必须与图卡标签相同，不得改写为姓名、亲属或代词。' +
@@ -816,7 +908,7 @@ function createCommunicationAi({
           return guardHighRiskSpans(sourceText, candidate, { mode: 'clarification' });
         }
       }
-      return guardHighRiskSpans(sourceText, candidate);
+      return guardHighRiskSpans(sourceText, candidate, { sourceLabels: labels });
     });
     const sourceHasTimes = extractHighRiskSpans(sourceText).times.length > 0;
     const allowedChecks = allowed.map(candidate =>
@@ -838,7 +930,12 @@ function createCommunicationAi({
       throw error;
     }
     const finalCandidates = violations.length
-      ? [...safeCandidates.filter(candidate => candidate !== sourceText).slice(0, candidateCount - 1), sourceText]
+      ? [
+          ...safeCandidates
+            .filter(candidate => candidate !== effectiveSourceText && candidate !== sourceText)
+            .slice(0, candidateCount - 1),
+          effectiveSourceText
+        ]
       : safeCandidates;
     return {
       candidates: finalCandidates,
@@ -857,15 +954,7 @@ function createCommunicationAi({
   }
 
   async function resegmentText(input) {
-    const text = input && input.text;
-    if (!validateResegmentSource(text)) {
-      const error = createHttpError(
-        `text must contain 1-${MAX_RESEGMENT_SOURCE_LENGTH} Unicode code points`,
-        400
-      );
-      error.code = 'AI_RESEGMENT_INVALID_SOURCE';
-      throw error;
-    }
+    const text = validateResegmentText(input && input.text);
     if (input.contractVersion !== undefined && ![1, 2].includes(input.contractVersion)) {
       const error = createHttpError('Unsupported resegmentation contract', 400);
       error.code = 'AI_RESEGMENT_UNSUPPORTED_VERSION';
@@ -881,6 +970,10 @@ function createCommunicationAi({
       input && input.pictogramVocabulary,
       MAX_VOCABULARY_ITEMS,
       MAX_LABEL_LENGTH
+    );
+    const effectiveResegmentOptions = resolveProviderJsonOptions(
+      resegmentRequestOptions,
+      { defaultJsonObject: isHunyuanProvider }
     );
     onProviderStart?.();
     const response = await createChatCompletion({
@@ -911,7 +1004,7 @@ function createCommunicationAi({
       ],
       max_tokens: 1024,
       temperature: 0.1,
-      ...resegmentRequestOptions
+      ...effectiveResegmentOptions
     }, { maxRetries: 0 }, { softTimeoutMs: effectiveFastTimeoutMs });
     await recordResponseUsage('resegment', response, normalizedFastModel);
     const tokens = parseResegmentTokens(
@@ -972,7 +1065,8 @@ function createCommunicationAi({
         }
       ],
       max_tokens: 220,
-      temperature: 0
+      temperature: 0,
+      ...(isHunyuanProvider ? { response_format: { type: 'json_object' } } : {})
     }, {
       maxRetries: 0,
       ...(effectiveSemanticTimeoutMs ? { timeout: effectiveSemanticTimeoutMs } : {})
@@ -1035,6 +1129,9 @@ function createCommunicationAi({
       ],
       max_tokens: 300,
       temperature: 0
+    }, {
+      maxRetries: 0,
+      ...(effectiveSemanticTimeoutMs ? { timeout: effectiveSemanticTimeoutMs } : {})
     });
     await recordResponseUsage('ocr', response);
     const text = normalizeOcrText(
@@ -1085,6 +1182,9 @@ function createCommunicationAi({
       ],
       max_tokens: 220,
       temperature: 0.1
+    }, {
+      maxRetries: 0,
+      ...(effectiveSemanticTimeoutMs ? { timeout: effectiveSemanticTimeoutMs } : {})
     });
     await recordResponseUsage('pictogram-metadata', response);
     const suggestion = normalizePictogramMetadataSuggestion(
@@ -1153,23 +1253,29 @@ function createCommunicationAi({
     const scene = normalizeCommunicationScene(
       input && input.context && input.context.scene
     );
-    const defaultSchema = {
-      response_format: {
-        type: 'json_schema',
-        json_schema: {
-          name: 'tuyujia_tile_recommendation',
-          strict: true,
-          schema: {
-            type: 'object',
-            properties: {
-              tileIds: { type: 'array', items: { type: 'string' } }
-            },
-            required: ['tileIds'],
-            additionalProperties: false
+    const defaultSchema = isHunyuanProvider
+      ? { response_format: { type: 'json_object' } }
+      : {
+          response_format: {
+            type: 'json_schema',
+            json_schema: {
+              name: 'tuyujia_tile_recommendation',
+              strict: true,
+              schema: {
+                type: 'object',
+                properties: {
+                  tileIds: { type: 'array', items: { type: 'string' } }
+                },
+                required: ['tileIds'],
+                additionalProperties: false
+              }
+            }
           }
-        }
-      }
-    };
+        };
+    const effectiveRecommendOptions = resolveProviderJsonOptions(
+      recommendRequestOptions,
+      { defaultJsonObject: isHunyuanProvider }
+    );
 
     onProviderStart?.();
     const response = await createChatCompletion({
@@ -1200,7 +1306,7 @@ function createCommunicationAi({
       max_tokens: 160,
       temperature: 0,
       ...defaultSchema,
-      ...recommendRequestOptions
+      ...effectiveRecommendOptions
     }, { maxRetries: 0 }, { softTimeoutMs: effectiveFastTimeoutMs });
     await recordResponseUsage('recommend-tiles', response, normalizedFastModel);
 
@@ -1282,7 +1388,10 @@ module.exports = {
   MAX_VOCABULARY_ITEMS,
   alignDialectNormalizedTokensToSource,
   buildClarificationQuestions,
+  buildFallbackSentenceFromLabels,
+  buildLocalOfflineClarificationResponse,
   createCommunicationAi,
+  dedupeOverlappingLabelPrefixes,
   isLocalOfflineClarificationRequest,
   normalizeCandidateFeedback,
   normalizeCommunicationDialect,
@@ -1297,5 +1406,6 @@ module.exports = {
   parseSentenceCandidates,
   validateCommunicationOcrImage,
   validateDialectSourceText,
+  validateResegmentText,
   validateSentenceLabels
 };

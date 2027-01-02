@@ -874,7 +874,7 @@ describe('Dual-provider text/image (DashScope + Volcengine Seedream) and CNY 5/d
         expect(h.value.body.error.code, route.name).to.equal('AI_ALLOWLIST_REQUIRED');
       }
 
-      // 2) Pure local offline clarification for allowlisted user does NOT consume daily text count
+      // 2) Pure local offline clarification is exempted even for non-allowlisted user and consumes 0 daily count (D3)
       const hLocal = createResponseHarness();
       await gptController.generateCommunicationSentences(
         {
@@ -883,7 +883,7 @@ describe('Dual-provider text/image (DashScope + Volcengine Seedream) and CNY 5/d
             candidateMode: 'clarification',
             context: { recentSentences: [] }
           },
-          user: { id: 'approved-text-user' }
+          user: { id: 'outsider-user' }
         },
         hLocal.response
       );
@@ -933,6 +933,157 @@ describe('Dual-provider text/image (DashScope + Volcengine Seedream) and CNY 5/d
     } finally {
       communicationAiUsage.settleAndRecordCommunicationAiUsage = originalSettle;
       nock.cleanAll();
+    }
+  });
+
+  it('supports configurable global/per-user points & daily caps, marks low-5cny-day as Beta self-test preset, and persists across restarts with test-env isolation (D6)', async function() {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const {
+      BETA_SELF_TEST_PRESET_TIER,
+      BUDGET_PRESET_TIERS,
+      createMongoBudgetStore,
+      hashBudgetUserKey
+    } = require('../../api/helpers/communicationAiBudgetPolicy');
+
+    // 1) low-5cny-day is explicitly marked as an optional Beta self-test preset
+    expect(BETA_SELF_TEST_PRESET_TIER).to.equal('low-5cny-day');
+    expect(BUDGET_PRESET_TIERS['low-5cny-day'].scope).to.equal('beta-self-test-preset');
+    const betaPolicy = resolveCommunicationAiBudgetPolicy({ AI_BUDGET_TIER: 'low-5cny-day' });
+    expect(betaPolicy.isBetaSelfTestPreset).to.equal(true);
+
+    // 2) Without AI_BUDGET_TIER, global and per-user caps/points are freely configurable
+    const customPolicy = resolveCommunicationAiBudgetPolicy({
+      AI_DAILY_COST_CAP_CNY: '50',
+      AI_DAILY_POINTS_CAP: '10',
+      AI_USER_DAILY_POINTS_CAP: '5',
+      AI_USER_DAILY_TEXT_MAX_COUNT: '3',
+      AI_USER_DAILY_COST_CAP_CNY: '2',
+      AI_POINTS_PER_TEXT: '2',
+      AI_POINTS_PER_IMAGE: '5',
+      AI_ESTIMATED_COST_PER_TEXT_CNY: '0.01'
+    });
+    expect(customPolicy.isBetaSelfTestPreset).to.equal(false);
+    expect(customPolicy.dailyCostCapCny).to.equal(50);
+    expect(customPolicy.dailyPointsCap).to.equal(10);
+    expect(customPolicy.userDailyPointsCap).to.equal(5);
+    expect(customPolicy.userDailyTextMaxCount).to.equal(3);
+    expect(customPolicy.pointsPerText).to.equal(2);
+    expect(customPolicy.pointsPerImage).to.equal(5);
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cboard-budget-d6-'));
+    const persistFile = path.join(tmpDir, 'daily-budget.json');
+    let nowMs = Date.UTC(2027, 0, 2, 10, 0, 0);
+
+    try {
+      // 3) NODE_ENV=test defaults to strict in-memory isolation even if AI_BUDGET_PERSIST_PATH is set
+      const isolatedGuard = createDailyBudgetGuard({
+        now: () => new Date(nowMs),
+        env: { NODE_ENV: 'test', AI_BUDGET_PERSIST_PATH: persistFile }
+      });
+      const tIso = isolatedGuard.reserve(customPolicy, { userId: 'iso-user', kind: 'text' });
+      isolatedGuard.releaseConcurrency(tIso);
+      expect(isolatedGuard.getState().persisted).to.equal(false);
+      expect(fs.existsSync(persistFile)).to.equal(false);
+
+      // 4) Explicit persistPath persists global & per-user usage across restart (hashed user keys only)
+      const guard1 = createDailyBudgetGuard({
+        now: () => new Date(nowMs),
+        persistPath: persistFile
+      });
+      const t1 = guard1.reserve(customPolicy, { userId: 'patient-alice', kind: 'text' });
+      guard1.releaseConcurrency(t1);
+      const t2 = guard1.reserve(customPolicy, { userId: 'patient-alice', kind: 'text' });
+      guard1.releaseConcurrency(t2);
+      // Alice used 4/5 points -> next text (2 pts) exceeds per-user cap (6 > 5)
+      expect(() =>
+        guard1.reserve(customPolicy, { userId: 'patient-alice', kind: 'text' })
+      ).to.throw(/per-user communication AI points limit/);
+
+      // Bob has his own per-user budget (0/5) and can still use 1 image (5 pts -> global 9/10)
+      const tBob = guard1.reserve(customPolicy, { userId: 'patient-bob', kind: 'image' });
+      guard1.releaseConcurrency(tBob);
+
+      // Disk file must never contain plaintext user IDs
+      const diskRaw = fs.readFileSync(persistFile, 'utf8');
+      expect(diskRaw).not.to.include('patient-alice');
+      expect(diskRaw).not.to.include('patient-bob');
+      expect(diskRaw).to.include(hashBudgetUserKey('patient-alice'));
+
+      // Simulated process restart: guard2 restores exact same-day global & per-user usage
+      const guard2 = createDailyBudgetGuard({
+        now: () => new Date(nowMs),
+        persistPath: persistFile
+      });
+      expect(guard2.getState()).to.include({
+        day: '2027-01-02',
+        textCount: 2,
+        imageCount: 1,
+        pointsUsed: 9,
+        activeConcurrency: 0,
+        persisted: true
+      });
+      expect(guard2.getUserState('patient-alice')).to.include({
+        textCount: 2,
+        pointsUsed: 4
+      });
+      // Global points 9/10 -> next text (2 pts) hits global points cap after restart
+      expect(() =>
+        guard2.reserve(customPolicy, { userId: 'patient-charlie', kind: 'text' })
+      ).to.throw(/Daily communication AI points limit/);
+
+      // Next UTC day resets counters cleanly after restart
+      nowMs += 24 * 60 * 60 * 1000;
+      const guardNextDay = createDailyBudgetGuard({
+        now: () => new Date(nowMs),
+        persistPath: persistFile
+      });
+      expect(guardNextDay.getState()).to.include({
+        day: '2027-01-03',
+        textCount: 0,
+        imageCount: 0,
+        pointsUsed: 0
+      });
+
+      // 5) Mongo store hook persists and hydrates cleanly
+      const mongoDocs = new Map();
+      const fakeMongo = {
+        collection() {
+          return {
+            async findOne(q) {
+              return mongoDocs.get(q._id) || null;
+            },
+            async updateOne(q, update) {
+              mongoDocs.set(q._id, { _id: q._id, ...update.$set });
+            }
+          };
+        }
+      };
+      const mongoStore = createMongoBudgetStore(fakeMongo);
+      const mGuard1 = createDailyBudgetGuard({
+        now: () => new Date(nowMs),
+        store: mongoStore
+      });
+      const mTicket = mGuard1.reserve(customPolicy, { userId: 'mongo-user', kind: 'text' });
+      mGuard1.releaseConcurrency(mTicket);
+      await Promise.resolve();
+
+      const mGuard2 = createDailyBudgetGuard({
+        now: () => new Date(nowMs),
+        store: mongoStore
+      });
+      await mGuard2.hydrate();
+      expect(mGuard2.getState()).to.include({
+        textCount: 1,
+        pointsUsed: 2
+      });
+      expect(mGuard2.getUserState('mongo-user')).to.include({
+        textCount: 1,
+        pointsUsed: 2
+      });
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });

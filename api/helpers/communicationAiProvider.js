@@ -20,9 +20,14 @@ const MAX_AI_TIMEOUT_MS = 60000;
 const MIN_FAST_AI_TIMEOUT_MS = 500;
 const MAX_FAST_AI_TIMEOUT_MS = 10000;
 
+function isHunyuanProviderKind(provider) {
+  const normalized = String(provider || '').trim().toLowerCase();
+  return normalized === 'tencent-hunyuan' || normalized === 'hunyuan';
+}
+
 // Adapt VKP's bounded provider options to the existing JS SDK. This is
 // server configuration, never request-body input or a model-routing override.
-function resolveResegmentRequestOptions(value) {
+function resolveResegmentRequestOptions(value, { provider } = {}) {
   if (value === undefined || value === '') return {};
   const invalid = () => markSafeClientError(Object.assign(
     new Error('Invalid server resegmentation request options'),
@@ -62,16 +67,21 @@ function resolveResegmentRequestOptions(value) {
   if (raw.response_format !== undefined) {
     if (!['text', 'json_object', 'json_schema'].includes(raw.response_format))
       throw invalid();
-    options.response_format = { type: raw.response_format };
-    if (raw.response_format === 'json_schema') {
-      // Same tokens schema used in the frozen VKP comparison; source/order
-      // validation still happens independently in resegmentationContract.
-      options.response_format.json_schema = {
-        name: 'tuyujia_segmentation', strict: true,
-        schema: { type: 'object', properties: {
-          tokens: { type: 'array', items: { type: 'string' } }
-        }, required: ['tokens'], additionalProperties: false }
-      };
+    // D6: Tencent Hunyuan uses json_object compatibility mode to avoid json_schema risk.
+    if (raw.response_format === 'json_schema' && isHunyuanProviderKind(provider)) {
+      options.response_format = { type: 'json_object' };
+    } else {
+      options.response_format = { type: raw.response_format };
+      if (raw.response_format === 'json_schema') {
+        // Same tokens schema used in the frozen VKP comparison; source/order
+        // validation still happens independently in resegmentationContract.
+        options.response_format.json_schema = {
+          name: 'tuyujia_segmentation', strict: true,
+          schema: { type: 'object', properties: {
+            tokens: { type: 'array', items: { type: 'string' } }
+          }, required: ['tokens'], additionalProperties: false }
+        };
+      }
     }
   }
   return options;
@@ -96,13 +106,15 @@ function resolveSentenceRequestOptions(value, resegmentValue) {
   return options;
 }
 
-// Tile recommendation shares the bounded provider allowlist, but enforces the
-// strict tileIds JSON schema whenever schema mode is selected.
-function resolveRecommendRequestOptions(value, resegmentValue) {
+// Tile recommendation shares the bounded provider allowlist, enforcing the
+// strict tileIds JSON schema (or json_object compatibility mode on Hunyuan).
+function resolveRecommendRequestOptions(value, resegmentValue, { provider } = {}) {
   const explicit = value !== undefined && value !== '';
   let options;
   try {
-    options = resolveResegmentRequestOptions(explicit ? value : resegmentValue);
+    options = resolveResegmentRequestOptions(explicit ? value : resegmentValue, {
+      provider
+    });
     if (explicit && options.response_format && options.response_format.type === 'text') {
       throw new Error('Recommendation output must use JSON format');
     }
@@ -112,21 +124,25 @@ function resolveRecommendRequestOptions(value, resegmentValue) {
     }));
   }
   if (options.response_format && options.response_format.type === 'json_schema') {
-    options.response_format = {
-      type: 'json_schema',
-      json_schema: {
-        name: 'tuyujia_tile_recommendation',
-        strict: true,
-        schema: {
-          type: 'object',
-          properties: {
-            tileIds: { type: 'array', items: { type: 'string' } }
-          },
-          required: ['tileIds'],
-          additionalProperties: false
+    if (isHunyuanProviderKind(provider)) {
+      options.response_format = { type: 'json_object' };
+    } else {
+      options.response_format = {
+        type: 'json_schema',
+        json_schema: {
+          name: 'tuyujia_tile_recommendation',
+          strict: true,
+          schema: {
+            type: 'object',
+            properties: {
+              tileIds: { type: 'array', items: { type: 'string' } }
+            },
+            required: ['tileIds'],
+            additionalProperties: false
+          }
         }
-      }
-    };
+      };
+    }
   }
   return options;
 }

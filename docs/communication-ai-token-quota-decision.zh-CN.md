@@ -49,6 +49,14 @@
 
 ## 更新记录
 
+### 2027-01-02 | Antigravity（Gemini Neon）
+
+- **意图：** 对齐用户拍板的 D1（504 超时保守不退）与 D3（0 费纯本地澄清豁免），保持与 A02 规则和后端实现 100% 一致。
+- **决策：**
+  1. **D1（504 保守不退）**：文本与 OCR/元数据/Omni 路由在发起上游请求后遇到 504 软超时（不确定上游是否已计费）时，默认保留全站日额预扣（`refundDaily: false`），不再对 504 退还日额；仅在明确未发起上游请求（`!providerStarted`）或上游明确返回未计费 4xx（不含 499）/503 时退还日额。
+  2. **D3（0 费本地澄清豁免）**：单句无上下文纯本地澄清（`isLocalOfflineClarificationRequest`）的 Token 预留为 0，同步豁免频控点数、Care 周预算与 `AI_ALLOWLIST` 403。
+- **详见：** [通信 AI 安全护栏、去重推荐与可配置预算策略（D1–D6）](./communication-ai-guardrails-and-budget-policy.zh-CN.md)。
+
 ### 2026-07-29 01:33:49 | Codex（GPT-5.6）
 
 - **意图：** 把 Token 额度从 limiter/Mongo 局部验证推进到“真实登录 HTTP 请求 → 请求前预留 → OpenAI-compatible 响应 → Mongo 用量账本 → 本人额度查询”的完整链路。

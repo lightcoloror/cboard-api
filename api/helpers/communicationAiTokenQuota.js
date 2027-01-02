@@ -13,6 +13,7 @@ const {
 } = require('./communicationEnhancementRateLimit');
 
 const { createGlobalDailyBudget, getUtcDailyWindow } = require('./globalDailyBudget');
+const { isLocalOfflineClarificationRequest } = require('./communicationAi');
 
 const GLOBAL_QUOTA_EXCEEDED = 'COMMUNICATION_AI_GLOBAL_DAILY_TOKEN_QUOTA_EXCEEDED';
 const DEFAULT_GLOBAL_DAILY_TOKEN_QUOTA = 2000000;
@@ -99,7 +100,15 @@ function getSwaggerOperationId(req) {
 }
 
 function getRequestTokenReservation(req, config) {
-  const kind = AI_TOKEN_OPERATION_KINDS[getSwaggerOperationId(req)];
+  const operationId = getSwaggerOperationId(req);
+  // D3: 0-LLM local offline single-sentence clarification consumes zero tokens.
+  if (
+    operationId === 'generateCommunicationSentences' &&
+    isLocalOfflineClarificationRequest(req && req.body)
+  ) {
+    return 0;
+  }
+  const kind = AI_TOKEN_OPERATION_KINDS[operationId];
   if (kind === 'image') return config.imageReservationTokens;
   if (kind === 'text') return config.textReservationTokens;
   return 0;

@@ -102,10 +102,10 @@ describe('Communication AI routes', function() {
       .expect(400);
   });
 
-  it('rejects oversized resegmentation text at the Swagger boundary', async function() {
+  it('rejects oversized (>80 code points) resegmentation text at the Swagger boundary (D4)', async function() {
     await request(app)
       .post('/gpt/communication/resegment')
-      .send({ text: '字'.repeat(121) })
+      .send({ text: '字'.repeat(81) })
       .expect('Content-Type', /json/)
       .expect(400);
   });
@@ -151,7 +151,7 @@ describe('Communication AI routes', function() {
       .expect(400);
   });
 
-  it('rejects unsupported or oversized dialect normalization input at the Swagger boundary', async function() {
+  it('rejects unsupported or oversized (>80 code points) dialect normalization input at the Swagger boundary (D4)', async function() {
     await request(app)
       .post('/gpt/communication/dialect-normalization')
       .send({ text: '饮水', dialect: 'unknown' })
@@ -160,7 +160,7 @@ describe('Communication AI routes', function() {
 
     await request(app)
       .post('/gpt/communication/dialect-normalization')
-      .send({ text: '字'.repeat(121), dialect: 'cantonese' })
+      .send({ text: '字'.repeat(81), dialect: 'cantonese' })
       .expect('Content-Type', /json/)
       .expect(400);
   });

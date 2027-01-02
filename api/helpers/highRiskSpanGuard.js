@@ -4,6 +4,8 @@ const NEGATION_PATTERN =
   "唔好|不要|不用|毋須|毋须|沒有|没有|停\\s*止|禁\\s*止|避\\s*免|拒\\s*[绝絕]|[冇沒没別别唔不未無无勿莫忌免非否咪毋]|\\b(?:not|no|don['’]t|never)\\b";
 const NEGATION = new RegExp(NEGATION_PATTERN, 'i');
 const DANGLING_NEGATION_END_RE = /(?:不要|不用|没有|停止|禁止|避免|拒绝|[不没未无别勿莫忌免非否毋])$/;
+const PURE_NEGATION_PREFIX_RE = /^(?:不|不要|不用|不想|不能|没|没有|别|別|勿|未|无|無|唔|唔好|冇|咪|停止|禁止|避免|拒绝|拒絕)$/;
+const DIGIT_OR_CN_NUM_RE = /[\d零〇一二两兩俩倆三四五六七八九十廿百千万萬半]/;
 
 // Polite / idiomatic / lexical expressions that contain negation characters
 // (e.g. 唔该, 唔好意思, 冇问题, 没关系, 猫咪) without carrying negation polarity.
@@ -697,7 +699,114 @@ function preservesOmniSummaryPersons(sourcePersons, candidatePersons) {
   return true;
 }
 
-function guardHighRiskSpans(sourceText, candidateText, options = {}) {
+function canSafelyMergeOverlappingPrefix(prefix, nextLabel) {
+  if (!prefix || !nextLabel || !nextLabel.startsWith(prefix)) return false;
+  // Never merge when negation polarity in prefix disappears in nextLabel
+  // (e.g. ["不", "不好意思"] or ["没", "没关系"]).
+  if (hasNegationSpan(prefix) && !hasNegationSpan(nextLabel)) {
+    return false;
+  }
+  const prefixSpans = extractHighRiskSpans(prefix);
+  const nextSpans = extractHighRiskSpans(nextLabel);
+  if (
+    prefixSpans.quantities.length > 0 &&
+    !prefixSpans.quantities.every((q, idx) => nextSpans.quantities[idx] === q)
+  ) {
+    return false;
+  }
+  if (
+    DIGIT_OR_CN_NUM_RE.test(prefix.slice(-1)) &&
+    DIGIT_OR_CN_NUM_RE.test(nextLabel.slice(prefix.length, prefix.length + 1))
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function dedupeOverlappingLabelPrefixes(labels) {
+  if (!Array.isArray(labels) || labels.length <= 1) {
+    return Array.isArray(labels) ? labels.slice() : [];
+  }
+  const merged = [];
+  for (const rawLabel of labels) {
+    const label = String(rawLabel || '').trim();
+    if (!label) continue;
+    let matchedStart = -1;
+    for (let start = 0; start < merged.length; start += 1) {
+      const prefix = merged.slice(start).join('');
+      const spanCount = merged.length - start;
+      const isStrictPrefix =
+        label.length > prefix.length && label.startsWith(prefix);
+      const isMultiCardExact = spanCount >= 2 && label === prefix;
+      if (!isStrictPrefix && !isMultiCardExact) continue;
+      if (canSafelyMergeOverlappingPrefix(prefix, label)) {
+        matchedStart = start;
+        break;
+      }
+    }
+    if (matchedStart >= 0) {
+      merged.splice(matchedStart);
+    }
+    merged.push(label);
+  }
+  return merged;
+}
+
+function collapseAdjacentStutterSource(sourceText, candidateText) {
+  const srcRaw = String(sourceText || '').trim();
+  if (!srcRaw) return null;
+
+  // 1) Space-separated tokens (e.g. "我 想 我想上厕所" or "我想 我想上厕所")
+  if (/\s/.test(srcRaw)) {
+    const tokens = srcRaw.split(/\s+/).filter(Boolean);
+    const deduped = dedupeOverlappingLabelPrefixes(tokens);
+    const joined = deduped.join('');
+    if (joined && joined !== tokens.join('')) {
+      return joined;
+    }
+  }
+
+  // 2) Contiguous string without spaces (e.g. "我想我想上厕所" -> "我想上厕所")
+  const compactSource = normalizeSpans(srcRaw).replace(/[\s，。!！；;、,.?？]+/g, '');
+  const compactCandidate = normalizeSpans(candidateText).replace(
+    /[\s，。!！；;、,.?？]+/g,
+    ''
+  );
+  if (
+    !compactSource ||
+    !compactCandidate ||
+    compactCandidate.length >= compactSource.length
+  ) {
+    return null;
+  }
+
+  const diffLen = compactSource.length - compactCandidate.length;
+  for (let i = 0; i + diffLen * 2 < compactSource.length; i += 1) {
+    const prefix = compactSource.slice(i, i + diffLen);
+    if (compactSource.slice(i + diffLen, i + diffLen * 2) !== prefix) {
+      continue;
+    }
+    const candidateTail = compactSource.slice(i + diffLen);
+    if (candidateTail.length <= prefix.length) continue;
+    const collapsed =
+      compactSource.slice(0, i) + compactSource.slice(i + diffLen);
+    if (collapsed !== compactCandidate) continue;
+    if (PURE_NEGATION_PREFIX_RE.test(prefix)) continue;
+    const prefixSpans = extractHighRiskSpans(prefix);
+    if (
+      prefixSpans.quantities.length > 0 ||
+      prefixSpans.medication.length > 0 ||
+      prefixSpans.times.length > 0
+    ) {
+      continue;
+    }
+    if (!canSafelyMergeOverlappingPrefix(prefix, candidateTail)) continue;
+    return collapsed;
+  }
+  return null;
+}
+
+function guardHighRiskSpansCore(sourceText, candidateText, options = {}) {
   const mode = options && options.mode ? options.mode : 'strict';
   const source = extractHighRiskSpans(sourceText);
   const candidate = extractHighRiskSpans(candidateText);
@@ -779,8 +888,41 @@ function guardHighRiskSpans(sourceText, candidateText, options = {}) {
     : { passed: true, guardStatus: 'passed', violations, safeText: candidateText };
 }
 
+function guardHighRiskSpans(sourceText, candidateText, options = {}) {
+  const mode = options && options.mode ? options.mode : 'strict';
+  const primary = guardHighRiskSpansCore(sourceText, candidateText, options);
+  if (primary.passed) return primary;
+
+  if (mode === 'strict') {
+    if (Array.isArray(options.sourceLabels) && options.sourceLabels.length > 1) {
+      const dedupedLabels = dedupeOverlappingLabelPrefixes(options.sourceLabels);
+      const dedupedSource = dedupedLabels.join('');
+      if (dedupedSource && dedupedSource !== options.sourceLabels.join('')) {
+        const dedupedCheck = guardHighRiskSpansCore(dedupedSource, candidateText, {
+          ...options,
+          sourceLabels: undefined
+        });
+        if (dedupedCheck.passed) return dedupedCheck;
+      }
+    }
+
+    const collapsedSource = collapseAdjacentStutterSource(sourceText, candidateText);
+    if (collapsedSource) {
+      const collapsedCheck = guardHighRiskSpansCore(
+        collapsedSource,
+        candidateText,
+        { ...options, sourceLabels: undefined }
+      );
+      if (collapsedCheck.passed) return collapsedCheck;
+    }
+  }
+
+  return primary;
+}
+
 module.exports = {
   NEGATION,
+  dedupeOverlappingLabelPrefixes,
   extractHighRiskSpans,
   guardHighRiskSpans,
   hasNegationSpan,

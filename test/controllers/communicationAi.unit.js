@@ -3,9 +3,12 @@
 const chai = require('chai');
 const {
   COMMUNICATION_DIALECTS,
+  MAX_DIALECT_TEXT_LENGTH,
   MAX_OCR_IMAGE_BYTES,
   MAX_LABELS,
+  buildFallbackSentenceFromLabels,
   createCommunicationAi,
+  dedupeOverlappingLabelPrefixes,
   normalizeCandidateFeedback,
   normalizeCommunicationDialect,
   normalizeCommunicationScene,
@@ -247,16 +250,71 @@ describe('Communication AI helper', function() {
     });
   }
 
-  it('rejects oversized input before calling the provider instead of truncating', async function() {
+  it('rejects oversized (>80 code points) resegment input with Chinese prompt before calling provider (D4)', async function() {
     let calls = 0;
     const ai = createCommunicationAi({ client: createClient('[]', () => { calls += 1; }) });
     try {
-      await ai.resegmentText({ text: '水'.repeat(121) });
+      await ai.resegmentText({ text: '水'.repeat(81) });
       throw new Error('expected invalid input');
     } catch (error) {
+      expect(error.status).to.equal(400);
       expect(error.code).to.equal('AI_RESEGMENT_INVALID_SOURCE');
+      expect(error.message).to.include('80');
+      expect(error.message).to.include('请分两句说');
     }
     expect(calls).to.equal(0);
+  });
+
+  it('deduplicates adjacent overlapping label prefixes without stuttering while preserving original labels and safety boundaries (D2)', async function() {
+    expect(dedupeOverlappingLabelPrefixes(['我', '想', '我想上厕所'])).to.deep.equal([
+      '我想上厕所'
+    ]);
+    expect(buildFallbackSentenceFromLabels(['我', '想', '我想上厕所'])).to.equal(
+      '我想上厕所'
+    );
+    expect(dedupeOverlappingLabelPrefixes(['今天', '我', '想', '我想上厕所'])).to.deep.equal([
+      '今天',
+      '我想上厕所'
+    ]);
+    // Must preserve exact repeats, double negation, negation->idiom boundaries, and number prefixes
+    expect(dedupeOverlappingLabelPrefixes(['喝水', '喝水'])).to.deep.equal(['喝水', '喝水']);
+    expect(dedupeOverlappingLabelPrefixes(['不要', '不要', '喝水'])).to.deep.equal(['不要', '不要', '喝水']);
+    expect(dedupeOverlappingLabelPrefixes(['不要', '不', '喝水'])).to.deep.equal(['不要', '不', '喝水']);
+    expect(dedupeOverlappingLabelPrefixes(['不', '不好意思'])).to.deep.equal(['不', '不好意思']);
+    expect(dedupeOverlappingLabelPrefixes(['1', '10毫克'])).to.deep.equal(['1', '10毫克']);
+
+    const originalLabels = ['我', '想', '我想上厕所'];
+    const ai = createCommunicationAi({
+      client: createClient('我想上厕所。\n我的意思是：我想上厕所。')
+    });
+    const result = await ai.generateSentenceCandidates({
+      pictogramLabels: originalLabels,
+      candidateCount: 2
+    });
+    expect(originalLabels).to.deep.equal(['我', '想', '我想上厕所']);
+    expect(result.guardStatus).to.equal(undefined);
+    expect(result.candidates).to.deep.equal(['我想上厕所。', '我的意思是：我想上厕所。']);
+
+    // Allows safe comma pause combined with overlapping prefix deduplication
+    const commaAi = createCommunicationAi({
+      client: createClient('我想上厕所，请帮忙。')
+    });
+    const commaResult = await commaAi.generateSentenceCandidates({
+      pictogramLabels: ['我', '想', '我想上厕所', '请', '帮忙']
+    });
+    expect(commaResult.guardStatus).to.equal(undefined);
+    expect(commaResult.candidates).to.deep.equal(['我想上厕所，请帮忙。']);
+
+    // Fallback reversion on meaning violation returns de-stuttered "我想上厕所" instead of "我想我想上厕所"
+    const tamperedAi = createCommunicationAi({
+      client: createClient('我不想上厕所。')
+    });
+    const tamperedResult = await tamperedAi.generateSentenceCandidates({
+      pictogramLabels: ['我', '想', '我想上厕所']
+    });
+    expect(tamperedResult.guardStatus).to.equal('blocked_reverted');
+    expect(tamperedResult.violations).to.include('NEGATION_SCOPE_CHANGED');
+    expect(tamperedResult.candidates).to.deep.equal(['我想上厕所']);
   });
 
   it('preserves Cantonese source verbatim on resegment even when model normalizes to Mandarin vocabulary (R3)', async function() {
@@ -350,15 +408,16 @@ describe('Communication AI helper', function() {
     expect(malformedError).to.have.property('status', 502);
   });
 
-  it('rejects oversized dialect input and model output instead of silently truncating trailing negation', async function() {
+  it('rejects oversized (>80 code points) dialect input with Chinese prompt and rejects oversized model output instead of truncating (D4)', async function() {
+    expect(MAX_DIALECT_TEXT_LENGTH).to.equal(80);
     let calls = 0;
     const ai = createCommunicationAi({
       client: createClient('{"normalizedText":"不应该被调用"}', () => {
         calls += 1;
       })
     });
-    const oversizedCantonese = `${'我今日想饮温水'.repeat(18)}唔食药`;
-    expect(Array.from(oversizedCantonese).length).to.be.greaterThan(120);
+    const oversizedCantonese = `${'我今日想饮温水'.repeat(11)}唔食药喔`;
+    expect(Array.from(oversizedCantonese).length).to.equal(81);
 
     let inputError;
     try {
@@ -371,9 +430,11 @@ describe('Communication AI helper', function() {
     }
     expect(inputError).to.have.property('status', 400);
     expect(inputError).to.have.property('code', 'AI_DIALECT_INVALID_SOURCE');
+    expect(inputError.message).to.include('80');
+    expect(inputError.message).to.include('请分两句说');
     expect(calls).to.equal(0);
 
-    const oversizedOutput = `${'水'.repeat(120)}不要`;
+    const oversizedOutput = `${'水'.repeat(80)}不要`;
     expect(
       parseDialectNormalization(JSON.stringify({ normalizedText: oversizedOutput }))
     ).to.equal('');
