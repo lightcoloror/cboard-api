@@ -304,7 +304,12 @@ describe('High-risk expression spans', () => {
       ['我想我想上厕所', '我不想上厕所。', 'NEGATION_SCOPE_CHANGED'],
       ['我想我想上厕所', '他想上厕所。', 'PERSON_ROLE_CHANGED'],
       ['不不好意思', '不好意思。', 'NEGATION_SCOPE_CHANGED'],
-      ['不要不要吃药', '不要吃药。', 'NEGATION_SCOPE_CHANGED']
+      ['不要不要吃药', '不要吃药。', 'NEGATION_SCOPE_CHANGED'],
+      ['不 不痛', '不痛', 'NEGATION_SCOPE_CHANGED'],
+      ['不不痛', '不痛', 'NEGATION_SCOPE_CHANGED'],
+      ['不是 不是不痛', '不是不痛', 'NEGATION_SCOPE_CHANGED'],
+      ['不要 不要喝水', '不要喝水', 'NEGATION_SCOPE_CHANGED'],
+      ['没 没吃药', '没吃药', 'NEGATION_SCOPE_CHANGED']
     ]) {
       const check = guardHighRiskSpans(sourceText, candidateText);
       assert.equal(check.passed, false, `${sourceText} -> ${candidateText}`);
@@ -313,5 +318,17 @@ describe('High-risk expression spans', () => {
         `${sourceText} -> ${candidateText}: ${JSON.stringify(check.violations)}`
       );
     }
+
+    const { dedupeOverlappingLabelPrefixes } = require('../../api/helpers/highRiskSpanGuard');
+    assert.deepEqual(dedupeOverlappingLabelPrefixes(['我', '想', '我想上厕所']), ['我想上厕所']);
+    assert.deepEqual(dedupeOverlappingLabelPrefixes(['不', '不痛']), ['不', '不痛']);
+    assert.deepEqual(dedupeOverlappingLabelPrefixes(['不是', '不是不痛']), ['不是', '不是不痛']);
+    assert.deepEqual(dedupeOverlappingLabelPrefixes(['不要', '不要喝水']), ['不要', '不要喝水']);
+    assert.deepEqual(dedupeOverlappingLabelPrefixes(['没', '没吃药']), ['没', '没吃药']);
+    assert.deepEqual(dedupeOverlappingLabelPrefixes(['唔系', '唔系唔想食药']), ['唔系', '唔系唔想食药']);
+    assert.deepEqual(dedupeOverlappingLabelPrefixes(['不', '不', '不痛']), ['不', '不', '不痛']);
+    const labelCheck = guardHighRiskSpans('不不痛', '不痛', { sourceLabels: ['不', '不痛'] });
+    assert.equal(labelCheck.passed, false);
+    assert(labelCheck.violations.includes('NEGATION_SCOPE_CHANGED'));
   });
 });

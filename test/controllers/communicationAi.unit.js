@@ -276,10 +276,14 @@ describe('Communication AI helper', function() {
       '今天',
       '我想上厕所'
     ]);
-    // Must preserve exact repeats, double negation, negation->idiom boundaries, and number prefixes
+    // Must preserve exact repeats, double negation, pure negation prefixes, negation->idiom boundaries, and number prefixes
     expect(dedupeOverlappingLabelPrefixes(['喝水', '喝水'])).to.deep.equal(['喝水', '喝水']);
     expect(dedupeOverlappingLabelPrefixes(['不要', '不要', '喝水'])).to.deep.equal(['不要', '不要', '喝水']);
     expect(dedupeOverlappingLabelPrefixes(['不要', '不', '喝水'])).to.deep.equal(['不要', '不', '喝水']);
+    expect(dedupeOverlappingLabelPrefixes(['不', '不痛'])).to.deep.equal(['不', '不痛']);
+    expect(dedupeOverlappingLabelPrefixes(['不是', '不是不痛'])).to.deep.equal(['不是', '不是不痛']);
+    expect(dedupeOverlappingLabelPrefixes(['不要', '不要喝水'])).to.deep.equal(['不要', '不要喝水']);
+    expect(dedupeOverlappingLabelPrefixes(['没', '没吃药'])).to.deep.equal(['没', '没吃药']);
     expect(dedupeOverlappingLabelPrefixes(['不', '不好意思'])).to.deep.equal(['不', '不好意思']);
     expect(dedupeOverlappingLabelPrefixes(['1', '10毫克'])).to.deep.equal(['1', '10毫克']);
 

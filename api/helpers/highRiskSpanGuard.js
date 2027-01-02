@@ -4,7 +4,7 @@ const NEGATION_PATTERN =
   "唔好|不要|不用|毋須|毋须|沒有|没有|停\\s*止|禁\\s*止|避\\s*免|拒\\s*[绝絕]|[冇沒没別别唔不未無无勿莫忌免非否咪毋]|\\b(?:not|no|don['’]t|never)\\b";
 const NEGATION = new RegExp(NEGATION_PATTERN, 'i');
 const DANGLING_NEGATION_END_RE = /(?:不要|不用|没有|停止|禁止|避免|拒绝|[不没未无别勿莫忌免非否毋])$/;
-const PURE_NEGATION_PREFIX_RE = /^(?:不|不要|不用|不想|不能|没|没有|别|別|勿|未|无|無|唔|唔好|冇|咪|停止|禁止|避免|拒绝|拒絕)$/;
+const PURE_NEGATION_PREFIX_RE = /^(?:不是|不要|不用|不想|不能|不会|不會|不可以|没有|沒有|唔好|唔系|唔係|唔想|唔要|唔使|唔驶|唔駛|毋须|毋須|停止|禁止|避免|拒绝|拒絕|don['’]t|never|not|no|[不没沒别別勿未无無唔冇咪非否毋莫忌免])+$/i;
 const DIGIT_OR_CN_NUM_RE = /[\d零〇一二两兩俩倆三四五六七八九十廿百千万萬半]/;
 
 // Polite / idiomatic / lexical expressions that contain negation characters
@@ -701,6 +701,12 @@ function preservesOmniSummaryPersons(sourcePersons, candidatePersons) {
 
 function canSafelyMergeOverlappingPrefix(prefix, nextLabel) {
   if (!prefix || !nextLabel || !nextLabel.startsWith(prefix)) return false;
+  const normalizedPrefix = String(prefix).normalize('NFKC').trim();
+  // Never collapse pure negation prefixes (e.g. ["不", "不痛"], ["不是", "不是不痛"],
+  // ["不要", "不要喝水"]) so double/triple negation is never silently destroyed.
+  if (PURE_NEGATION_PREFIX_RE.test(normalizedPrefix)) {
+    return false;
+  }
   // Never merge when negation polarity in prefix disappears in nextLabel
   // (e.g. ["不", "不好意思"] or ["没", "没关系"]).
   if (hasNegationSpan(prefix) && !hasNegationSpan(nextLabel)) {
@@ -791,7 +797,12 @@ function collapseAdjacentStutterSource(sourceText, candidateText) {
     const collapsed =
       compactSource.slice(0, i) + compactSource.slice(i + diffLen);
     if (collapsed !== compactCandidate) continue;
-    if (PURE_NEGATION_PREFIX_RE.test(prefix)) continue;
+    if (
+      PURE_NEGATION_PREFIX_RE.test(prefix) ||
+      (i > 0 && DANGLING_NEGATION_END_RE.test(compactSource.slice(0, i)))
+    ) {
+      continue;
+    }
     const prefixSpans = extractHighRiskSpans(prefix);
     if (
       prefixSpans.quantities.length > 0 ||

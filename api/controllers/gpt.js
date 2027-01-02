@@ -245,17 +245,21 @@ function shouldRefundDailyBudgetTicket(error, { usageRecorded, providerStarted }
   return isExplicitUnbilledError(error);
 }
 
-function reserveTextDailyBudget(req, { skipCount = false } = {}) {
+function reserveDailyBudget(req, { kind = 'text', skipCount = false } = {}) {
   const budgetPolicy = resolveCommunicationAiBudgetPolicy();
-  if (!shouldEnforceDailyBudgetGuard(budgetPolicy, 'text')) return null;
+  if (!shouldEnforceDailyBudgetGuard(budgetPolicy, kind)) return null;
   if (skipCount) {
     assertAiAllowlisted(budgetPolicy, req && req.user && req.user.id);
     return null;
   }
   return dailyBudgetGuard.reserve(budgetPolicy, {
     userId: req && req.user && req.user.id,
-    kind: 'text'
+    kind
   });
+}
+
+function reserveTextDailyBudget(req, options = {}) {
+  return reserveDailyBudget(req, { ...options, kind: 'text' });
 }
 
 async function releaseTokenQuotaOnFailure(req, error) {
@@ -557,24 +561,9 @@ async function generateCommunicationPictogram(req, res) {
     });
   }
 
-  const budgetPolicy = resolveCommunicationAiBudgetPolicy();
-  const enforceBudgetGuard = Boolean(
-    budgetPolicy.allowlistEnabled ||
-      budgetPolicy.dailyCostCapCny > 0 ||
-      budgetPolicy.dailyImageMaxCount > 0 ||
-      budgetPolicy.maxConcurrency > 0
-  );
   let budgetTicket = null;
-  if (enforceBudgetGuard) {
-    try {
-      budgetTicket = dailyBudgetGuard.reserve(budgetPolicy, {
-        userId: req.user?.id,
-        kind: 'image'
-      });
-    } catch (budgetError) {
-      return sendCommunicationAiError(res, budgetError);
-    }
-  }
+  let usageRecorded = false;
+  let providerStarted = false;
 
   const abortController = new AbortController();
   const onResponseClose = () => {
@@ -583,6 +572,7 @@ async function generateCommunicationPictogram(req, res) {
   if (typeof res.once === 'function') res.once('close', onResponseClose);
 
   try {
+    budgetTicket = reserveDailyBudget(req, { kind: 'image' });
     await req.assertCommunicationTurnActive?.();
     const label = req.body && req.body.label;
     const pipeline = createTwoTierPictogramPipeline({ generationProvider: provider });
@@ -595,12 +585,16 @@ async function generateCommunicationPictogram(req, res) {
         userId: req.user?.id,
         signal: abortController.signal,
         beforeProvider() {
+          providerStarted = true;
           req.careUsage?.markProviderStarted();
           markTokenProviderStarted(req);
         },
-        onUsage: usage => recordCommunicationAiUsage(req, provider, {
-          operation: 'pictogram-generation', model: provider.model, usage
-        })
+        onUsage: usage => {
+          usageRecorded = true;
+          return recordCommunicationAiUsage(req, provider, {
+            operation: 'pictogram-generation', model: provider.model, usage
+          });
+        }
       }
     );
     if (outcome.block || outcome.circuitBroken) {
@@ -640,16 +634,10 @@ async function generateCommunicationPictogram(req, res) {
         });
       } catch (reviewError) {
         if (quota && reviewReservation) {
-          const reviewStatus = Number(reviewError && reviewError.status);
-          const refundReviewDaily = Boolean(
-            reviewError &&
-              (reviewError.isSoftTimeout ||
-                reviewError.isAborted ||
-                reviewStatus === 504 ||
-                reviewStatus === 499)
-          );
           await quota
-            .releaseReservation(reviewReservation, { refundDaily: refundReviewDaily })
+            .releaseReservation(reviewReservation, {
+              refundDaily: isExplicitUnbilledError(reviewError)
+            })
             .catch(() => {});
         }
         throw reviewError;
@@ -662,19 +650,13 @@ async function generateCommunicationPictogram(req, res) {
     }
     return res.status(200).json(payload);
   } catch (error) {
-    const status = Number(error && error.status);
-    const isTimeout = Boolean(error && (error.isSoftTimeout || status === 504));
-    const isAborted = Boolean(error && (error.isAborted || status === 499));
-    if (isTimeout || isAborted || status === 429 || status === 502 || status === 503) {
-      if (budgetTicket) dailyBudgetGuard.refund(budgetTicket);
-      const quotaService = req.communicationAiTokenQuotaService;
-      const reservation = req.communicationAiTokenQuotaReservation;
-      if (quotaService && reservation) {
-        await quotaService
-          .releaseReservation(reservation, { refundDaily: isTimeout || isAborted })
-          .catch(() => {});
-      }
+    if (
+      budgetTicket &&
+      shouldRefundDailyBudgetTicket(error, { usageRecorded, providerStarted })
+    ) {
+      dailyBudgetGuard.refund(budgetTicket);
     }
+    await releaseTokenQuotaOnFailure(req, error);
     if (res.headersSent || res.destroyed) return undefined;
     return sendCommunicationAiError(res, error);
   } finally {
@@ -915,31 +897,59 @@ async function understandCommunicationOmniAudio(req, res) {
     });
   }
 
+  let budgetTicket = null;
+  let usageRecorded = false;
+  let providerStarted = false;
   try {
     const audio = req && req.files && req.files.audio && req.files.audio[0];
     const body = (req && req.body) || {};
+    budgetTicket = reserveDailyBudget(req, { kind: 'image' });
     await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await provider.understand(audio, {
       context: body.context,
       pictogramVocabulary: body.pictogramVocabulary
     }, {
-      beforeProvider: () => markTokenProviderStarted(req),
-      onUsage: usage => req.communicationAiTokenQuotaService?.settleReservation(
-        req.communicationAiTokenQuotaReservation, usage
-      )
+      beforeProvider: () => {
+        providerStarted = true;
+        markTokenProviderStarted(req);
+      },
+      onUsage: usage => {
+        usageRecorded = true;
+        return req.communicationAiTokenQuotaService?.settleReservation(
+          req.communicationAiTokenQuotaReservation, usage
+        );
+      }
     });
     await req.assertCommunicationTurnActive?.();
     setCommunicationPrivateResponseHeaders(res);
     return res.status(200).json(result);
   } catch (error) {
+    if (
+      budgetTicket &&
+      shouldRefundDailyBudgetTicket(error, { usageRecorded, providerStarted })
+    ) {
+      dailyBudgetGuard.refund(budgetTicket);
+    }
     await releaseTokenQuotaOnFailure(req, error);
     return sendCommunicationAiError(res, error);
+  } finally {
+    if (budgetTicket) dailyBudgetGuard.releaseConcurrency(budgetTicket);
   }
 }
 
 async function recognizeCommunicationImageText(req, res) {
-  const communicationAi = getCommunicationAi(req);
+  let budgetTicket = null;
+  let usageRecorded = false;
+  let providerStarted = false;
+  const communicationAi = getCommunicationAi(req, undefined, undefined, undefined, {
+    onProviderStarted: () => {
+      providerStarted = true;
+    },
+    onUsageRecorded: () => {
+      usageRecorded = true;
+    }
+  });
   if (!communicationAi) {
     return sendCommunicationAiError(res, {
       status: 503,
@@ -949,6 +959,7 @@ async function recognizeCommunicationImageText(req, res) {
 
   try {
     const image = req && req.files && req.files.image && req.files.image[0];
+    budgetTicket = reserveDailyBudget(req, { kind: 'image' });
     await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await communicationAi.recognizeImageText(image);
@@ -956,13 +967,31 @@ async function recognizeCommunicationImageText(req, res) {
     setCommunicationPrivateResponseHeaders(res);
     return res.status(200).json(result);
   } catch (error) {
+    if (
+      budgetTicket &&
+      shouldRefundDailyBudgetTicket(error, { usageRecorded, providerStarted })
+    ) {
+      dailyBudgetGuard.refund(budgetTicket);
+    }
     await releaseTokenQuotaOnFailure(req, error);
     return sendCommunicationAiError(res, error);
+  } finally {
+    if (budgetTicket) dailyBudgetGuard.releaseConcurrency(budgetTicket);
   }
 }
 
 async function suggestCommunicationPictogramMetadata(req, res) {
-  const communicationAi = getCommunicationAi(req);
+  let budgetTicket = null;
+  let usageRecorded = false;
+  let providerStarted = false;
+  const communicationAi = getCommunicationAi(req, undefined, undefined, undefined, {
+    onProviderStarted: () => {
+      providerStarted = true;
+    },
+    onUsageRecorded: () => {
+      usageRecorded = true;
+    }
+  });
   if (!communicationAi) {
     return sendCommunicationAiError(res, {
       status: 503,
@@ -972,6 +1001,7 @@ async function suggestCommunicationPictogramMetadata(req, res) {
 
   try {
     const image = req && req.files && req.files.image && req.files.image[0];
+    budgetTicket = reserveDailyBudget(req, { kind: 'image' });
     await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await communicationAi.suggestPictogramMetadata(image);
@@ -979,8 +1009,16 @@ async function suggestCommunicationPictogramMetadata(req, res) {
     setCommunicationPrivateResponseHeaders(res);
     return res.status(200).json(result);
   } catch (error) {
+    if (
+      budgetTicket &&
+      shouldRefundDailyBudgetTicket(error, { usageRecorded, providerStarted })
+    ) {
+      dailyBudgetGuard.refund(budgetTicket);
+    }
     await releaseTokenQuotaOnFailure(req, error);
     return sendCommunicationAiError(res, error);
+  } finally {
+    if (budgetTicket) dailyBudgetGuard.releaseConcurrency(budgetTicket);
   }
 }
 
@@ -1042,9 +1080,14 @@ async function editPhrase(req, res) {
     });
   }
 
+  let budgetTicket = null;
+  let usageRecorded = false;
+  let providerStarted = false;
   try {
+    budgetTicket = reserveTextDailyBudget(req);
     await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
+    providerStarted = true;
     markTokenProviderStarted(req);
     let response;
     try {
@@ -1066,6 +1109,7 @@ async function editPhrase(req, res) {
       throw mapUpstreamAiError(upstreamError);
     }
 
+    usageRecorded = true;
     await recordCommunicationAiUsage(req, provider, {
       operation: 'edit-phrase',
       model: response.model || provider.model,
@@ -1086,7 +1130,15 @@ async function editPhrase(req, res) {
       message: 'AI returned no edited phrase'
     });
   } catch (error) {
+    if (
+      budgetTicket &&
+      shouldRefundDailyBudgetTicket(error, { usageRecorded, providerStarted })
+    ) {
+      dailyBudgetGuard.refund(budgetTicket);
+    }
     await releaseTokenQuotaOnFailure(req, error);
     return sendCommunicationAiError(res, error);
+  } finally {
+    if (budgetTicket) dailyBudgetGuard.releaseConcurrency(budgetTicket);
   }
 }

@@ -920,7 +920,7 @@ describe('Communication AI controller configuration', function() {
     );
   });
 
-  it('refunds token quota reservation on pictogram generation timeout, failure, and client abort', async function() {
+  it('conservatively retains daily token quota on pictogram 504/502/499 (D1/A02) and refunds only on explicit unbilled 429/503', async function() {
     const EventEmitter = require('events');
     const origin = 'https://pictogram-refund.fixture.invalid';
     process.env.AI_API_KEY = 'fixture';
@@ -934,6 +934,8 @@ describe('Communication AI controller configuration', function() {
       const reservation = { id: 'res-1', providerStarted: false };
       const service = {
         markProviderStarted(r) { started = true; r.providerStarted = true; },
+        async reserve(opts) { return { id: 'review-res', opts, providerStarted: false }; },
+        async settleReservation() { return { actualTokens: 100 }; },
         async releaseReservation(r, opts) { releases.push({ reservation: r, opts, started }); return true; }
       };
       return {
@@ -946,8 +948,10 @@ describe('Communication AI controller configuration', function() {
       };
     };
 
+    const originalReviewer = visualReview.reviewer;
+    const originalSettleUsage = communicationAiUsage.settleAndRecordCommunicationAiUsage;
     try {
-      // 1) Upstream 504 timeout -> release with refundDaily: true
+      // 1) Upstream 504 timeout -> D1/A02 conservatively retains daily (refundDaily: false)
       const timeoutScope = nock(origin).post('/v1/images/generations').reply(504, { error: { message: 'timeout' } });
       const q1 = makeQuotaHarness();
       const h1 = createResponseHarness();
@@ -959,7 +963,7 @@ describe('Communication AI controller configuration', function() {
       expect(h1.value.statusCode).to.equal(504);
       expect(h1.value.body.error.code).to.equal('AI_UPSTREAM_TIMEOUT');
       expect(q1.releases).to.have.lengthOf(1);
-      expect(q1.releases[0].opts).to.deep.equal({ refundDaily: true });
+      expect(q1.releases[0].opts).to.deep.equal({ refundDaily: false });
 
       // 2) Upstream 500 failure -> mapped 502, release with refundDaily: false
       const failScope = nock(origin).post('/v1/images/generations').reply(500, { error: { message: 'boom' } });
@@ -974,7 +978,7 @@ describe('Communication AI controller configuration', function() {
       expect(q2.releases).to.have.lengthOf(1);
       expect(q2.releases[0].opts).to.deep.equal({ refundDaily: false });
 
-      // 3) Client disconnect (res 'close' before writableEnded) -> aborts request & refunds daily
+      // 3) Client disconnect (res 'close' after providerStarted) -> 499 retains daily (refundDaily: false)
       const abortScope = nock(origin).post('/v1/images/generations').delay(500).reply(200, { data: [] });
       const q3 = makeQuotaHarness();
       const res3 = new EventEmitter();
@@ -994,9 +998,56 @@ describe('Communication AI controller configuration', function() {
       expect(res3.statusCode).to.equal(499);
       expect(res3.body.error.code).to.equal('AI_REQUEST_ABORTED');
       expect(q3.releases).to.have.lengthOf(1);
-      expect(q3.releases[0].opts).to.deep.equal({ refundDaily: true });
+      expect(q3.releases[0].opts).to.deep.equal({ refundDaily: false });
       abortScope.done();
+
+      // 4) Upstream explicit unbilled 429 -> release with refundDaily: true
+      const rateLimitScope = nock(origin).post('/v1/images/generations').reply(429, { error: { message: 'rate limited' } });
+      const q4 = makeQuotaHarness();
+      const h4 = createResponseHarness();
+      await gptController.generateCommunicationPictogram(
+        q4.attach({ body: { label: '豆浆', libraryStatus: 'missing' } }),
+        h4.response
+      );
+      expect(rateLimitScope.isDone()).to.equal(true);
+      expect(h4.value.statusCode).to.equal(429);
+      expect(q4.releases).to.have.lengthOf(1);
+      expect(q4.releases[0].opts).to.deep.equal({ refundDaily: true });
+
+      // 5) Visual review 504 retains review daily tokens (refundDaily: false), while review 503 refunds (refundDaily: true)
+      process.env.PICTOGRAM_REVIEW_GENERATED = 'true';
+      communicationAiUsage.settleAndRecordCommunicationAiUsage = async () => {};
+      const validPng = await sharp(
+        Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><circle cx="64" cy="64" r="45" fill="#345678"/></svg>')
+      ).png().toBuffer();
+
+      for (const [reviewStatus, expectedRefundDaily] of [[504, false], [503, true]]) {
+        const genScope = nock(origin).post('/v1/images/generations').reply(200, {
+          data: [{ b64_json: validPng.toString('base64') }]
+        });
+        visualReview.reviewer = async (_label, _bytes, opts) => {
+          await opts.beforeProvider();
+          const err = new Error('review failed');
+          err.status = reviewStatus;
+          if (reviewStatus === 504) err.isSoftTimeout = true;
+          throw err;
+        };
+        const qRev = makeQuotaHarness();
+        const hRev = createResponseHarness();
+        await gptController.generateCommunicationPictogram(
+          qRev.attach({ user: { id: 'review-user' }, body: { label: '豆浆', libraryStatus: 'missing' } }),
+          hRev.response
+        );
+        expect(genScope.isDone()).to.equal(true);
+        expect(hRev.value.statusCode).to.equal(reviewStatus);
+        const reviewRelease = qRev.releases.find(item => item.reservation.id === 'review-res');
+        expect(reviewRelease).to.exist;
+        expect(reviewRelease.opts).to.deep.equal({ refundDaily: expectedRefundDaily });
+      }
     } finally {
+      visualReview.reviewer = originalReviewer;
+      communicationAiUsage.settleAndRecordCommunicationAiUsage = originalSettleUsage;
+      delete process.env.PICTOGRAM_REVIEW_GENERATED;
       nock.cleanAll();
     }
   });

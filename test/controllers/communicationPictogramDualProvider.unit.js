@@ -89,9 +89,20 @@ describe('Dual-provider text/image (DashScope + Volcengine Seedream) and CNY 5/d
     'AI_DAILY_COST_CAP_CNY',
     'AI_DAILY_IMAGE_MAX_COUNT',
     'AI_DAILY_TEXT_MAX_COUNT',
+    'AI_DAILY_POINTS_CAP',
+    'AI_USER_DAILY_COST_CAP_CNY',
+    'AI_USER_DAILY_IMAGE_MAX_COUNT',
+    'AI_USER_DAILY_TEXT_MAX_COUNT',
+    'AI_USER_DAILY_POINTS_CAP',
+    'AI_POINTS_PER_TEXT',
+    'AI_POINTS_PER_IMAGE',
     'AI_MAX_CONCURRENCY',
     'AI_ESTIMATED_COST_PER_IMAGE_CNY',
-    'AI_ESTIMATED_COST_PER_TEXT_CNY'
+    'AI_ESTIMATED_COST_PER_TEXT_CNY',
+    'COMMUNICATION_OMNI_AUDIO_ENABLED',
+    'COMMUNICATION_OMNI_AUDIO_API_KEY',
+    'COMMUNICATION_OMNI_AUDIO_BASE_URL',
+    'COMMUNICATION_OMNI_AUDIO_MODEL'
   ];
   const savedEnv = {};
 
@@ -495,14 +506,14 @@ describe('Dual-provider text/image (DashScope + Volcengine Seedream) and CNY 5/d
     }
   });
 
-  it('refunds daily budget and token quota reservation on DashScope native error and timeout (zero network)', async function() {
+  it('conservatively retains daily budget and token quota on DashScope 504/502 while refunding explicit unbilled 429 (D1/A02, zero network)', async function() {
     process.env.AI_IMAGE_PROVIDER = 'dashscope';
     process.env.DASHSCOPE_API_KEY = 'ds-refund-fixture-key';
     process.env.DASHSCOPE_IMAGE_MODEL = 'qwen-image-2.0';
     process.env.AI_BUDGET_TIER = 'low-5cny-day';
     process.env.AI_ALLOWLIST_ENABLED = 'true';
     process.env.AI_ALLOWLIST_USER_IDS = 'refund-user-1';
-    process.env.AI_DAILY_IMAGE_MAX_COUNT = '1';
+    process.env.AI_DAILY_IMAGE_MAX_COUNT = '3';
     process.env.AI_MAX_CONCURRENCY = '1';
 
     const originalPost = axios.post;
@@ -532,6 +543,9 @@ describe('Dual-provider text/image (DashScope + Volcengine Seedream) and CNY 5/d
         timeoutErr.code = 'ECONNABORTED';
         throw timeoutErr;
       }
+      if (callIndex === 3) {
+        return { status: 429, headers: { 'retry-after': '12' }, data: { message: 'rate limited' } };
+      }
       expect(opts.maxRedirects).to.equal(0);
       return {
         status: 200,
@@ -560,43 +574,150 @@ describe('Dual-provider text/image (DashScope + Volcengine Seedream) and CNY 5/d
       const makeReq = id => ({
         body: { label: '喝水', libraryStatus: 'missing' },
         user: { id: 'refund-user-1' },
-        communicationAiTokenQuotaReservation: { id },
+        communicationAiTokenQuotaReservation: { id, providerStarted: false },
         communicationAiTokenQuotaService: {
+          markProviderStarted(reservation) {
+            reservation.providerStarted = true;
+          },
           releaseReservation: async (reservation, opts) => {
             releases.push({ id: reservation.id, opts });
           }
         }
       });
 
-      // 1) Upstream 500 -> 502, refunds budget ticket + releases concurrency, token quota refundDaily=false
+      // 1) Upstream 500 -> 502: conservatively retains daily budget & daily tokens (refundDaily=false), releases concurrency
       const h1 = createResponseHarness();
       await gptController.generateCommunicationPictogram(makeReq('r-err'), h1.response);
       expect(h1.value.statusCode).to.equal(502);
 
-      // 2) Upstream timeout -> 504, refunds budget ticket + releases concurrency, token quota refundDaily=true
+      // 2) Upstream timeout -> 504: conservatively retains daily budget & daily tokens (refundDaily=false), releases concurrency
       const h2 = createResponseHarness();
       await gptController.generateCommunicationPictogram(makeReq('r-timeout'), h2.response);
       expect(h2.value.statusCode).to.equal(504);
 
+      const healthAfterUncertain = createResponseHarness();
+      gptController.getCommunicationAiHealth(null, healthAfterUncertain.response);
+      expect(healthAfterUncertain.value.body.aiDailyImageUsedCount).to.equal(2);
+      expect(healthAfterUncertain.value.body.aiActiveConcurrency).to.equal(0);
+
+      // 3) Upstream explicit unbilled 429: refunds daily budget & daily tokens (refundDaily=true)
+      const h3 = createResponseHarness();
+      await gptController.generateCommunicationPictogram(makeReq('r-429'), h3.response);
+      expect(h3.value.statusCode).to.equal(429);
+
+      const healthAfter429 = createResponseHarness();
+      gptController.getCommunicationAiHealth(null, healthAfter429.response);
+      expect(healthAfter429.value.body.aiDailyImageUsedCount).to.equal(2);
+      expect(healthAfter429.value.body.aiActiveConcurrency).to.equal(0);
+
       expect(releases).to.deep.equal([
         { id: 'r-err', opts: { refundDaily: false } },
-        { id: 'r-timeout', opts: { refundDaily: true } }
+        { id: 'r-timeout', opts: { refundDaily: false } },
+        { id: 'r-429', opts: { refundDaily: true } }
       ]);
 
-      // 3) Because both failures refunded the 1-image/day & concurrency=1 slot, the 3rd request succeeds
-      const h3 = createResponseHarness();
-      await gptController.generateCommunicationPictogram(makeReq('r-ok'), h3.response);
-      expect(h3.value.statusCode).to.equal(200);
-      expect(h3.value.body.provider).to.equal('dashscope-qwen-image');
-      expect(h3.value.body.model).to.equal('qwen-image-2.0');
-      const h3Meta = await sharp(
-        Buffer.from(h3.value.body.imageBase64, 'base64')
+      // 4) Because 429 refunded its slot (2/3 used), the 4th request succeeds and consumes slot 3/3
+      const h4 = createResponseHarness();
+      await gptController.generateCommunicationPictogram(makeReq('r-ok'), h4.response);
+      expect(h4.value.statusCode).to.equal(200);
+      expect(h4.value.body.provider).to.equal('dashscope-qwen-image');
+      expect(h4.value.body.model).to.equal('qwen-image-2.0');
+      const h4Meta = await sharp(
+        Buffer.from(h4.value.body.imageBase64, 'base64')
       ).metadata();
-      expect(h3Meta).to.include({ format: 'png', width: 300, height: 300 });
+      expect(h4Meta).to.include({ format: 'png', width: 300, height: 300 });
+
+      // 5) 5th request hits AI_DAILY_IMAGE_LIMIT_EXCEEDED (3/3 used) with zero upstream call
+      const h5 = createResponseHarness();
+      await gptController.generateCommunicationPictogram(makeReq('r-cap'), h5.response);
+      expect(h5.value.statusCode).to.equal(429);
+      expect(h5.value.body.error.code).to.equal('AI_DAILY_IMAGE_LIMIT_EXCEEDED');
+      expect(callIndex).to.equal(4);
     } finally {
       axios.post = originalPost;
       axios.get = originalGet;
       communicationAiUsage.settleAndRecordCommunicationAiUsage = originalSettleUsage;
+    }
+  });
+
+  it('enforces D6 per-user and points caps on generateCommunicationPictogram without setting legacy daily caps', async function() {
+    const nock = require('nock');
+    const origin = 'https://pictogram-d6-guard.fixture.invalid';
+    process.env.AI_API_KEY = 'fixture';
+    process.env.AI_BASE_URL = origin + '/v1';
+    process.env.AI_IMAGE_MODEL = 'fixture-image';
+    process.env.AI_USER_DAILY_IMAGE_MAX_COUNT = '1';
+    process.env.AI_DAILY_POINTS_CAP = '4';
+
+    const originalSettle = communicationAiUsage.settleAndRecordCommunicationAiUsage;
+    communicationAiUsage.settleAndRecordCommunicationAiUsage = async () => {};
+    const png = await sharp(
+      Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128">' +
+          '<rect width="128" height="128" fill="#ffffff"/>' +
+          '<circle cx="64" cy="64" r="42" fill="#2563eb" stroke="#111827" stroke-width="6"/>' +
+          '</svg>'
+      )
+    )
+      .png()
+      .toBuffer();
+
+    let upstreamHits = 0;
+    try {
+      const scope = nock(origin)
+        .post('/v1/images/generations')
+        .reply(200, () => {
+          upstreamHits += 1;
+          return { data: [{ b64_json: png.toString('base64') }] };
+        });
+
+      const h1 = createResponseHarness();
+      await gptController.generateCommunicationPictogram(
+        { body: { label: '水杯', libraryStatus: 'missing' }, user: { id: 'd6-user-a' } },
+        h1.response
+      );
+      expect(scope.isDone()).to.equal(true);
+      expect(h1.value.statusCode).to.equal(200);
+      expect(upstreamHits).to.equal(1);
+
+      // 2nd call hits global AI_DAILY_POINTS_CAP=4 (default 4 pts/image) with zero upstream call
+      const h2 = createResponseHarness();
+      await gptController.generateCommunicationPictogram(
+        { body: { label: '水杯', libraryStatus: 'missing' }, user: { id: 'd6-user-b' } },
+        h2.response
+      );
+      expect(h2.value.statusCode).to.equal(429);
+      expect(h2.value.body.error.code).to.equal('AI_DAILY_POINTS_LIMIT_EXCEEDED');
+      expect(upstreamHits).to.equal(1);
+
+      // With only AI_USER_DAILY_IMAGE_MAX_COUNT=1, same user gets 429 while another user can succeed
+      delete process.env.AI_DAILY_POINTS_CAP;
+      gptController.resetDailyBudgetGuard();
+      const scope2 = nock(origin)
+        .post('/v1/images/generations')
+        .reply(200, () => {
+          upstreamHits += 1;
+          return { data: [{ b64_json: png.toString('base64') }] };
+        });
+      const h3 = createResponseHarness();
+      await gptController.generateCommunicationPictogram(
+        { body: { label: '水杯', libraryStatus: 'missing' }, user: { id: 'd6-user-a' } },
+        h3.response
+      );
+      expect(scope2.isDone()).to.equal(true);
+      expect(h3.value.statusCode).to.equal(200);
+
+      const h4 = createResponseHarness();
+      await gptController.generateCommunicationPictogram(
+        { body: { label: '水杯', libraryStatus: 'missing' }, user: { id: 'd6-user-a' } },
+        h4.response
+      );
+      expect(h4.value.statusCode).to.equal(429);
+      expect(h4.value.body.error.code).to.equal('AI_USER_DAILY_IMAGE_LIMIT_EXCEEDED');
+      expect(upstreamHits).to.equal(2);
+    } finally {
+      communicationAiUsage.settleAndRecordCommunicationAiUsage = originalSettle;
+      nock.cleanAll();
     }
   });
 
@@ -930,6 +1051,183 @@ describe('Dual-provider text/image (DashScope + Volcengine Seedream) and CNY 5/d
       );
       expect(hCap.value.statusCode).to.equal(429);
       expect(hCap.value.body.error.code).to.equal('AI_DAILY_TEXT_LIMIT_EXCEEDED');
+    } finally {
+      communicationAiUsage.settleAndRecordCommunicationAiUsage = originalSettle;
+      nock.cleanAll();
+    }
+  });
+
+  it('enforces AI_ALLOWLIST and dailyBudgetGuard across editPhrase, OCR, pictogram-metadata, and Omni routes', async function() {
+    const nock = require('nock');
+    const origin = 'https://residual-routes-budget.fixture.invalid';
+    process.env.AI_PROVIDER = 'openai-compatible';
+    process.env.AI_API_KEY = 'fixture';
+    process.env.AI_BASE_URL = origin + '/v1';
+    process.env.AI_MODEL = 'fixture-multimodal';
+    process.env.COMMUNICATION_OMNI_AUDIO_API_KEY = 'fixture';
+    process.env.COMMUNICATION_OMNI_AUDIO_BASE_URL = origin + '/v1';
+    process.env.COMMUNICATION_OMNI_AUDIO_MODEL = 'qwen3.8-omni-flash';
+    process.env.AI_ALLOWLIST_ENABLED = 'true';
+    process.env.AI_ALLOWLIST_USER_IDS = 'approved-residual-user';
+    process.env.AI_DAILY_TEXT_MAX_COUNT = '1';
+    process.env.AI_DAILY_IMAGE_MAX_COUNT = '3';
+    process.env.AI_MAX_CONCURRENCY = '1';
+
+    const originalSettle = communicationAiUsage.settleAndRecordCommunicationAiUsage;
+    communicationAiUsage.settleAndRecordCommunicationAiUsage = async () => {};
+
+    const fakePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const fakeWebm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(32, 0x11)]);
+    const omniSse = [
+      'data: ' +
+        JSON.stringify({
+          choices: [
+            {
+              delta: {
+                content: JSON.stringify({
+                  transcript: '我想喝水',
+                  intent: '我想喝水',
+                  concepts: ['我', '喝水'],
+                  polarity: 'affirmative',
+                  has_negation: false,
+                  need_clarify: false
+                })
+              }
+            }
+          ]
+        }),
+      'data: [DONE]',
+      ''
+    ].join('\n\n');
+
+    const routes = [
+      {
+        name: 'editPhrase',
+        fn: gptController.editPhrase,
+        req: { body: { phrase: '我想喝水', language: 'zh' } },
+        replyStatus: 200,
+        replyBody: { choices: [{ message: { content: '我想喝水。' } }], usage: { total_tokens: 12 } }
+      },
+      {
+        name: 'ocr',
+        fn: gptController.recognizeCommunicationImageText,
+        req: { files: { image: [{ buffer: fakePng, mimetype: 'image/png' }] } },
+        replyStatus: 200,
+        replyBody: { choices: [{ message: { content: '药房' } }], usage: { total_tokens: 20 } }
+      },
+      {
+        name: 'pictogram-metadata',
+        fn: gptController.suggestCommunicationPictogramMetadata,
+        req: { files: { image: [{ buffer: fakePng, mimetype: 'image/png' }] } },
+        replyStatus: 200,
+        replyBody: {
+          choices: [{ message: { content: '{"label":"水杯","synonyms":["杯子"],"category":"饮食"}' } }],
+          usage: { total_tokens: 20 }
+        }
+      },
+      {
+        name: 'omni-audio',
+        fn: gptController.understandCommunicationOmniAudio,
+        req: { body: {}, files: { audio: [{ buffer: fakeWebm, mimetype: 'audio/webm' }] } },
+        replyStatus: 200,
+        replyBody: omniSse,
+        replyHeaders: { 'Content-Type': 'text/event-stream' }
+      }
+    ];
+
+    try {
+      // 1) Non-allowlisted user blocked with 403 on all 4 routes (zero upstream calls)
+      for (const route of routes) {
+        const h = createResponseHarness();
+        await route.fn({ ...route.req, user: { id: 'outsider-residual' } }, h.response);
+        expect(h.value.statusCode, route.name).to.equal(403);
+        expect(h.value.body.error.code, route.name).to.equal('AI_ALLOWLIST_REQUIRED');
+      }
+
+      // 2) Pre-provider validation error (415 invalid image) refunds budget and releases concurrency
+      const hInvalid = createResponseHarness();
+      await gptController.recognizeCommunicationImageText(
+        {
+          user: { id: 'approved-residual-user' },
+          files: { image: [{ buffer: Buffer.from('not-an-image'), mimetype: 'text/plain' }] }
+        },
+        hInvalid.response
+      );
+      expect(hInvalid.value.statusCode).to.equal(415);
+      const healthAfterInvalid = createResponseHarness();
+      gptController.getCommunicationAiHealth(null, healthAfterInvalid.response);
+      expect(healthAfterInvalid.value.body.aiDailyImageUsedCount).to.equal(0);
+      expect(healthAfterInvalid.value.body.aiActiveConcurrency).to.equal(0);
+
+      // 3) Allowlisted user succeeds on all 4 routes and updates text/image budget counters
+      for (const route of routes) {
+        const scope = nock(origin)
+          .post('/v1/chat/completions')
+          .reply(route.replyStatus, route.replyBody, route.replyHeaders);
+        const h = createResponseHarness();
+        await route.fn({ ...route.req, user: { id: 'approved-residual-user' } }, h.response);
+        expect(scope.isDone(), route.name).to.equal(true);
+        expect(h.value.statusCode, route.name).to.equal(200);
+      }
+
+      const healthAfterSuccess = createResponseHarness();
+      gptController.getCommunicationAiHealth(null, healthAfterSuccess.response);
+      expect(healthAfterSuccess.value.body).to.include({
+        aiDailyTextUsedCount: 1,
+        aiDailyImageUsedCount: 3,
+        aiActiveConcurrency: 0
+      });
+
+      // 4) Subsequent editPhrase hits daily text limit (429), and subsequent OCR/metadata/Omni hit daily image limit (429)
+      const hTextCap = createResponseHarness();
+      await gptController.editPhrase(
+        { body: { phrase: '我想喝水', language: 'zh' }, user: { id: 'approved-residual-user' } },
+        hTextCap.response
+      );
+      expect(hTextCap.value.statusCode).to.equal(429);
+      expect(hTextCap.value.body.error.code).to.equal('AI_DAILY_TEXT_LIMIT_EXCEEDED');
+
+      for (const route of routes.slice(1)) {
+        const hImgCap = createResponseHarness();
+        await route.fn({ ...route.req, user: { id: 'approved-residual-user' } }, hImgCap.response);
+        expect(hImgCap.value.statusCode, route.name).to.equal(429);
+        expect(hImgCap.value.body.error.code, route.name).to.equal('AI_DAILY_IMAGE_LIMIT_EXCEEDED');
+      }
+
+      // 5) 504 on editPhrase and OCR retains dailyBudgetGuard count while releasing concurrency
+      gptController.resetDailyBudgetGuard();
+      const scopeEdit504 = nock(origin)
+        .post('/v1/chat/completions')
+        .reply(504, { error: { message: 'timeout' } });
+      const hEdit504 = createResponseHarness();
+      await gptController.editPhrase(
+        { body: { phrase: '我想喝水', language: 'zh' }, user: { id: 'approved-residual-user' } },
+        hEdit504.response
+      );
+      expect(scopeEdit504.isDone()).to.equal(true);
+      expect(hEdit504.value.statusCode).to.equal(504);
+
+      const scopeOcr504 = nock(origin)
+        .post('/v1/chat/completions')
+        .reply(504, { error: { message: 'timeout' } });
+      const hOcr504 = createResponseHarness();
+      await gptController.recognizeCommunicationImageText(
+        {
+          user: { id: 'approved-residual-user' },
+          files: { image: [{ buffer: fakePng, mimetype: 'image/png' }] }
+        },
+        hOcr504.response
+      );
+      expect(scopeOcr504.isDone()).to.equal(true);
+      expect(hOcr504.value.statusCode).to.equal(504);
+
+      const healthAfter504 = createResponseHarness();
+      gptController.getCommunicationAiHealth(null, healthAfter504.response);
+      expect(healthAfter504.value.body).to.include({
+        aiDailyTextUsedCount: 1,
+        aiDailyImageUsedCount: 1,
+        aiActiveConcurrency: 0
+      });
     } finally {
       communicationAiUsage.settleAndRecordCommunicationAiUsage = originalSettle;
       nock.cleanAll();
