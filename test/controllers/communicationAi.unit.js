@@ -259,6 +259,32 @@ describe('Communication AI helper', function() {
     expect(calls).to.equal(0);
   });
 
+  it('preserves Cantonese source verbatim on resegment even when model normalizes to Mandarin vocabulary (R3)', async function() {
+    let request;
+    const source = '唔舒服边度痛，头晕定系肚痛？';
+    const ai = createCommunicationAi({
+      client: createClient(
+        JSON.stringify({ tokens: ['不舒服', '哪里', '痛', '，', '头晕', '还是', '肚痛', '？'] }),
+        payload => {
+          request = payload;
+        }
+      )
+    });
+
+    const result = await ai.resegmentText({
+      contractVersion: 2,
+      text: source,
+      pictogramVocabulary: ['不舒服', '哪里', '痛']
+    });
+
+    expect(request.messages[0].content).to.include('绝对禁止把方言字替换成普通话词');
+    expect(request.messages[0].content).to.include('唔舒服边度痛？');
+    expect(result.tokens).to.deep.equal(['唔舒服', '边度', '痛', '，', '头晕', '定系', '肚痛', '？']);
+    expect(result.sourceText).to.equal(source);
+    expect(result.tokens.join('')).to.equal(source);
+    expect(result.contractVersion).to.equal(2);
+  });
+
   it('returns source-preserving editable Cantonese normalization', async function() {
     let upstreamRequest;
     const ai = createCommunicationAi({

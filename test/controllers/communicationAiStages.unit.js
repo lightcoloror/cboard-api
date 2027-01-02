@@ -319,7 +319,7 @@ describe('Communication AI Stage 1/2/3 upgrades', function() {
       expect(result.clarificationQuestions).to.have.length.within(2, 3);
     });
 
-    it('keeps highRiskSpanGuard intact for single-sentence medication/negation clarification', async function() {
+    it('returns valid single-sentence medication/negation clarification (T3.02) without false-positive reversion', async function() {
       const ai = createCommunicationAi({
         client: {
           chat: { completions: { async create() { throw new Error('should not call'); } } }
@@ -332,11 +332,11 @@ describe('Communication AI Stage 1/2/3 upgrades', function() {
         candidateCount: 2
       });
 
-      expect(result.guardStatus).to.equal('blocked_reverted');
-      expect(result.violations).to.include('NEGATION_SCOPE_CHANGED');
-      expect(result.violations).to.include('MEDICATION_SPAN_CHANGED');
-      expect(result.candidates).to.deep.equal(['我不药']);
-      expect(result.clarificationQuestions).to.have.length(2);
+      expect(result.guardStatus).to.equal(undefined);
+      expect(result.candidates).to.deep.equal(['我不想吃药。', '那不是我的药。']);
+      expect(result.clarificationQuestions).to.have.length(3);
+      expect(result.contextMode).to.equal('single-sentence');
+      expect(result.isOfflineFallback).to.equal(true);
     });
   });
 
@@ -363,6 +363,84 @@ describe('Communication AI Stage 1/2/3 upgrades', function() {
         tileIds: ['tile-cup', 'tile-water'],
         rejectedCount: 3
       });
+
+      // Selected tile IDs are excluded from both normalized candidates and whitelist filter
+      const deduped = normalizeCandidateTiles(
+        [
+          { id: 'tile-water', label: '水' },
+          { id: 'tile-cup', label: '杯子' },
+          { id: 'tile-pain', label: '痛' }
+        ],
+        { excludeTileIds: ['tile-water'] }
+      );
+      expect([...deduped.allowedIds]).to.deep.equal(['tile-cup', 'tile-pain']);
+      const filteredNoSelected = filterWhitelistedTileIds(
+        ['tile-water', 'tile-pain', 'tile-cup'],
+        allowedIds,
+        4,
+        { excludeTileIds: ['tile-water'] }
+      );
+      expect(filteredNoSelected).to.deep.equal({
+        tileIds: ['tile-cup'],
+        rejectedCount: 2
+      });
+    });
+
+    it('excludes selectedTileIds at backend boundary and instructs semantic relevance over list order', async function() {
+      let sentPayload;
+      let providerCalls = 0;
+      const ai = createCommunicationAi({
+        fastModel: 'fast-rec',
+        client: {
+          chat: {
+            completions: {
+              async create(payload) {
+                providerCalls += 1;
+                sentPayload = payload;
+                // Simulate model still echoing an already-selected tile ID
+                return {
+                  choices: [{ message: { content: '{"tileIds":["t_water","t_pain","t_head"]}' }, finish_reason: 'stop' }],
+                  usage: { total_tokens: 18 }
+                };
+              }
+            }
+          }
+        }
+      });
+
+      const result = await ai.recommendTiles({
+        selectedLabels: ['喝水', '很'],
+        selectedTileIds: ['t_water'],
+        candidates: [
+          { id: 't_water', label: '喝水' },
+          { id: 't_head', label: '头' },
+          { id: 't_pain', label: '痛' }
+        ],
+        context: { scene: 'rehab_clinic', recentSentences: ['哪里不舒服？头还是肚子？'] },
+        limit: 3
+      });
+
+      expect(providerCalls).to.equal(1);
+      expect(sentPayload.messages[0].content).to.include('按语义相关度');
+      expect(sentPayload.messages[0].content).to.include('禁止按 candidates 候选列表的先后顺序');
+      const userJson = JSON.parse(sentPayload.messages[1].content);
+      expect(userJson.candidates.map(c => c.id)).to.deep.equal(['t_head', 't_pain']);
+      expect(result.tileIds).to.deep.equal(['t_pain', 't_head']);
+      expect(result.rejectedCount).to.equal(1);
+
+      // When all candidates are already selected, skip upstream call cleanly
+      const allSelected = await ai.recommendTiles({
+        selectedTileIds: ['t_water'],
+        candidates: [{ id: 't_water', label: '喝水' }],
+        limit: 2
+      });
+      expect(providerCalls).to.equal(1);
+      expect(allSelected).to.include({
+        degraded: true,
+        degradedReason: 'empty_output',
+        isOfflineFallback: true
+      });
+      expect(allSelected.tileIds).to.deep.equal([]);
     });
 
     it('degrades safely when AI returns only hallucinated IDs', async function() {

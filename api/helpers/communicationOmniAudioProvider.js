@@ -259,7 +259,9 @@ function parseOmniAudioResponse(rawContent, model) {
     parsed.need_clarify !== undefined ? parsed.need_clarify : parsed.needClarify
   );
   const conceptText = concepts.join('');
-  const checks = [intent || transcript, conceptText].map(text => guardHighRiskSpans(transcript, text));
+  const checks = [intent || transcript, conceptText].map(text =>
+    guardHighRiskSpans(transcript, text, { mode: 'omni' })
+  );
   const violations = [...new Set(checks.flatMap(check => check.violations))];
   const blocked = violations.length > 0;
 

@@ -85,7 +85,11 @@ describe('Communication AI routes', function() {
       'aiMaxConcurrency',
       'aiAllowlistEnabled',
       'aiAllowlistCount',
-      'aiBudgetHardCapValid'
+      'aiBudgetHardCapValid',
+      'aiDailyTextUsedCount',
+      'aiDailyImageUsedCount',
+      'aiDailyEstimatedSpentCny',
+      'aiActiveConcurrency'
     );
     expect(response.body).not.to.have.property('apiKey');
   });

@@ -133,6 +133,7 @@ describe('Communication AI controller configuration', function() {
     AI_ENV_KEYS.forEach(key => {
       delete process.env[key];
     });
+    gptController.resetDailyBudgetGuard();
   });
 
   after(function() {
@@ -276,7 +277,11 @@ describe('Communication AI controller configuration', function() {
       aiMaxConcurrency: 0,
       aiAllowlistEnabled: false,
       aiAllowlistCount: 0,
-      aiBudgetHardCapValid: true
+      aiBudgetHardCapValid: true,
+      aiDailyTextUsedCount: 0,
+      aiDailyImageUsedCount: 0,
+      aiDailyEstimatedSpentCny: 0,
+      aiActiveConcurrency: 0
     });
     expect(harness.value.body).not.to.have.property('apiKey');
   });
@@ -327,7 +332,11 @@ describe('Communication AI controller configuration', function() {
       aiMaxConcurrency: 0,
       aiAllowlistEnabled: false,
       aiAllowlistCount: 0,
-      aiBudgetHardCapValid: true
+      aiBudgetHardCapValid: true,
+      aiDailyTextUsedCount: 0,
+      aiDailyImageUsedCount: 0,
+      aiDailyEstimatedSpentCny: 0,
+      aiActiveConcurrency: 0
     });
   });
 
@@ -892,6 +901,126 @@ describe('Communication AI controller configuration', function() {
       expect(q3.releases).to.have.lengthOf(1);
       expect(q3.releases[0].opts).to.deep.equal({ refundDaily: true });
       abortScope.done();
+    } finally {
+      nock.cleanAll();
+    }
+  });
+
+  it('refunds daily token quota (refundDaily: true) on 504 soft timeout across all text AI routes', async function() {
+    const {
+      createCommunicationAiTokenQuotaService
+    } = require('../../api/helpers/communicationAiTokenQuota');
+    const origin = 'https://text-timeout-refund.fixture.invalid';
+    process.env.AI_API_KEY = 'fixture';
+    process.env.AI_BASE_URL = origin + '/v1';
+    process.env.AI_MODEL = 'fixture-chat';
+    process.env.AI_FAST_MODEL = 'fixture-fast';
+    process.env.AI_SEMANTIC_MODEL = 'fixture-semantic';
+    process.env.AI_FAST_TIMEOUT_MS = '500';
+    process.env.AI_SEMANTIC_TIMEOUT_MS = '500';
+
+    const createQuotaFixture = () => {
+      let monthly = 0;
+      let daily = 0;
+      const releases = [];
+      const service = createCommunicationAiTokenQuotaService({
+        config: {
+          enabled: true,
+          monthlyTokens: 100000,
+          globalDailyTokens: 100000,
+          textReservationTokens: 4096,
+          imageReservationTokens: 32768
+        },
+        limiter: {
+          async consume(_key, pts) {
+            monthly += pts;
+            return { consumedPoints: monthly, remainingPoints: 100000 - monthly };
+          },
+          async reward(_key, pts) {
+            monthly = Math.max(0, monthly - pts);
+            return { consumedPoints: monthly, remainingPoints: 100000 - monthly };
+          },
+          async penalty(_key, pts) {
+            monthly += pts;
+            return { consumedPoints: monthly, remainingPoints: 100000 - monthly };
+          }
+        },
+        globalBudget: {
+          async consume(_key, pts) {
+            daily += pts;
+            return true;
+          },
+          async adjust(_key, delta) {
+            daily = Math.max(0, daily + delta);
+            return true;
+          }
+        }
+      });
+      const origRelease = service.releaseReservation;
+      service.releaseReservation = async (resv, opts) => {
+        releases.push(opts);
+        return origRelease(resv, opts);
+      };
+      return { service, releases, getMonthly: () => monthly, getDaily: () => daily };
+    };
+
+    const routes = [
+      {
+        name: 'resegment',
+        op: 'resegmentCommunicationText',
+        fn: gptController.resegmentCommunicationText,
+        body: { text: '我想喝温水' }
+      },
+      {
+        name: 'sentences',
+        op: 'generateCommunicationSentences',
+        fn: gptController.generateCommunicationSentences,
+        body: { pictogramLabels: ['我', '喝水'] }
+      },
+      {
+        name: 'recommend-tiles',
+        op: 'recommendCommunicationTiles',
+        fn: gptController.recommendCommunicationTiles,
+        body: { candidates: [{ id: 't1', label: '喝水' }], selectedLabels: ['我'] }
+      },
+      {
+        name: 'dialect',
+        op: 'normalizeCommunicationDialectText',
+        fn: gptController.normalizeCommunicationDialectText,
+        body: { text: '我想饮水', dialect: 'cantonese' }
+      }
+    ];
+
+    try {
+      for (const route of routes) {
+        const scope = nock(origin)
+          .post('/v1/chat/completions')
+          .reply(504, { error: { message: 'upstream gateway timeout' } });
+        const q = createQuotaFixture();
+        const reservation = await q.service.reserve({
+          userId: 'timeout-text-user',
+          operationId: route.op
+        });
+        expect(q.getMonthly(), route.name).to.equal(4096);
+        expect(q.getDaily(), route.name).to.equal(4096);
+
+        const harness = createResponseHarness();
+        await route.fn(
+          {
+            user: { id: 'timeout-text-user' },
+            body: route.body,
+            communicationAiTokenQuotaService: q.service,
+            communicationAiTokenQuotaReservation: reservation
+          },
+          harness.response
+        );
+
+        expect(scope.isDone(), route.name).to.equal(true);
+        expect(harness.value.statusCode, route.name).to.equal(504);
+        expect(q.releases, route.name).to.deep.equal([{ refundDaily: true }]);
+        expect(q.getMonthly(), `${route.name} monthly`).to.equal(0);
+        expect(q.getDaily(), `${route.name} daily`).to.equal(0);
+      }
     } finally {
       nock.cleanAll();
     }

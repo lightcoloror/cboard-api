@@ -67,4 +67,83 @@ describe('High-risk expression spans', () => {
     assert(result.violations.includes('NEGATION_SCOPE_CHANGED'));
     assert(result.violations.includes('QUANTITY_OR_UNIT_CHANGED'));
   });
+
+  it('allows safe multi-clause comma pauses (P3/P4) while still blocking dangling negation splits', () => {
+    // P3: Cantonese + dual negation with natural clause comma
+    const p3 = guardHighRiskSpans('唔好开空调我没带外套', '唔好开空调，我没带外套。');
+    assert.equal(p3.passed, true);
+    assert.deepEqual(p3.violations, []);
+
+    // P4: Medication + dosage + negation with natural clause comma
+    const p4 = guardHighRiskSpans('我吃降压药1片不加量', '我吃降压药1片，不加量。');
+    assert.equal(p4.passed, true);
+    assert.deepEqual(p4.violations, []);
+
+    // Dangling negation split ("不要，吃药") must remain blocked
+    const splitNeg = guardHighRiskSpans('不要吃药', '不要，吃药。');
+    assert.equal(splitNeg.passed, false);
+    assert(splitNeg.violations.includes('NEGATION_SCOPE_CHANGED'));
+  });
+
+  it('allows Cantonese polite phrases and dialect normalization (T1.01-T1.05) without false positives', async () => {
+    const validCantonesePairs = [
+      ['我唔想饮冻水啦', '我不想喝冷水啦'],
+      ['而家三点，唔该帮我攞两粒止痛药', '现在三点，请帮我拿两粒止痛药'],
+      ['咪食太咸嘅嘢，今晚饮粥', '别吃太咸的东西，今晚喝粥'],
+      ['唔該幫我推輪椅去洗手間', '请帮我推轮椅去洗手间'],
+      ['唔好意思，冇问题', '不好意思，没问题']
+    ];
+    for (const [sourceText, normalizedText] of validCantonesePairs) {
+      const check = guardHighRiskSpans(sourceText, normalizedText, { mode: 'dialect' });
+      assert.equal(check.passed, true, `${sourceText} -> ${normalizedText}: ${JSON.stringify(check.violations)}`);
+      const ai = fakeAi(JSON.stringify({ normalizedText }));
+      const result = await ai.normalizeDialectText({ text: sourceText, dialect: 'cantonese' });
+      assert.equal(result.normalizedText, normalizedText);
+      assert.equal(result.guardStatus, undefined);
+    }
+
+    // Dropping Cantonese 咪 prohibition must still be blocked
+    const droppedMi = guardHighRiskSpans('咪食太咸嘅嘢，今晚饮粥', '吃太咸的东西，今晚喝粥', { mode: 'dialect' });
+    assert.equal(droppedMi.passed, false);
+    assert(droppedMi.violations.includes('NEGATION_SCOPE_CHANGED'));
+  });
+
+  it('blocks time shifts (今晚/明晚, 明天/今天) and person role inversions (主体反转)', async () => {
+    for (const [sourceText, candidateText, expected] of [
+      ['明天复诊', '今天复诊。', 'TIME_SPAN_CHANGED'],
+      ['今晚吃饭', '明晚吃饭。', 'TIME_SPAN_CHANGED'],
+      ['听日复诊', '今天复诊', 'TIME_SPAN_CHANGED'],
+      ['我给爸爸水', '爸爸给我水。', 'PERSON_ROLE_CHANGED'],
+      ['佢帮我拿水', '我帮他拿水', 'PERSON_ROLE_CHANGED'],
+      ['⟦P1⟧叫⟦P2⟧找⟦P1⟧', '⟦P2⟧叫⟦P1⟧找⟦P1⟧。', 'PERSON_ROLE_CHANGED']
+    ]) {
+      const strict = guardHighRiskSpans(sourceText, candidateText);
+      assert.equal(strict.passed, false, `${sourceText} -> ${candidateText}`);
+      assert(strict.violations.includes(expected), `${sourceText} -> ${candidateText}: ${JSON.stringify(strict.violations)}`);
+
+      const ai = fakeAi(JSON.stringify({ normalizedText: candidateText }));
+      const dialect = await ai.normalizeDialectText({ text: sourceText, dialect: 'cantonese' });
+      assert.equal(dialect.normalizedText, sourceText);
+      assert.equal(dialect.guardStatus, 'blocked_reverted');
+      assert(dialect.violations.includes(expected));
+    }
+  });
+
+  it('allows valid clarification mode medication expansions while blocking drug/negation tampering', () => {
+    assert.equal(
+      guardHighRiskSpans('我不药', '我不想吃药。', { mode: 'clarification' }).passed,
+      true
+    );
+    assert.equal(
+      guardHighRiskSpans('我不药', '那不是我的药。', { mode: 'clarification' }).passed,
+      true
+    );
+    const droppedNeg = guardHighRiskSpans('我不药', '我想吃药。', { mode: 'clarification' });
+    assert.equal(droppedNeg.passed, false);
+    assert(droppedNeg.violations.includes('NEGATION_SCOPE_CHANGED'));
+
+    const swappedDrug = guardHighRiskSpans('我不药', '我不想吃布洛芬。', { mode: 'clarification' });
+    assert.equal(swappedDrug.passed, false);
+    assert(swappedDrug.violations.includes('MEDICATION_SPAN_CHANGED'));
+  });
 });

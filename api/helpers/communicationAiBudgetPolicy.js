@@ -108,7 +108,14 @@ function resolveCommunicationAiBudgetPolicy(env = process.env) {
   });
 }
 
-function getBudgetHealthSummary(policy = resolveCommunicationAiBudgetPolicy()) {
+function getBudgetHealthSummary(
+  policy = resolveCommunicationAiBudgetPolicy(),
+  budgetState = null
+) {
+  const state =
+    budgetState && typeof budgetState.getState === 'function'
+      ? budgetState.getState()
+      : budgetState;
   // Strictly non-secret read-only summary: never include user IDs, keys, or URLs.
   return {
     aiBudgetTier: policy.budgetTier,
@@ -118,8 +125,36 @@ function getBudgetHealthSummary(policy = resolveCommunicationAiBudgetPolicy()) {
     aiMaxConcurrency: policy.maxConcurrency,
     aiAllowlistEnabled: policy.allowlistEnabled,
     aiAllowlistCount: policy.allowlistCount,
-    aiBudgetHardCapValid: policy.hardCapValid
+    aiBudgetHardCapValid: policy.hardCapValid,
+    aiDailyTextUsedCount: Number(state && state.textCount) || 0,
+    aiDailyImageUsedCount: Number(state && state.imageCount) || 0,
+    aiDailyEstimatedSpentCny: Number(state && state.estimatedSpentCny) || 0,
+    aiActiveConcurrency: Number(state && state.activeConcurrency) || 0
   };
+}
+
+function shouldEnforceDailyBudgetGuard(policy, kind = 'text') {
+  if (!policy) return false;
+  return Boolean(
+    policy.allowlistEnabled ||
+      policy.dailyCostCapCny > 0 ||
+      (kind === 'image'
+        ? policy.dailyImageMaxCount > 0
+        : policy.dailyTextMaxCount > 0) ||
+      policy.maxConcurrency > 0
+  );
+}
+
+function assertAiAllowlisted(policy, userId) {
+  if (!policy || !policy.allowlistEnabled) return;
+  const normalizedUserId = normalizeText(userId);
+  if (!normalizedUserId || !policy.allowlistUserIds.has(normalizedUserId)) {
+    throw createBudgetGuardError(
+      'AI_ALLOWLIST_REQUIRED',
+      'Communication AI is currently restricted to approved accounts',
+      403
+    );
+  }
 }
 
 function utcDayKey(now = new Date()) {
@@ -270,7 +305,9 @@ module.exports = {
   LOW_BUDGET_DAILY_IMAGE_MAX,
   LOW_BUDGET_DAILY_TEXT_MAX,
   LOW_BUDGET_MAX_CONCURRENCY,
+  assertAiAllowlisted,
   createDailyBudgetGuard,
   getBudgetHealthSummary,
-  resolveCommunicationAiBudgetPolicy
+  resolveCommunicationAiBudgetPolicy,
+  shouldEnforceDailyBudgetGuard
 };

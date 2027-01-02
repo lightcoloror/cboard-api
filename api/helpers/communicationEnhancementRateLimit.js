@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { RateLimiterMongo } = require('rate-limiter-flexible');
 
 const { createGlobalDailyBudget, getUtcDailyWindow } = require('./globalDailyBudget');
+const { isLocalOfflineClarificationRequest } = require('./communicationAi');
 
 const DEFAULT_GLOBAL_DAILY_POINTS = 3000;
 const DEFAULT_POINTS_PER_MINUTE = 30;
@@ -125,6 +126,12 @@ function getOperationCost(req) {
     req.swagger &&
     req.swagger.operation &&
     req.swagger.operation.operationId;
+  if (
+    operationId === 'generateCommunicationSentences' &&
+    isLocalOfflineClarificationRequest(req && req.body)
+  ) {
+    return 0;
+  }
   return OPERATION_COSTS[operationId] || 0;
 }
 

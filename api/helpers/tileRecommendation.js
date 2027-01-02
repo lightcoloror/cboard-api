@@ -8,9 +8,30 @@ const MAX_TILE_LABEL_LENGTH = 24;
 const MAX_TILE_ROLE_LENGTH = 24;
 const UNSAFE_ID_CHARS_RE = /[\u0000-\u001f\u007f]/;
 
-function normalizeCandidateTiles(values) {
+function normalizeExcludedTileIds(values) {
+  const excluded = new Set();
+  if (!values) return excluded;
+  const list =
+    values instanceof Set
+      ? Array.from(values)
+      : Array.isArray(values)
+        ? values
+        : [];
+  list.forEach(entry => {
+    const id = typeof entry === 'string' ? entry.trim() : '';
+    if (id && id.length <= MAX_TILE_ID_LENGTH && !UNSAFE_ID_CHARS_RE.test(id)) {
+      excluded.add(id);
+    }
+  });
+  return excluded;
+}
+
+function normalizeCandidateTiles(values, options = {}) {
   const candidates = [];
   const allowedIds = new Set();
+  const excludedIds = normalizeExcludedTileIds(
+    options && options.excludeTileIds
+  );
 
   (Array.isArray(values) ? values : []).forEach(entry => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return;
@@ -29,6 +50,7 @@ function normalizeCandidateTiles(values) {
       id.length > MAX_TILE_ID_LENGTH ||
       UNSAFE_ID_CHARS_RE.test(id) ||
       !label ||
+      excludedIds.has(id) ||
       allowedIds.has(id) ||
       candidates.length >= MAX_RECOMMEND_CANDIDATES
     ) {
@@ -69,15 +91,27 @@ function parseRecommendedTileIds(content) {
   return { valid: true, rawIds: parsed.tileIds };
 }
 
-function filterWhitelistedTileIds(rawIds, allowedIds, limit = DEFAULT_RECOMMEND_LIMIT) {
+function filterWhitelistedTileIds(
+  rawIds,
+  allowedIds,
+  limit = DEFAULT_RECOMMEND_LIMIT,
+  options = {}
+) {
   const maxItems = normalizeRecommendLimit(limit);
   const allowedSet = allowedIds instanceof Set ? allowedIds : new Set(allowedIds);
+  const excludedIds = normalizeExcludedTileIds(
+    options && options.excludeTileIds
+  );
   const tileIds = [];
   const seen = new Set();
   let rejectedCount = 0;
 
   (Array.isArray(rawIds) ? rawIds : []).forEach(item => {
-    if (typeof item !== 'string' || !allowedSet.has(item)) {
+    if (
+      typeof item !== 'string' ||
+      excludedIds.has(item) ||
+      !allowedSet.has(item)
+    ) {
       rejectedCount += 1;
       return;
     }

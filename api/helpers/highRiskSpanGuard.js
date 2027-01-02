@@ -1,21 +1,326 @@
 'use strict';
 
-const NEGATION = /唔好|不要|毋須|毋须|沒有|没有|停\s*止|禁\s*止|避\s*免|拒\s*[绝絕]|[冇沒没別别唔不未無无勿莫忌免非否咪毋]|\b(?:not|no|don['’]t|never)\b/i;
-const MEDICATION = /[药藥]|胰[岛島]素|阿司匹林|布洛芬|对乙酰氨基酚|對乙醯氨基酚|二甲双胍|二甲雙胍|阿莫西林|青霉素|抗生素|维生素|維生素|處方|处方|剂量|劑量|服用|注射|停服|加量|减量|減量/;
+const NEGATION_PATTERN =
+  "唔好|不要|不用|毋須|毋须|沒有|没有|停\\s*止|禁\\s*止|避\\s*免|拒\\s*[绝絕]|[冇沒没別别唔不未無无勿莫忌免非否咪毋]|\\b(?:not|no|don['’]t|never)\\b";
+const NEGATION = new RegExp(NEGATION_PATTERN, 'i');
+const NEGATION_GLOBAL = new RegExp(NEGATION_PATTERN, 'gi');
+const DANGLING_NEGATION_END_RE = /(?:不要|不用|没有|停止|禁止|避免|拒绝|[不没未无别勿莫忌免非否毋])$/;
+
+// Polite / idiomatic / lexical expressions that contain negation characters
+// (e.g. 唔该, 唔好意思, 冇问题, 没关系, 猫咪) without carrying negation polarity.
+const NON_NEGATION_FIXED_TERMS = [
+  '唔好意思',
+  '不好意思',
+  '唔使客气',
+  '唔使客氣',
+  '唔驶客气',
+  '唔駛客氣',
+  '不用客气',
+  '没有问题',
+  '唔该晒',
+  '唔該晒',
+  '唔该你',
+  '唔該你',
+  '唔紧要',
+  '唔緊要',
+  '冇问题',
+  '冇問題',
+  '冇相干',
+  '没问题',
+  '没关系',
+  '没事儿',
+  '不要紧',
+  '不碍事',
+  '不客气',
+  '不用谢',
+  '对不起',
+  '对唔住',
+  '對唔住',
+  '尿不湿',
+  '无障碍',
+  '咪高峰',
+  '唔该',
+  '唔該',
+  '冇事',
+  '冇嘢',
+  '别针',
+  '別針',
+  '别人',
+  '别的',
+  '别处',
+  '特别',
+  '区别',
+  '分别',
+  '识别',
+  '告别',
+  '猫咪',
+  '貓咪',
+  '咪咪',
+  '妈咪',
+  '媽咪',
+  '咪表',
+  '不丹',
+  '勿忘我',
+  '未来',
+  '未成年'
+].sort((a, b) => b.length - a.length);
+
+const NON_NEGATION_FIXED_RE = new RegExp(NON_NEGATION_FIXED_TERMS.join('|'), 'g');
+
+const MEDICATION_PATTERN =
+  '阿司匹林|布洛芬|对乙酰氨基酚|對乙醯氨基酚|二甲双胍|二甲雙胍|阿莫西林|青霉素|抗生素|维生素|維生素|胰[岛島]素|降压药|降壓藥|止痛药|止痛藥|退烧药|退燒藥|感冒药|感冒藥|消炎药|消炎藥|口服药|口服藥|药片|藥片|药丸|藥丸|药物|藥物|胶囊|膠囊|處方|处方|剂量|劑量|服用|注射|停服|加量|减量|減量|[药藥]';
+const MEDICATION = new RegExp(MEDICATION_PATTERN);
+const MEDICATION_GLOBAL = new RegExp(MEDICATION_PATTERN, 'g');
+
 const DOSE_UNIT = '(?:毫克|毫[升昇]|微克|克|[μµ]g|mcg|mg|ml|片|粒|顆|颗|滴|錠|锭|單位|单位)';
 const UNIT = DOSE_UNIT + '|公斤|千克|厘米|升|杯|次|小[時时]|分鐘|分钟|秒|[點点]|天|日|週|周|個|个|碗|瓶|口|毫[米秒]|%';
 const NUMBER = '[+-]?(?:\\d+(?:[.,]\\d+)?(?::\\d{2})?|[零〇一二兩两俩倆三四五六七八九十廿百千万萬亿億壹贰貳叁參半]+(?:[點点][零〇一二兩两三四五六七八九]+)?)';
+
+// Protect fixed expressions (like 唔好意思, 唔该, 猫咪) BEFORE replacing 唔好/唔/咪
+// so polite or lexical phrases are never mangled into 不要意思 / 不要.
 const EQUIVALENTS = {
-  唔好: '不要', 別: '不要', 别: '不要', 冇: '没', 沒: '没', 沒有: '没', 没有: '没',
-  唔: '不', 飲: '喝', 饮: '喝', 食: '吃', 佢: '他', 嘅: '的', 藥: '药',
-  兩: '两', 顆: '颗', 時: '时', 點: '点', 昇: '升', 個: '个', 錠: '锭',
-  '毫克': 'mg', '毫升': 'ml', '毫昇': 'ml', '微克': 'mcg', 'μg': 'mcg'
+  唔好意思: '不好意思',
+  唔该晒: '请',
+  唔該晒: '请',
+  唔该你: '请',
+  唔該你: '请',
+  唔该: '请',
+  唔該: '请',
+  唔使客气: '不用客气',
+  唔使客氣: '不用客气',
+  唔驶客气: '不用客气',
+  唔駛客氣: '不用客气',
+  唔使: '不用',
+  唔驶: '不用',
+  唔駛: '不用',
+  唔系: '不是',
+  唔係: '不是',
+  唔好: '不要',
+  没有: '没',
+  沒有: '没',
+  冇问题: '没问题',
+  冇問題: '没问题',
+  猫咪: '猫咪',
+  貓咪: '猫咪',
+  咪咪: '咪咪',
+  妈咪: '妈妈',
+  媽咪: '妈妈',
+  咪表: '咪表',
+  咪高峰: '咪高峰',
+  别针: '别针',
+  別針: '别针',
+  别人: '别人',
+  别的: '别的',
+  别处: '别处',
+  特别: '特别',
+  区别: '区别',
+  分别: '分别',
+  识别: '识别',
+  告别: '告别',
+  而家: '现在',
+  听日: '明天',
+  聽日: '明天',
+  寻日: '昨天',
+  尋日: '昨天',
+  琴日: '昨天',
+  今日: '今天',
+  听晚: '明晚',
+  聽晚: '明晚',
+  寻晚: '昨晚',
+  尋晚: '昨晚',
+  琴晚: '昨晚',
+  头先: '刚才',
+  頭先: '刚才',
+  阵间: '一会儿',
+  陣間: '一会儿',
+  我哋: '我们',
+  我地: '我们',
+  你哋: '你们',
+  你地: '你们',
+  佢哋: '他们',
+  佢地: '他们',
+  洗手間: '洗手间',
+  輪椅: '轮椅',
+  冻水: '冷水',
+  凍水: '冷水',
+  毫克: 'mg',
+  毫升: 'ml',
+  毫昇: 'ml',
+  微克: 'mcg',
+  'μg': 'mcg',
+  別: '不要',
+  别: '不要',
+  咪: '不要',
+  冇: '没',
+  沒: '没',
+  唔: '不',
+  飲: '喝',
+  饮: '喝',
+  食: '吃',
+  佢: '他',
+  嘅: '的',
+  藥: '药',
+  兩: '两',
+  顆: '颗',
+  時: '时',
+  點: '点',
+  昇: '升',
+  個: '个',
+  錠: '锭',
+  攞: '拿',
+  畀: '给',
+  凍: '冷',
+  嘢: '东西',
+  幫: '帮',
+  間: '间',
+  問: '问',
+  題: '题',
+  咗: '了'
 };
-const SURFACE_EQUIVALENTS = /唔好|沒有|没有|毫克|毫[升昇]|微克|μg|[別别冇沒唔飲饮食佢嘅藥兩顆時點昇個錠]/g;
+
+const SURFACE_EQUIVALENTS = new RegExp(
+  Object.keys(EQUIVALENTS)
+    .sort((a, b) => b.length - a.length)
+    .map(key => key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|'),
+  'g'
+);
+
 const SINGLE_NUMERALS = '零一二三四五六七八九';
 const NUMBER_ONLY = new RegExp(`^${NUMBER}$`);
 const DOSE = new RegExp(NUMBER + DOSE_UNIT);
 const QUANTITY = new RegExp(`⟦p\\d+⟧|(${NUMBER})(${UNIT})|[+-]?\\d+(?:[.,]\\d+)?(?::\\d{2})?`, 'g');
+const CLAUSE_SPLIT_RE = /[，。!！；;、]+|(?<!\d)[,.]|[,.](?!\d)/;
+
+// Time expressions (canonicalized so dialect synonyms match while distinct times never do)
+const TIME_MAP = {
+  今天: '今天',
+  今日: '今天',
+  明天: '明天',
+  明日: '明天',
+  昨天: '昨天',
+  昨日: '昨天',
+  后天: '后天',
+  後天: '后天',
+  后日: '后天',
+  後日: '后天',
+  前天: '前天',
+  前日: '前天',
+  今晚: '今晚',
+  今夜: '今晚',
+  明晚: '明晚',
+  明夜: '明晚',
+  昨晚: '昨晚',
+  昨夜: '昨晚',
+  今早: '今早',
+  明早: '明早',
+  昨早: '昨早',
+  早上: '早上',
+  早晨: '早上',
+  清晨: '早上',
+  上午: '上午',
+  中午: '中午',
+  下午: '下午',
+  傍晚: '傍晚',
+  晚上: '晚上',
+  夜间: '晚上',
+  夜里: '晚上',
+  半夜: '半夜',
+  凌晨: '半夜',
+  现在: '现在',
+  如今: '现在',
+  目前: '现在',
+  刚才: '刚才',
+  刚刚: '刚才',
+  一会儿: '一会儿',
+  一会: '一会儿',
+  稍后: '一会儿',
+  待会: '一会儿',
+  待会儿: '一会儿',
+  等会: '一会儿',
+  等会儿: '一会儿',
+  马上: '马上',
+  立刻: '马上',
+  立即: '马上',
+  以前: '以前',
+  之前: '以前',
+  以后: '以后',
+  之后: '以后',
+  饭前: '饭前',
+  餐前: '饭前',
+  饭后: '饭后',
+  餐后: '饭后',
+  睡前: '睡前',
+  晨起: '晨起',
+  每天: '每天',
+  每日: '每天',
+  每周: '每周',
+  每週: '每周',
+  每月: '每月'
+};
+
+const TIME_PATTERN = new RegExp(
+  `(?:星期|礼拜|禮拜|周)[一二三四五六日天]|${Object.keys(TIME_MAP)
+    .sort((a, b) => b.length - a.length)
+    .join('|')}`,
+  'g'
+);
+
+// Person / role tokens (canonicalized; ordered sequence protects subject/recipient inversion)
+const PERSON_MAP = {
+  我们: '我们',
+  你们: '你们',
+  您们: '你们',
+  他们: '他们',
+  她们: '他们',
+  咱们: '咱们',
+  大家: '大家',
+  别人: '别人',
+  其他人: '别人',
+  爸爸: '爸爸',
+  父亲: '爸爸',
+  老爸: '爸爸',
+  妈妈: '妈妈',
+  母亲: '妈妈',
+  老妈: '妈妈',
+  爷爷: '爷爷',
+  阿爷: '爷爷',
+  奶奶: '奶奶',
+  阿嫲: '奶奶',
+  外公: '外公',
+  姥爷: '外公',
+  外婆: '外婆',
+  姥姥: '外婆',
+  哥哥: '哥哥',
+  姐姐: '姐姐',
+  弟弟: '弟弟',
+  妹妹: '妹妹',
+  儿子: '儿子',
+  女儿: '女儿',
+  丈夫: '丈夫',
+  老公: '丈夫',
+  老伴: '老伴',
+  妻子: '妻子',
+  老婆: '妻子',
+  医生: '医生',
+  护士: '护士',
+  护工: '护工',
+  老师: '老师',
+  朋友: '朋友',
+  家人: '家人',
+  您: '你',
+  你: '你',
+  我: '我',
+  他: '他',
+  她: '她'
+};
+
+const PERSON_PATTERN = new RegExp(
+  `⟦p\\d+⟧|${Object.keys(PERSON_MAP)
+    .sort((a, b) => b.length - a.length)
+    .join('|')}`,
+  'g'
+);
 
 function canonicalQuantity(amount, unit) {
   const digit = SINGLE_NUMERALS.indexOf(amount);
@@ -24,18 +329,72 @@ function canonicalQuantity(amount, unit) {
 }
 
 function normalizeSpans(text) {
-  return text.normalize('NFKC').toLowerCase()
+  return String(text || '')
+    .normalize('NFKC')
+    .toLowerCase()
     .replace(/^\s*(?:我的意思是|我想表达的是)\s*[:：]/, '')
     .replace(SURFACE_EQUIVALENTS, match => EQUIVALENTS[match] || match);
 }
 
+function stripNonNegationFixedTerms(text) {
+  return String(text || '').replace(NON_NEGATION_FIXED_RE, ' ');
+}
+
+function extractNegationTokens(clause) {
+  const masked = stripNonNegationFixedTerms(clause);
+  const matches = masked.match(NEGATION_GLOBAL) || [];
+  return matches.map(token => token.replace(/\s+/g, ''));
+}
+
+function extractMedicationTerms(compact) {
+  const matches = compact.match(MEDICATION_GLOBAL) || [];
+  return matches.map(term => term.replace(/藥/g, '药').replace(/劑/g, '剂').replace(/處/g, '处').replace(/減/g, '减').replace(/島/g, '岛').replace(/維/g, '维').replace(/雙/g, '双').replace(/對/g, '对').replace(/醯/g, '酰'));
+}
+
+function extractTimeTokens(compact) {
+  const matches = compact.match(TIME_PATTERN) || [];
+  return matches.map(token => {
+    if (/^(?:星期|礼拜|禮拜|周)/.test(token)) {
+      const day = token.slice(-1).replace('天', '日');
+      return `周${day}`;
+    }
+    return TIME_MAP[token] || token;
+  });
+}
+
+function extractPersonTokens(compact) {
+  const masked = stripNonNegationFixedTerms(compact);
+  const matches = masked.match(PERSON_PATTERN) || [];
+  return matches.map(token => (token.startsWith('⟦') ? token : PERSON_MAP[token] || token));
+}
+
+function extractQuantityBindings(canonicalClause) {
+  const bindings = [];
+  const regex = new RegExp(`⟦p\\d+⟧|(${NUMBER})(${UNIT})([\\u4e00-\\u9fff]{0,2})`, 'g');
+  let match;
+  while ((match = regex.exec(canonicalClause)) !== null) {
+    if (match[0].startsWith('⟦')) continue;
+    const qty = canonicalQuantity(match[1], match[2]);
+    const rawTarget = (match[3] || '').replace(/^[的和与及再就又把被给]/, '');
+    bindings.push(rawTarget ? `${qty}:${rawTarget[0]}` : qty);
+  }
+  return bindings;
+}
+
 function extractHighRiskSpans(text) {
   const normalized = normalizeSpans(text);
-  const clauses = normalized.split(/[，。!！；;、]+|(?<!\d)[,.]|[,.](?!\d)/).filter(Boolean);
+  const clauses = normalized.split(CLAUSE_SPLIT_RE).filter(Boolean);
+  const canonicalClauses = [];
   const negations = [];
+  const clauseNegationCounts = [];
   const medication = [];
+  const medicationTerms = [];
   const quantities = [];
   const quantityScopes = [];
+  const clauseQuantityBindings = [];
+  const times = [];
+  const persons = [];
+
   for (const clause of clauses) {
     const scopesBefore = quantities.length;
     const compact = clause.replace(/\s+/g, '');
@@ -45,28 +404,203 @@ function extractHighRiskSpans(text) {
       quantities.push(value);
       return value;
     });
-    if (quantities.length === scopesBefore && NUMBER_ONLY.test(compact)) quantities.push(compact);
-    if (quantities.length > scopesBefore) quantityScopes.push(canonical);
-    if (NEGATION.test(clause)) negations.push(canonical);
+    canonicalClauses.push(canonical);
+
+    if (quantities.length === scopesBefore && NUMBER_ONLY.test(compact)) {
+      quantities.push(compact);
+    }
+    if (quantities.length > scopesBefore) {
+      quantityScopes.push(canonical);
+    }
+    const clauseQuantitiesCount = quantities.length - scopesBefore;
+    if (clauseQuantitiesCount >= 2) {
+      clauseQuantityBindings.push(...extractQuantityBindings(canonical));
+    }
+
+    const clauseNegs = extractNegationTokens(clause);
+    clauseNegationCounts.push(clauseNegs.length);
+    if (clauseNegs.length > 0) negations.push(canonical);
+
+    const clauseMeds = extractMedicationTerms(compact);
+    if (clauseMeds.length > 0) medicationTerms.push(...clauseMeds);
     if (MEDICATION.test(compact) || DOSE.test(compact)) medication.push(canonical);
+
+    times.push(...extractTimeTokens(compact));
+    persons.push(...extractPersonTokens(compact));
   }
-  return { negations, medication, quantities, quantityScopes };
+
+  return {
+    canonicalClauses,
+    negations,
+    clauseNegationCounts,
+    medication,
+    medicationTerms,
+    quantities,
+    quantityScopes,
+    clauseQuantityBindings,
+    times,
+    persons
+  };
 }
 
-function guardHighRiskSpans(sourceText, candidateText) {
+function arraysEqual(left, right) {
+  return (
+    left.length === right.length &&
+    left.every((item, index) => item === right[index])
+  );
+}
+
+function isSafeClauseRefinement(source, candidate) {
+  if (!arraysEqual(source.quantities, candidate.quantities)) return false;
+  if (!arraysEqual(source.times, candidate.times)) return false;
+  if (!arraysEqual(source.persons, candidate.persons)) return false;
+  if (candidate.canonicalClauses.length <= source.canonicalClauses.length) {
+    return false;
+  }
+
+  // Every source clause must equal a contiguous concatenation of 1+ candidate
+  // clauses in exact order, and no split boundary may leave a dangling negation
+  // marker separated from its predicate (e.g. "不要，吃药").
+  let candIdx = 0;
+  for (const srcClause of source.canonicalClauses) {
+    let combined = '';
+    const parts = [];
+    while (candIdx < candidate.canonicalClauses.length && combined.length < srcClause.length) {
+      const part = candidate.canonicalClauses[candIdx];
+      combined += part;
+      parts.push(part);
+      candIdx += 1;
+    }
+    if (combined !== srcClause) return false;
+    if (parts.length > 1) {
+      for (let i = 0; i < parts.length - 1; i += 1) {
+        const maskedPart = stripNonNegationFixedTerms(parts[i]).trim();
+        if (DANGLING_NEGATION_END_RE.test(maskedPart)) return false;
+      }
+    }
+  }
+  return candIdx === candidate.canonicalClauses.length;
+}
+
+function countMap(items) {
+  const counts = new Map();
+  for (const item of items) {
+    counts.set(item, (counts.get(item) || 0) + 1);
+  }
+  return counts;
+}
+
+function preservesClarificationPersons(sourcePersons, candidatePersons) {
+  const srcCounts = countMap(sourcePersons);
+  const candCounts = countMap(candidatePersons);
+  for (const [person, count] of srcCounts.entries()) {
+    if ((candCounts.get(person) || 0) < count) return false;
+  }
+  for (const [person, count] of candCounts.entries()) {
+    const srcCount = srcCounts.get(person) || 0;
+    if (count > srcCount) {
+      // Allow adding speaker '我' only in directional templates like "妈妈给水" -> "我给妈妈水"
+      if (person !== '我' || srcCount > 0 || count > 1) return false;
+    }
+  }
+  return true;
+}
+
+function preservesOmniSummaryPersons(sourcePersons, candidatePersons) {
+  // Telegraphic audio summaries may omit implicit first-person '我' (e.g.
+  // "麻烦帮我叫一下医生" -> "请叫医生"), but must never substitute people,
+  // drop named/third-party roles, or invert relative role order.
+  if (arraysEqual(sourcePersons, candidatePersons)) return true;
+  const nonSelfSource = sourcePersons.filter(person => person !== '我');
+  const nonSelfCandidate = candidatePersons.filter(person => person !== '我');
+  if (!arraysEqual(nonSelfSource, nonSelfCandidate)) return false;
+  // Also verify candidatePersons is an ordered subsequence of sourcePersons
+  let srcIdx = 0;
+  for (const person of candidatePersons) {
+    while (srcIdx < sourcePersons.length && sourcePersons[srcIdx] !== person) {
+      srcIdx += 1;
+    }
+    if (srcIdx >= sourcePersons.length) return false;
+    srcIdx += 1;
+  }
+  return true;
+}
+
+function guardHighRiskSpans(sourceText, candidateText, options = {}) {
+  const mode = options && options.mode ? options.mode : 'strict';
   const source = extractHighRiskSpans(sourceText);
   const candidate = extractHighRiskSpans(candidateText);
   const violations = [];
-  for (const [key, code] of [
-    ['negations', 'NEGATION_SCOPE_CHANGED'],
-    ['medication', 'MEDICATION_SPAN_CHANGED'],
-    ['quantityScopes', 'QUANTITY_OR_UNIT_CHANGED']
-  ]) {
-    if (source[key].length !== candidate[key].length ||
-      source[key].some((span, index) => span !== candidate[key][index])) {
-      violations.push(code);
+
+  if (mode === 'clarification') {
+    const srcNegTotal = source.clauseNegationCounts.reduce((a, b) => a + b, 0);
+    const candNegTotal = candidate.clauseNegationCounts.reduce((a, b) => a + b, 0);
+    if (srcNegTotal !== candNegTotal) {
+      violations.push('NEGATION_SCOPE_CHANGED');
+    }
+    if (!arraysEqual(source.medicationTerms, candidate.medicationTerms)) {
+      violations.push('MEDICATION_SPAN_CHANGED');
+    }
+    if (!arraysEqual(source.quantities, candidate.quantities)) {
+      violations.push('QUANTITY_OR_UNIT_CHANGED');
+    }
+    if (!arraysEqual(source.times, candidate.times)) {
+      violations.push('TIME_SPAN_CHANGED');
+    }
+    if (!preservesClarificationPersons(source.persons, candidate.persons)) {
+      violations.push('PERSON_ROLE_CHANGED');
+    }
+  } else if (mode === 'dialect') {
+    const sameClauseShape =
+      source.clauseNegationCounts.length === candidate.clauseNegationCounts.length;
+    const negMatches = sameClauseShape
+      ? arraysEqual(source.clauseNegationCounts, candidate.clauseNegationCounts)
+      : source.clauseNegationCounts.reduce((a, b) => a + b, 0) ===
+          candidate.clauseNegationCounts.reduce((a, b) => a + b, 0) &&
+        source.negations.length === candidate.negations.length;
+    if (!negMatches) {
+      violations.push('NEGATION_SCOPE_CHANGED');
+    }
+    if (!arraysEqual(source.medicationTerms, candidate.medicationTerms)) {
+      violations.push('MEDICATION_SPAN_CHANGED');
+    }
+    if (
+      !arraysEqual(source.quantities, candidate.quantities) ||
+      !arraysEqual(source.clauseQuantityBindings, candidate.clauseQuantityBindings)
+    ) {
+      violations.push('QUANTITY_OR_UNIT_CHANGED');
+    }
+    if (!arraysEqual(source.times, candidate.times)) {
+      violations.push('TIME_SPAN_CHANGED');
+    }
+    if (!arraysEqual(source.persons, candidate.persons)) {
+      violations.push('PERSON_ROLE_CHANGED');
+    }
+  } else {
+    const safeCommaRefinement = isSafeClauseRefinement(source, candidate);
+    if (!safeCommaRefinement) {
+      for (const [key, code] of [
+        ['negations', 'NEGATION_SCOPE_CHANGED'],
+        ['medication', 'MEDICATION_SPAN_CHANGED'],
+        ['quantityScopes', 'QUANTITY_OR_UNIT_CHANGED']
+      ]) {
+        if (!arraysEqual(source[key], candidate[key])) {
+          violations.push(code);
+        }
+      }
+    }
+    if (source.times.length > 0 && !arraysEqual(source.times, candidate.times)) {
+      violations.push('TIME_SPAN_CHANGED');
+    }
+    const personOk =
+      mode === 'omni'
+        ? preservesOmniSummaryPersons(source.persons, candidate.persons)
+        : arraysEqual(source.persons, candidate.persons);
+    if (!personOk) {
+      violations.push('PERSON_ROLE_CHANGED');
     }
   }
+
   return violations.length
     ? { passed: false, guardStatus: 'blocked_reverted', violations, safeText: sourceText }
     : { passed: true, guardStatus: 'passed', violations, safeText: candidateText };

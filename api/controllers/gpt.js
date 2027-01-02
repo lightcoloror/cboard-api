@@ -1,7 +1,10 @@
 const { createPictogramAssetIdentity } = require('../helpers/pictogramAssetIdentity');
 const { createTwoTierPictogramPipeline } = require('../helpers/pictogramRegenPipeline');
 const { guardHighRiskSpans } = require('../helpers/highRiskSpanGuard');
-const { createCommunicationAi } = require('../helpers/communicationAi');
+const {
+  createCommunicationAi,
+  isLocalOfflineClarificationRequest
+} = require('../helpers/communicationAi');
 const { validateResegmentSource } = require('../helpers/resegmentationContract');
 const {
   createCommunicationAiProvider,
@@ -14,9 +17,11 @@ const {
   createCommunicationPictogramGenerationProvider
 } = require('../helpers/communicationPictogramGenerationProvider');
 const {
+  assertAiAllowlisted,
   createDailyBudgetGuard,
   getBudgetHealthSummary,
-  resolveCommunicationAiBudgetPolicy
+  resolveCommunicationAiBudgetPolicy,
+  shouldEnforceDailyBudgetGuard
 } = require('../helpers/communicationAiBudgetPolicy');
 const {
   createCommunicationBackgroundRemovalProvider
@@ -177,7 +182,8 @@ function getCommunicationAi(
   req,
   resegmentRequestOptions,
   sentenceRequestOptions,
-  recommendRequestOptions
+  recommendRequestOptions,
+  hooks = {}
 ) {
   const provider = getCommunicationAiProvider();
   return provider
@@ -196,9 +202,41 @@ function getCommunicationAi(
           await req.assertCommunicationTurnActive?.();
           if (req.careUsage) req.careUsage.markProviderStarted();
         },
-        onUsage: event => recordCommunicationAiUsage(req, provider, event)
+        onUsage: async event => {
+          hooks.onUsageRecorded?.();
+          return recordCommunicationAiUsage(req, provider, event);
+        }
       })
     : null;
+}
+
+function reserveTextDailyBudget(req, { skipCount = false } = {}) {
+  const budgetPolicy = resolveCommunicationAiBudgetPolicy();
+  if (!shouldEnforceDailyBudgetGuard(budgetPolicy, 'text')) return null;
+  if (skipCount) {
+    assertAiAllowlisted(budgetPolicy, req && req.user && req.user.id);
+    return null;
+  }
+  return dailyBudgetGuard.reserve(budgetPolicy, {
+    userId: req && req.user && req.user.id,
+    kind: 'text'
+  });
+}
+
+async function releaseTokenQuotaOnFailure(req, error) {
+  const status = Number(error && error.status);
+  const isTimeout = Boolean(error && (error.isSoftTimeout || status === 504));
+  const isAborted = Boolean(error && (error.isAborted || status === 499));
+  if (!(isTimeout || isAborted || status === 429 || status === 502 || status === 503)) {
+    return;
+  }
+  const quotaService = req && req.communicationAiTokenQuotaService;
+  const reservation = req && req.communicationAiTokenQuotaReservation;
+  if (quotaService && reservation) {
+    await quotaService
+      .releaseReservation(reservation, { refundDaily: isTimeout || isAborted })
+      .catch(() => {});
+  }
 }
 
 function getCommunicationPictogramGenerationProvider() {
@@ -268,6 +306,7 @@ module.exports = {
   recognizeCommunicationImageText,
   recommendCommunicationTiles,
   resegmentCommunicationText,
+  resetDailyBudgetGuard: () => dailyBudgetGuard.reset(),
   synthesizeCommunicationSpeech,
   suggestCommunicationPictogramMetadata
 };
@@ -331,7 +370,7 @@ function getCommunicationAiHealth(req, res) {
     aiMonthlyTokenQuota: tokenQuota.monthlyTokens,
     aiTextTokenReservation: tokenQuota.textReservationTokens,
     aiImageTokenReservation: tokenQuota.imageReservationTokens,
-    ...getBudgetHealthSummary(budgetPolicy)
+    ...getBudgetHealthSummary(budgetPolicy, dailyBudgetGuard)
   });
 }
 
@@ -401,17 +440,26 @@ function setCommunicationPrivateResponseHeaders(res) {
 
 async function generateCommunicationSentences(req, res) {
   setCommunicationPrivateResponseHeaders(res);
+  let budgetTicket = null;
+  let usageRecorded = false;
   try {
     const options = resolveSentenceRequestOptions(
       process.env.AI_SENTENCE_REQUEST_OPTIONS, process.env.AI_RESEGMENT_REQUEST_OPTIONS
     );
-    const communicationAi = getCommunicationAi(req, undefined, options);
+    const communicationAi = getCommunicationAi(req, undefined, options, undefined, {
+      onUsageRecorded: () => {
+        usageRecorded = true;
+      }
+    });
     if (!communicationAi) {
       return sendCommunicationAiError(res, {
         status: 503,
         message: 'Communication AI is not configured'
       });
     }
+    budgetTicket = reserveTextDailyBudget(req, {
+      skipCount: isLocalOfflineClarificationRequest(req && req.body)
+    });
     await req.assertCommunicationTurnActive?.();
     const result = await communicationAi.generateSentenceCandidates(process.env.CARE_NEXT_ENABLED === 'true'
         ? {
@@ -426,7 +474,11 @@ async function generateCommunicationSentences(req, res) {
     await req.assertCommunicationTurnActive?.();
     return res.status(200).json(result);
   } catch (error) {
+    if (budgetTicket && !usageRecorded) dailyBudgetGuard.refund(budgetTicket);
+    await releaseTokenQuotaOnFailure(req, error);
     return sendCommunicationAiError(res, error);
+  } finally {
+    if (budgetTicket) dailyBudgetGuard.releaseConcurrency(budgetTicket);
   }
 }
 
@@ -577,34 +629,48 @@ async function recommendCommunicationTiles(req, res) {
       message: 'candidates must contain at least 1 valid tile entry'
     });
   }
+  let budgetTicket = null;
+  let usageRecorded = false;
   try {
     const options = resolveRecommendRequestOptions(
       process.env.AI_RECOMMEND_REQUEST_OPTIONS,
       process.env.AI_RESEGMENT_REQUEST_OPTIONS
     );
-    const communicationAi = getCommunicationAi(req, undefined, undefined, options);
+    const communicationAi = getCommunicationAi(req, undefined, undefined, options, {
+      onUsageRecorded: () => {
+        usageRecorded = true;
+      }
+    });
     if (!communicationAi) {
       return sendCommunicationAiError(res, {
         status: 503,
         message: 'Communication AI is not configured'
       });
     }
+    budgetTicket = reserveTextDailyBudget(req);
     await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await communicationAi.recommendTiles(req.body);
+    if (budgetTicket && !usageRecorded) dailyBudgetGuard.refund(budgetTicket);
     await req.assertCommunicationTurnActive?.();
     return res.status(200).json(result);
   } catch (error) {
+    if (budgetTicket && !usageRecorded) dailyBudgetGuard.refund(budgetTicket);
     const isTimeout = Boolean(error && (error.isSoftTimeout || error.status === 504));
     const status = Number(error && error.status);
+    const isBudgetGuardRejection = Boolean(
+      error &&
+        typeof error.code === 'string' &&
+        (error.code === 'AI_ALLOWLIST_REQUIRED' ||
+          error.code === 'AI_CONCURRENCY_LIMIT_EXCEEDED' ||
+          error.code === 'AI_DAILY_TEXT_LIMIT_EXCEEDED' ||
+          error.code === 'AI_DAILY_COST_CAP_EXCEEDED')
+    );
+    if (isBudgetGuardRejection) {
+      return sendCommunicationAiError(res, error);
+    }
+    await releaseTokenQuotaOnFailure(req, error);
     if (isTimeout || status === 429 || status === 503) {
-      const quotaService = req.communicationAiTokenQuotaService;
-      const reservation = req.communicationAiTokenQuotaReservation;
-      if (quotaService && reservation) {
-        await quotaService
-          .releaseReservation(reservation, { refundDaily: isTimeout })
-          .catch(() => {});
-      }
       const degradedStatus = isTimeout ? 504 : status;
       const degradedReason = isTimeout
         ? 'timeout'
@@ -640,6 +706,8 @@ async function recommendCommunicationTiles(req, res) {
       });
     }
     return sendCommunicationAiError(res, error);
+  } finally {
+    if (budgetTicket) dailyBudgetGuard.releaseConcurrency(budgetTicket);
   }
 }
 
@@ -659,27 +727,44 @@ async function resegmentCommunicationText(req, res) {
       message: 'Unsupported resegmentation contract'
     });
   }
+  let budgetTicket = null;
+  let usageRecorded = false;
   try {
     const options = resolveResegmentRequestOptions(process.env.AI_RESEGMENT_REQUEST_OPTIONS);
-    const communicationAi = getCommunicationAi(req, options);
+    const communicationAi = getCommunicationAi(req, options, undefined, undefined, {
+      onUsageRecorded: () => {
+        usageRecorded = true;
+      }
+    });
     if (!communicationAi) {
       return sendCommunicationAiError(res, {
         status: 503,
         message: 'Communication AI is not configured'
       });
     }
+    budgetTicket = reserveTextDailyBudget(req);
     await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await communicationAi.resegmentText(req.body);
     await req.assertCommunicationTurnActive?.();
     return res.status(200).json(result);
   } catch (error) {
+    if (budgetTicket && !usageRecorded) dailyBudgetGuard.refund(budgetTicket);
+    await releaseTokenQuotaOnFailure(req, error);
     return sendCommunicationAiError(res, error);
+  } finally {
+    if (budgetTicket) dailyBudgetGuard.releaseConcurrency(budgetTicket);
   }
 }
 
 async function normalizeCommunicationDialectText(req, res) {
-  const communicationAi = getCommunicationAi(req);
+  let budgetTicket = null;
+  let usageRecorded = false;
+  const communicationAi = getCommunicationAi(req, undefined, undefined, undefined, {
+    onUsageRecorded: () => {
+      usageRecorded = true;
+    }
+  });
   if (!communicationAi) {
     return sendCommunicationAiError(res, {
       status: 503,
@@ -688,6 +773,7 @@ async function normalizeCommunicationDialectText(req, res) {
   }
 
   try {
+    budgetTicket = reserveTextDailyBudget(req);
     await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();
     const result = await communicationAi.normalizeDialectText(req.body);
@@ -695,7 +781,11 @@ async function normalizeCommunicationDialectText(req, res) {
     setCommunicationPrivateResponseHeaders(res);
     return res.status(200).json(result);
   } catch (error) {
+    if (budgetTicket && !usageRecorded) dailyBudgetGuard.refund(budgetTicket);
+    await releaseTokenQuotaOnFailure(req, error);
     return sendCommunicationAiError(res, error);
+  } finally {
+    if (budgetTicket) dailyBudgetGuard.releaseConcurrency(budgetTicket);
   }
 }
 
@@ -898,6 +988,7 @@ async function editPhrase(req, res) {
       message: 'AI returned no edited phrase'
     });
   } catch (error) {
+    await releaseTokenQuotaOnFailure(req, error);
     return sendCommunicationAiError(res, error);
   }
 }

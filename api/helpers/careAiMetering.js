@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const { fail } = require('./carePolicy');
 const { normalizeSentenceLabels } = require('./communicationAi');
 const { guardHighRiskSpans } = require('./highRiskSpanGuard');
+const { buildExpressionClarificationChoices } = require('./phraseSuggestions');
 const { normalizeResegmentResponse } = require('./resegmentationContract');
 const REPLAYABLE_OPERATIONS = new Set(['generateCommunicationSentences', 'resegmentCommunicationText']);
 
@@ -34,10 +35,39 @@ function replayableResponse(operation, status, body, input) {
         (text !== sourceText && Array.from(text).length > 120))) fail(503, 'AI_RESPONSE_NOT_PERSISTABLE');
 
   // Receipts written before the span guard are checked against the original request on replay.
-  const checks = body.candidates.map(candidate => guardHighRiskSpans(sourceText, candidate));
+  const labels = normalizeSentenceLabels(input);
+  const clarification = Boolean(input && input.candidateMode === 'clarification');
+  const allowedClarifications = clarification
+    ? new Set(
+        buildExpressionClarificationChoices(labels).map(item =>
+          String(item || '')
+            .trim()
+            .replace(/\s+/g, '')
+            .replace(/[。.]$/, '')
+        )
+      )
+    : null;
+  const checks = body.candidates.map(candidate => {
+    if (clarification) {
+      const key = String(candidate || '')
+        .trim()
+        .replace(/\s+/g, '')
+        .replace(/[。.]$/, '');
+      if (allowedClarifications.has(key)) {
+        return guardHighRiskSpans(sourceText, candidate, { mode: 'clarification' });
+      }
+    }
+    return guardHighRiskSpans(sourceText, candidate);
+  });
   const violations = new Set(checks.flatMap(check => check.violations));
   if (body.guardStatus === 'blocked_reverted' && Array.isArray(body.violations)) {
-    for (const code of ['NEGATION_SCOPE_CHANGED', 'MEDICATION_SPAN_CHANGED', 'QUANTITY_OR_UNIT_CHANGED']) {
+    for (const code of [
+      'NEGATION_SCOPE_CHANGED',
+      'MEDICATION_SPAN_CHANGED',
+      'QUANTITY_OR_UNIT_CHANGED',
+      'TIME_SPAN_CHANGED',
+      'PERSON_ROLE_CHANGED'
+    ]) {
       if (body.violations.includes(code)) violations.add(code);
     }
   }

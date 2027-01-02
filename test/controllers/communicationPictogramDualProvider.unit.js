@@ -96,6 +96,7 @@ describe('Dual-provider text/image (DashScope + Volcengine Seedream) and CNY 5/d
       savedEnv[k] = process.env[k];
       delete process.env[k];
     });
+    gptController.resetDailyBudgetGuard();
   });
 
   afterEach(function() {
@@ -103,6 +104,7 @@ describe('Dual-provider text/image (DashScope + Volcengine Seedream) and CNY 5/d
       if (savedEnv[k] === undefined) delete process.env[k];
       else process.env[k] = savedEnv[k];
     });
+    gptController.resetDailyBudgetGuard();
   });
 
   it('resolves DashScope Qwen and Volcengine Ark text configs explicitly and fails closed on unknown provider', function() {
@@ -738,7 +740,11 @@ describe('Dual-provider text/image (DashScope + Volcengine Seedream) and CNY 5/d
       aiMaxConcurrency: 1,
       aiAllowlistEnabled: true,
       aiAllowlistCount: 2,
-      aiBudgetHardCapValid: true
+      aiBudgetHardCapValid: true,
+      aiDailyTextUsedCount: 0,
+      aiDailyImageUsedCount: 0,
+      aiDailyEstimatedSpentCny: 0,
+      aiActiveConcurrency: 0
     });
   });
 
@@ -809,5 +815,120 @@ describe('Dual-provider text/image (DashScope + Volcengine Seedream) and CNY 5/d
 
     expect(harness.value.statusCode).to.equal(403);
     expect(harness.value.body.error.code).to.equal('AI_ALLOWLIST_REQUIRED');
+  });
+
+  it('enforces AI_ALLOWLIST and dailyBudgetGuard across all 4 text AI routes and exposes dynamic /health counters', async function() {
+    const nock = require('nock');
+    const origin = 'https://text-budget-guard.fixture.invalid';
+    process.env.AI_PROVIDER = 'openai-compatible';
+    process.env.AI_API_KEY = 'secret-budget-key';
+    process.env.AI_BASE_URL = origin + '/v1';
+    process.env.AI_MODEL = 'fixture-text';
+    process.env.AI_BUDGET_TIER = 'low-5cny-day';
+    process.env.AI_ALLOWLIST_ENABLED = 'true';
+    process.env.AI_ALLOWLIST_USER_IDS = 'approved-text-user';
+    process.env.AI_DAILY_TEXT_MAX_COUNT = '4';
+    process.env.AI_MAX_CONCURRENCY = '1';
+    process.env.AI_ESTIMATED_COST_PER_TEXT_CNY = '0.005';
+
+    const originalSettle = communicationAiUsage.settleAndRecordCommunicationAiUsage;
+    communicationAiUsage.settleAndRecordCommunicationAiUsage = async () => {};
+
+    try {
+      const textRoutes = [
+        {
+          name: 'resegment',
+          fn: gptController.resegmentCommunicationText,
+          body: { text: '我想喝水' },
+          reply: '{"tokens":["我","想","喝水"]}'
+        },
+        {
+          name: 'sentences',
+          fn: gptController.generateCommunicationSentences,
+          body: { pictogramLabels: ['我', '喝水'] },
+          reply: '我喝水。'
+        },
+        {
+          name: 'recommend-tiles',
+          fn: gptController.recommendCommunicationTiles,
+          body: { candidates: [{ id: 't1', label: '喝水' }], selectedLabels: ['我'] },
+          reply: '{"tileIds":["t1"]}'
+        },
+        {
+          name: 'dialect',
+          fn: gptController.normalizeCommunicationDialectText,
+          body: { text: '我想饮水', dialect: 'cantonese' },
+          reply: '{"normalizedText":"我想喝水"}'
+        }
+      ];
+
+      // 1) Non-allowlisted user rejected with 403 on ALL 4 text routes (zero upstream calls)
+      for (const route of textRoutes) {
+        const h = createResponseHarness();
+        await route.fn({ body: route.body, user: { id: 'outsider-user' } }, h.response);
+        expect(h.value.statusCode, route.name).to.equal(403);
+        expect(h.value.body.error.code, route.name).to.equal('AI_ALLOWLIST_REQUIRED');
+      }
+
+      // 2) Pure local offline clarification for allowlisted user does NOT consume daily text count
+      const hLocal = createResponseHarness();
+      await gptController.generateCommunicationSentences(
+        {
+          body: {
+            pictogramLabels: ['我', '水'],
+            candidateMode: 'clarification',
+            context: { recentSentences: [] }
+          },
+          user: { id: 'approved-text-user' }
+        },
+        hLocal.response
+      );
+      expect(hLocal.value.statusCode).to.equal(200);
+      expect(hLocal.value.body.contextMode).to.equal('single-sentence');
+
+      const hHealthBefore = createResponseHarness();
+      gptController.getCommunicationAiHealth(null, hHealthBefore.response);
+      expect(hHealthBefore.value.body.aiDailyTextUsedCount).to.equal(0);
+      expect(hHealthBefore.value.body.aiDailyEstimatedSpentCny).to.equal(0);
+      expect(hHealthBefore.value.body.aiActiveConcurrency).to.equal(0);
+
+      // 3) Allowlisted user succeeds on all 4 routes and updates dynamic counters on /health
+      for (const route of textRoutes) {
+        const scope = nock(origin)
+          .post('/v1/chat/completions')
+          .reply(200, {
+            choices: [{ message: { content: route.reply }, finish_reason: 'stop' }],
+            usage: { total_tokens: 20 }
+          });
+        const h = createResponseHarness();
+        await route.fn({ body: route.body, user: { id: 'approved-text-user' } }, h.response);
+        expect(scope.isDone(), route.name).to.equal(true);
+        expect(h.value.statusCode, route.name).to.equal(200);
+      }
+
+      const hHealthAfter = createResponseHarness();
+      gptController.getCommunicationAiHealth(null, hHealthAfter.response);
+      expect(hHealthAfter.value.body).to.include({
+        aiDailyTextUsedCount: 4,
+        aiDailyImageUsedCount: 0,
+        aiDailyEstimatedSpentCny: 0.02,
+        aiActiveConcurrency: 0
+      });
+      const serialized = JSON.stringify(hHealthAfter.value.body);
+      expect(serialized).not.to.include('secret-budget-key');
+      expect(serialized).not.to.include('approved-text-user');
+
+      // 4) 5th text request hits AI_DAILY_TEXT_LIMIT_EXCEEDED (429) without calling upstream
+      const hCap = createResponseHarness();
+      await gptController.resegmentCommunicationText(
+        { body: { text: '我想喝水' }, user: { id: 'approved-text-user' } },
+        hCap.response
+      );
+      expect(hCap.value.statusCode).to.equal(429);
+      expect(hCap.value.body.error.code).to.equal('AI_DAILY_TEXT_LIMIT_EXCEEDED');
+    } finally {
+      communicationAiUsage.settleAndRecordCommunicationAiUsage = originalSettle;
+      nock.cleanAll();
+    }
   });
 });

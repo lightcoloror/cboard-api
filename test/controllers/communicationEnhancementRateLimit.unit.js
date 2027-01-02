@@ -225,6 +225,81 @@ describe('Communication enhancement rate limit', function() {
     expect(nextCount).to.equal(2);
   });
 
+  it('consumes zero rate-limit points for pure local offline single-sentence clarification (P1-2)', async function() {
+    let consumeCount = 0;
+    const limiter = {
+      consume: async () => {
+        consumeCount += 1;
+        return { remainingPoints: 18, msBeforeNext: 1000 };
+      }
+    };
+    const globalCalls = [];
+    const middleware = createCommunicationEnhancementRateLimitMiddleware({
+      globalBudget: {
+        consume: async (key, cost) => {
+          globalCalls.push({ key, cost });
+          return true;
+        },
+        adjust: async () => {}
+      },
+      config: { enabled: true, pointsPerMinute: 20, monthlyPoints: 1000 },
+      limiters: { minute: limiter, monthly: limiter }
+    });
+    const harness = createResponseHarness();
+    let nextCount = 0;
+
+    // 1) Pure local offline clarification (empty recentSentences) -> 0 points
+    await middleware(
+      {
+        ...createRequest('generateCommunicationSentences'),
+        body: {
+          pictogramLabels: ['我', '水'],
+          candidateMode: 'clarification',
+          context: { recentSentences: [] }
+        }
+      },
+      harness.response,
+      () => {
+        nextCount += 1;
+      }
+    );
+    await middleware(
+      {
+        ...createRequest('generateCommunicationSentences'),
+        body: {
+          pictogramLabels: ['我', '不', '药'],
+          candidateMode: 'clarification'
+        }
+      },
+      harness.response,
+      () => {
+        nextCount += 1;
+      }
+    );
+    expect(consumeCount).to.equal(0);
+    expect(globalCalls).to.have.length(0);
+    expect(nextCount).to.equal(2);
+
+    // 2) Contextual clarification (uses upstream LLM) -> still consumes points
+    await middleware(
+      {
+        ...createRequest('generateCommunicationSentences'),
+        body: {
+          pictogramLabels: ['我', '水'],
+          candidateMode: 'clarification',
+          context: { recentSentences: ['你想喝点什么？'] }
+        }
+      },
+      harness.response,
+      () => {
+        nextCount += 1;
+      }
+    );
+    expect(consumeCount).to.equal(2);
+    expect(globalCalls).to.have.length(1);
+    expect(nextCount).to.equal(3);
+  });
+
   it('returns a bounded retry response when the minute limit is exceeded', async function() {
     const middleware = createCommunicationEnhancementRateLimitMiddleware({
       globalBudget: { consume: async () => true, adjust: async () => {} },

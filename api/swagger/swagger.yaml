@@ -6757,6 +6757,18 @@ definitions:
         minimum: 0
       aiBudgetHardCapValid:
         type: boolean
+      aiDailyTextUsedCount:
+        type: integer
+        minimum: 0
+      aiDailyImageUsedCount:
+        type: integer
+        minimum: 0
+      aiDailyEstimatedSpentCny:
+        type: number
+        minimum: 0
+      aiActiveConcurrency:
+        type: integer
+        minimum: 0
   CommunicationAiUsage:
     type: object
     additionalProperties: false

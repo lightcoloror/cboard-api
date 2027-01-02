@@ -45,19 +45,29 @@ describe('Sentence meaning boundary with actual provider adapter', function() {
     assert(!f.calls[0].body.messages[0].content.includes('我的意思是'));
   });
 
-  it('reverts changed medication or negation spans and still supports directional clarification', async function() {
-    const f1 = fixture('我不想吃药。\n那不是我的药。');
+  it('preserves valid medication/negation clarification (C2/T3.06) and directional clarification while blocking tampered output', async function() {
+    const f1 = fixture('2 1');
     const result1 = await f1.ai.generateSentenceCandidates({
       pictogramLabels: ['我', '不', '药'],
       candidateMode: 'clarification',
       candidateCount: 2,
-      context: { scene: 'hospital', recentSentences: ['该吃药了'] }
+      context: { scene: 'hospital', recentSentences: ['桌上的药是不是你的？'] }
     });
-    assert.deepEqual(result1.candidates, ['我不药']);
-    assert.equal(result1.guardStatus, 'blocked_reverted');
-    assert(result1.violations.includes('NEGATION_SCOPE_CHANGED'));
-    assert(result1.violations.includes('MEDICATION_SPAN_CHANGED'));
-    assert.deepEqual(JSON.parse(f1.calls[0].body.messages[1].content).recentSentences, ['该吃药了']);
+    assert.deepEqual(result1.candidates, ['那不是我的药。', '我不想吃药。']);
+    assert.equal(result1.guardStatus, undefined);
+    assert.equal(result1.clarificationQuestions.length, 3);
+    assert.deepEqual(JSON.parse(f1.calls[0].body.messages[1].content).recentSentences, ['桌上的药是不是你的？']);
+
+    // Tampered output dropping negation must still be blocked and reverted
+    const fTampered = fixture('我想吃药。');
+    const resultTampered = await fTampered.ai.generateSentenceCandidates({
+      pictogramLabels: ['我', '不', '药'],
+      candidateMode: 'clarification',
+      candidateCount: 2,
+      context: { scene: 'hospital', recentSentences: ['现在够钟吃药了，该吃药了吗？'] }
+    });
+    assert.equal(resultTampered.guardStatus, 'blocked_reverted');
+    assert(resultTampered.violations.includes('NEGATION_SCOPE_CHANGED'));
 
     const f2 = fixture('妈妈把水杯递给我。\n我把水杯递给妈妈。');
     const result2 = await f2.ai.generateSentenceCandidates({
@@ -67,6 +77,24 @@ describe('Sentence meaning boundary with actual provider adapter', function() {
       context: { recentSentences: ['妈妈现在把水杯递给你吗？'] }
     });
     assert.deepEqual(result2.candidates, ['妈妈把水杯递给我。', '我把水杯递给妈妈。']);
+  });
+
+  it('allows multi-clause comma sentences (P3/P4) without false-positive reversion', async function() {
+    const f3 = fixture('唔好开空调，我没带外套。\n我的意思是：唔好开空调，我没带外套。');
+    const r3 = await f3.ai.generateSentenceCandidates({
+      pictogramLabels: ['唔好', '开空调', '我', '没', '带外套'],
+      context: { scene: 'hospital' }
+    });
+    assert.equal(r3.guardStatus, undefined);
+    assert.deepEqual(r3.candidates, ['唔好开空调，我没带外套。', '我的意思是：唔好开空调，我没带外套。']);
+
+    const f4 = fixture('我吃降压药1片，不加量。');
+    const r4 = await f4.ai.generateSentenceCandidates({
+      pictogramLabels: ['我', '吃', '降压药', '1片', '不', '加量'],
+      context: { scene: 'home' }
+    });
+    assert.equal(r4.guardStatus, undefined);
+    assert.deepEqual(r4.candidates, ['我吃降压药1片，不加量。']);
   });
 
   it('ranks the confirmed allowance by model indices without losing an omitted alternative', async function() {
@@ -135,7 +163,9 @@ describe('Sentence meaning boundary with actual provider adapter', function() {
   it('keeps anonymous people, order and repeated mentions while screening the provider output', async function() {
     const f = fixture('⟦P2⟧叫⟦P1⟧找⟦P1⟧。\n⟦P1⟧叫⟦P2⟧找⟦P1⟧。\n⟦P1⟧叫⟦P2⟧找他。');
     const result = await f.ai.generateSentenceCandidates({ pictogramLabels: ['⟦P1⟧', '叫', '⟦P2⟧', '找', '⟦P1⟧'] });
-    assert.deepEqual(result.candidates, ['⟦P1⟧叫⟦P2⟧找⟦P1⟧。']);
+    assert.deepEqual(result.candidates, ['⟦P1⟧叫⟦P2⟧找⟦P1⟧。', '⟦P1⟧叫⟦P2⟧找⟦P1⟧']);
+    assert.equal(result.guardStatus, 'blocked_reverted');
+    assert(result.violations.includes('PERSON_ROLE_CHANGED'));
     assert.equal(f.usage.length, 1);
   });
 
