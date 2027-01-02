@@ -14,10 +14,11 @@ const {
 } = require('./pictogramImage');
 const {
   extractRetryAfterSeconds,
+  isSafeClientError,
   markSafeClientError
 } = require('./errorSanitizer');
 
-const DEFAULT_IMAGE_TIMEOUT_MS = 120000;
+const DEFAULT_IMAGE_TIMEOUT_MS = 30000;
 const MIN_IMAGE_TIMEOUT_MS = 10000;
 const MAX_IMAGE_TIMEOUT_MS = 180000;
 const MAX_GENERATION_LABEL_LENGTH = 24;
@@ -40,6 +41,89 @@ function createHttpError(message, status, extras) {
   error.status = status;
   if (extras && typeof extras === 'object') Object.assign(error, extras);
   return markSafeClientError(error);
+}
+
+function createAbortError(message = 'Pictogram generation cancelled') {
+  return createHttpError(message, 499, {
+    code: 'AI_REQUEST_ABORTED',
+    isAborted: true
+  });
+}
+
+function createTimeoutError(message = 'Pictogram generation timed out') {
+  return createHttpError(message, 504, {
+    code: 'AI_UPSTREAM_TIMEOUT',
+    isSoftTimeout: true
+  });
+}
+
+function classifyProviderError(error, externalSignal, fallbackMessage) {
+  if (isSafeClientError(error)) return error;
+  const status = Number(error && error.status);
+  if (status === 429) {
+    return createHttpError('Pictogram generation rate limit reached', 429, {
+      retryAfter: extractRetryAfterSeconds(error, 30)
+    });
+  }
+  const detail = [
+    error && error.name,
+    error && error.code,
+    error && error.type,
+    error && error.message
+  ]
+    .filter(Boolean)
+    .join(' ');
+  if (externalSignal && externalSignal.aborted) {
+    return createAbortError();
+  }
+  if (
+    status === 504 ||
+    /abort|timeout|timed out|ECONNABORTED|ETIMEDOUT/i.test(detail)
+  ) {
+    return createTimeoutError();
+  }
+  return createHttpError(fallbackMessage, 502);
+}
+
+async function runWithAbortableTimeout(executor, timeoutMs, externalSignal) {
+  if (externalSignal && externalSignal.aborted) {
+    throw createAbortError();
+  }
+  const controller = new AbortController();
+  let timer;
+  let onExternalAbort;
+  const controlPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(createTimeoutError());
+    }, timeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+    if (
+      externalSignal &&
+      typeof externalSignal.addEventListener === 'function'
+    ) {
+      onExternalAbort = () => {
+        controller.abort();
+        reject(createAbortError());
+      };
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  });
+  try {
+    return await Promise.race([
+      Promise.resolve().then(() => executor(controller.signal)),
+      controlPromise
+    ]);
+  } finally {
+    clearTimeout(timer);
+    if (
+      onExternalAbort &&
+      externalSignal &&
+      typeof externalSignal.removeEventListener === 'function'
+    ) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
 }
 
 function normalizeGenerationLabel(value) {
@@ -159,33 +243,37 @@ function createCommunicationPictogramGenerationProvider({
       const isGptImage = /^gpt-image-/i.test(model);
       let response;
       try {
-        response = await provider.client.images.generate(
-          {
-            model,
-            prompt: buildAacPictogramPrompt(label),
-            n: 1,
-            size: '1024x1024',
-            ...(isGptImage
-              ? {
-                  background: 'opaque',
-                  output_format: 'png',
-                  quality: 'low'
-                }
-              : {
-                  quality: 'standard',
-                  response_format: 'b64_json'
-                }),
-            ...(endUser ? { user: endUser } : {})
-          },
-          { timeout: timeoutMs }
+        response = await runWithAbortableTimeout(
+          signal =>
+            provider.client.images.generate(
+              {
+                model,
+                prompt: buildAacPictogramPrompt(label),
+                n: 1,
+                size: '1024x1024',
+                ...(isGptImage
+                  ? {
+                      background: 'opaque',
+                      output_format: 'png',
+                      quality: 'low'
+                    }
+                  : {
+                      quality: 'standard',
+                      response_format: 'b64_json'
+                    }),
+                ...(endUser ? { user: endUser } : {})
+              },
+              { timeout: timeoutMs, signal, maxRetries: 0 }
+            ),
+          timeoutMs,
+          context.signal
         );
       } catch (error) {
-        if (Number(error && error.status) === 429) {
-          throw createHttpError('Pictogram generation rate limit reached', 429, {
-            retryAfter: extractRetryAfterSeconds(error, 30)
-          });
-        }
-        throw createHttpError('Pictogram generation provider failed', 502);
+        throw classifyProviderError(
+          error,
+          context.signal,
+          'Pictogram generation provider failed'
+        );
       }
 
       const generated =
@@ -269,27 +357,36 @@ function createCommunicationPictogramGenerationProvider({
 
       let response;
       try {
-        response = await provider.client.images.edit(
-          {
-            model: editModel,
-            image: imageFile,
-            prompt,
-            n: 1,
-            size: isAnimatedAction ? '1536x1024' : '1024x1024',
-            ...(isGptImage
-              ? {
-                  output_format: 'png',
-                  quality: 'low'
-                }
-              : {
-                  response_format: 'b64_json'
-                }),
-            ...(endUser ? { user: endUser } : {})
-          },
-          { timeout: timeoutMs }
+        response = await runWithAbortableTimeout(
+          signal =>
+            provider.client.images.edit(
+              {
+                model: editModel,
+                image: imageFile,
+                prompt,
+                n: 1,
+                size: isAnimatedAction ? '1536x1024' : '1024x1024',
+                ...(isGptImage
+                  ? {
+                      output_format: 'png',
+                      quality: 'low'
+                    }
+                  : {
+                      response_format: 'b64_json'
+                    }),
+                ...(endUser ? { user: endUser } : {})
+              },
+              { timeout: timeoutMs, signal, maxRetries: 0 }
+            ),
+          timeoutMs,
+          context.signal
         );
       } catch (error) {
-        throw createHttpError('Pictogram reference edit provider failed', 502);
+        throw classifyProviderError(
+          error,
+          context.signal,
+          'Pictogram reference edit provider failed'
+        );
       }
 
       const generated =
@@ -350,5 +447,6 @@ module.exports = {
   buildReferenceEditPrompt,
   createCommunicationPictogramGenerationProvider,
   normalizeGenerationLabel,
-  normalizeTimeout
+  normalizeTimeout,
+  runWithAbortableTimeout
 };

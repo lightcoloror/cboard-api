@@ -2,7 +2,7 @@
 
 const DAY = 86400000;
 const ROLES = ['patient', 'relative', 'professional'];
-const SHARED_PREFERENCES = ['language', 'speechRate', 'preferredWords', 'fontSize', 'cardDensity', 'personalImagePreferences'];
+const SHARED_PREFERENCES = ['language', 'speechRate', 'preferredWords', 'fontSize', 'cardDensity', 'personalImagePreferences', 'missingTokens'];
 function fail(status, code) {
   throw Object.assign(new Error(code), { status, code });
 }

@@ -3,10 +3,12 @@
 const chai = require('chai');
 const sharp = require('sharp');
 const {
+  DEFAULT_IMAGE_TIMEOUT_MS,
   buildAacPictogramPrompt,
   buildReferenceEditPrompt,
   createCommunicationPictogramGenerationProvider,
-  normalizeGenerationLabel
+  normalizeGenerationLabel,
+  runWithAbortableTimeout
 } = require('../../api/helpers/communicationPictogramGenerationProvider');
 
 const expect = chai.expect;
@@ -206,5 +208,86 @@ describe('Communication pictogram generation provider', function() {
     expect(spriteOut.isAnimatedAction).to.equal(true);
     expect(Buffer.compare(spriteOut.rawImageBuffer, spriteRaw)).to.equal(0);
     expect(editCalls[1].body.size).to.equal('1536x1024');
+  });
+
+  it('defaults timeout to 30000ms and aborts cleanly on timeout or caller cancellation', async function() {
+    expect(DEFAULT_IMAGE_TIMEOUT_MS).to.equal(30000);
+    const provider = createCommunicationPictogramGenerationProvider({
+      env: { AI_IMAGE_MODEL: 'gpt-image-1' },
+      aiProvider: {
+        provider: 'openai-compatible',
+        baseUrl: 'https://images.example/v1',
+        client: {
+          images: {
+            generate: async (_body, options) => {
+              expect(options.timeout).to.equal(30000);
+              expect(options.signal).to.exist;
+              return new Promise((_resolve, reject) => {
+                options.signal.addEventListener('abort', () => {
+                  const err = new Error('aborted');
+                  err.name = 'AbortError';
+                  reject(err);
+                }, { once: true });
+              });
+            },
+            edit: async (_body, options) => {
+              expect(options.timeout).to.equal(30000);
+              const err = new Error('Request timed out.');
+              err.name = 'APIConnectionTimeoutError';
+              throw err;
+            }
+          }
+        }
+      }
+    });
+    expect(provider.timeoutMs).to.equal(30000);
+
+    // Caller abort cancels in-flight generate request with 499 AI_REQUEST_ABORTED
+    const ac = new AbortController();
+    const pending = provider.generate(
+      { label: '水', libraryStatus: 'missing' },
+      { userId: 'u1', signal: ac.signal }
+    );
+    setImmediate(() => ac.abort());
+    let cancelErr;
+    try {
+      await pending;
+    } catch (err) {
+      cancelErr = err;
+    }
+    expect(cancelErr).to.include({ status: 499, code: 'AI_REQUEST_ABORTED', isAborted: true });
+
+    // Real short timeout triggers AbortController signal and throws 504 AI_UPSTREAM_TIMEOUT
+    let abortedInside = false;
+    let timeoutErr;
+    try {
+      await runWithAbortableTimeout(
+        signal => new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            abortedInside = true;
+            reject(new Error('aborted'));
+          }, { once: true });
+        }),
+        25
+      );
+    } catch (err) {
+      timeoutErr = err;
+    }
+    expect(abortedInside).to.equal(true);
+    expect(timeoutErr).to.include({ status: 504, code: 'AI_UPSTREAM_TIMEOUT', isSoftTimeout: true });
+
+    // SDK timeout error on editFromReference maps to 504 AI_UPSTREAM_TIMEOUT
+    const png = await createPng();
+    let editTimeoutErr;
+    try {
+      await provider.editFromReference({
+        label: '眼镜',
+        libraryStatus: 'missing',
+        referencePngBuffer: png
+      });
+    } catch (err) {
+      editTimeoutErr = err;
+    }
+    expect(editTimeoutErr).to.include({ status: 504, code: 'AI_UPSTREAM_TIMEOUT', isSoftTimeout: true });
   });
 });

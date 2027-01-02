@@ -13,6 +13,23 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const permissions = ['read', 'library.edit', 'preferences.edit', 'members.manage'];
 const fail = (status, code) => { const e = new Error(code); e.status = status; e.code = code; throw e; };
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(value) && !['__proto__', 'constructor', 'prototype'].includes(value);
+const ALLOWED_MEDIA_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
+const MAX_MEDIA_BASE64_LENGTH = 4 * Math.ceil(MAX_MEDIA_BYTES / 3);
+const hasValidImageMagic = (type, buffer) => {
+  if (type === 'image/png') {
+    return buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
+  }
+  if (type === 'image/jpeg') {
+    return buffer.length >= 3 && buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255;
+  }
+  if (type === 'image/gif') {
+    return buffer.length >= 6 && ['GIF87a', 'GIF89a'].includes(buffer.toString('ascii', 0, 6));
+  }
+  return buffer.length >= 12 &&
+    buffer.toString('ascii', 0, 4) === 'RIFF' &&
+    buffer.toString('ascii', 8, 12) === 'WEBP';
+};
 function mediaReferences(value, ids = new Set(), depth = 0) {
   if (depth > 24) fail(400, 'INVALID_VALUE_DEPTH');
   if (value && typeof value === 'object') {
@@ -443,17 +460,14 @@ function createCareService({ store, encryption, media, mediaQuota = null, now = 
       const { doc: uploadDoc, state: uploadState } = await load(profileId, user, uploadPermission);
       await checkEntitlement(uploadDoc.familyId, 'write');
       if (!validId(body.mediaId) || typeof body.data !== 'string' || !/^[a-f0-9]{64}$/.test(body.sha256 || '') ||
-          !['image/png', 'image/jpeg', 'image/webp'].includes(body.type) || body.data.length > 6 * 1024 * 1024) fail(400, 'INVALID_MEDIA');
+          !ALLOWED_MEDIA_TYPES.includes(body.type) || body.data.length > MAX_MEDIA_BASE64_LENGTH) fail(400, 'INVALID_MEDIA');
       const buffer = Buffer.from(body.data, 'base64');
       // Node's base64 decoder ignores junk/whitespace. We store the submitted
       // text inside the encrypted envelope, so accepting it would let a tiny
       // charged image occupy megabytes of unaccounted storage.
       if (buffer.toString('base64') !== body.data) fail(400, 'INVALID_MEDIA');
-      if (!buffer.length || buffer.length > 4 * 1024 * 1024 || hash(buffer) !== body.sha256) fail(400, 'MEDIA_CHECKSUM_MISMATCH');
-      const magic = body.type === 'image/png' ? buffer.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) :
-        body.type === 'image/jpeg' ? buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255 :
-        buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP';
-      if (!magic) fail(400, 'INVALID_IMAGE');
+      if (!buffer.length || buffer.length > MAX_MEDIA_BYTES || hash(buffer) !== body.sha256) fail(400, 'MEDIA_CHECKSUM_MISMATCH');
+      if (!hasValidImageMagic(body.type, buffer)) fail(400, 'INVALID_IMAGE');
       const existing = uploadState.media && uploadState.media[body.mediaId];
       if (existing) {
         if (existing.deleted || existing.sha256 !== body.sha256 || (existing.owner && existing.owner !== user)) fail(409, 'MEDIA_ID_REUSED');

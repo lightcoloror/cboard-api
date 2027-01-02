@@ -69,7 +69,10 @@ function createTwoTierPictogramPipeline({
       }
 
       await context.beforeProvider?.();
-      const providerContext = { userId: context.userId };
+      const providerContext = {
+        userId: context.userId,
+        ...(context.signal ? { signal: context.signal } : {})
+      };
       const result = reference
         ? await imageEditClient.editFromReference({
           ...request, referencePngBuffer: reference, isAnimatedAction: false,

@@ -409,6 +409,12 @@ async function generateCommunicationPictogram(req, res) {
     });
   }
 
+  const abortController = new AbortController();
+  const onResponseClose = () => {
+    if (!res.writableEnded) abortController.abort();
+  };
+  if (typeof res.once === 'function') res.once('close', onResponseClose);
+
   try {
     await req.assertCommunicationTurnActive?.();
     const label = req.body && req.body.label;
@@ -420,6 +426,7 @@ async function generateCommunicationPictogram(req, res) {
       },
       {
         userId: req.user?.id,
+        signal: abortController.signal,
         beforeProvider() {
           req.careUsage?.markProviderStarted();
           markTokenProviderStarted(req);
@@ -448,20 +455,37 @@ async function generateCommunicationPictogram(req, res) {
       await req.assertCommunicationTurnActive?.();
       const quota = req.communicationAiTokenQuotaService;
       let reviewReservation;
-      payload.visualReview = await reviewer(label, bytes, {
-        privateImage: true,
-        async beforeProvider() {
-          await req.assertCommunicationTurnActive?.();
-          if (!quota) return;
-          reviewReservation = await quota.reserve({
-            userId: req.user.id,
-            operationId: 'generateCommunicationPictogram',
-            globalOnly: true
-          });
-          quota.markProviderStarted(reviewReservation);
-        },
-        onProviderUsage: usage => quota?.settleReservation(reviewReservation, usage)
-      });
+      try {
+        payload.visualReview = await reviewer(label, bytes, {
+          privateImage: true,
+          async beforeProvider() {
+            await req.assertCommunicationTurnActive?.();
+            if (!quota) return;
+            reviewReservation = await quota.reserve({
+              userId: req.user.id,
+              operationId: 'generateCommunicationPictogram',
+              globalOnly: true
+            });
+            quota.markProviderStarted(reviewReservation);
+          },
+          onProviderUsage: usage => quota?.settleReservation(reviewReservation, usage)
+        });
+      } catch (reviewError) {
+        if (quota && reviewReservation) {
+          const reviewStatus = Number(reviewError && reviewError.status);
+          const refundReviewDaily = Boolean(
+            reviewError &&
+              (reviewError.isSoftTimeout ||
+                reviewError.isAborted ||
+                reviewStatus === 504 ||
+                reviewStatus === 499)
+          );
+          await quota
+            .releaseReservation(reviewReservation, { refundDaily: refundReviewDaily })
+            .catch(() => {});
+        }
+        throw reviewError;
+      }
     }
     await req.assertCommunicationTurnActive?.();
     setCommunicationPrivateResponseHeaders(res);
@@ -470,7 +494,24 @@ async function generateCommunicationPictogram(req, res) {
     }
     return res.status(200).json(payload);
   } catch (error) {
+    const status = Number(error && error.status);
+    const isTimeout = Boolean(error && (error.isSoftTimeout || status === 504));
+    const isAborted = Boolean(error && (error.isAborted || status === 499));
+    if (isTimeout || isAborted || status === 429 || status === 502 || status === 503) {
+      const quotaService = req.communicationAiTokenQuotaService;
+      const reservation = req.communicationAiTokenQuotaReservation;
+      if (quotaService && reservation) {
+        await quotaService
+          .releaseReservation(reservation, { refundDaily: isTimeout || isAborted })
+          .catch(() => {});
+      }
+    }
+    if (res.headersSent || res.destroyed) return undefined;
     return sendCommunicationAiError(res, error);
+  } finally {
+    if (typeof res.removeListener === 'function') {
+      res.removeListener('close', onResponseClose);
+    }
   }
 }
 

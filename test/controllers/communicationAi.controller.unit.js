@@ -772,4 +772,85 @@ describe('Communication AI controller configuration', function() {
       'Speech voice is not available'
     );
   });
+
+  it('refunds token quota reservation on pictogram generation timeout, failure, and client abort', async function() {
+    const EventEmitter = require('events');
+    const origin = 'https://pictogram-refund.fixture.invalid';
+    process.env.AI_API_KEY = 'fixture';
+    process.env.AI_BASE_URL = origin + '/v1';
+    process.env.AI_IMAGE_MODEL = 'fixture-image';
+    process.env.AI_IMAGE_REQUEST_TIMEOUT_MS = '10000';
+
+    const makeQuotaHarness = () => {
+      const releases = [];
+      let started = false;
+      const reservation = { id: 'res-1', providerStarted: false };
+      const service = {
+        markProviderStarted(r) { started = true; r.providerStarted = true; },
+        async releaseReservation(r, opts) { releases.push({ reservation: r, opts, started }); return true; }
+      };
+      return {
+        releases,
+        attach(req) {
+          req.communicationAiTokenQuotaService = service;
+          req.communicationAiTokenQuotaReservation = reservation;
+          return req;
+        }
+      };
+    };
+
+    try {
+      // 1) Upstream 504 timeout -> release with refundDaily: true
+      const timeoutScope = nock(origin).post('/v1/images/generations').reply(504, { error: { message: 'timeout' } });
+      const q1 = makeQuotaHarness();
+      const h1 = createResponseHarness();
+      await gptController.generateCommunicationPictogram(
+        q1.attach({ body: { label: '豆浆', libraryStatus: 'missing' } }),
+        h1.response
+      );
+      expect(timeoutScope.isDone()).to.equal(true);
+      expect(h1.value.statusCode).to.equal(504);
+      expect(h1.value.body.error.code).to.equal('AI_UPSTREAM_TIMEOUT');
+      expect(q1.releases).to.have.lengthOf(1);
+      expect(q1.releases[0].opts).to.deep.equal({ refundDaily: true });
+
+      // 2) Upstream 500 failure -> mapped 502, release with refundDaily: false
+      const failScope = nock(origin).post('/v1/images/generations').reply(500, { error: { message: 'boom' } });
+      const q2 = makeQuotaHarness();
+      const h2 = createResponseHarness();
+      await gptController.generateCommunicationPictogram(
+        q2.attach({ body: { label: '豆浆', libraryStatus: 'missing' } }),
+        h2.response
+      );
+      expect(failScope.isDone()).to.equal(true);
+      expect(h2.value.statusCode).to.equal(502);
+      expect(q2.releases).to.have.lengthOf(1);
+      expect(q2.releases[0].opts).to.deep.equal({ refundDaily: false });
+
+      // 3) Client disconnect (res 'close' before writableEnded) -> aborts request & refunds daily
+      const abortScope = nock(origin).post('/v1/images/generations').delay(500).reply(200, { data: [] });
+      const q3 = makeQuotaHarness();
+      const res3 = new EventEmitter();
+      res3.writableEnded = false;
+      res3.headersSent = false;
+      res3.destroyed = false;
+      res3.headers = {};
+      res3.set = (k, v) => { res3.headers[k] = v; return res3; };
+      res3.status = code => { res3.statusCode = code; return res3; };
+      res3.json = body => { res3.body = body; res3.writableEnded = true; return res3; };
+      const reqPromise = gptController.generateCommunicationPictogram(
+        q3.attach({ body: { label: '豆浆', libraryStatus: 'missing' } }),
+        res3
+      );
+      setTimeout(() => res3.emit('close'), 20);
+      await reqPromise;
+      expect(res3.statusCode).to.equal(499);
+      expect(res3.body.error.code).to.equal('AI_REQUEST_ABORTED');
+      expect(q3.releases).to.have.lengthOf(1);
+      expect(q3.releases[0].opts).to.deep.equal({ refundDaily: true });
+      abortScope.done();
+    } finally {
+      nock.cleanAll();
+    }
+  });
 });
