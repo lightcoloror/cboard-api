@@ -22,7 +22,7 @@ const {
   parseRecommendedTileIds
 } = require('./tileRecommendation');
 
-const { guardHighRiskSpans } = require('./highRiskSpanGuard');
+const { extractHighRiskSpans, guardHighRiskSpans } = require('./highRiskSpanGuard');
 const {
   mapUpstreamAiError,
   markSafeClientError
@@ -226,7 +226,13 @@ function filterFaithfulCandidatesAllowingSafePauses(labels, candidates) {
 function isLocalOfflineClarificationRequest(input) {
   if (!input || input.candidateMode !== 'clarification') return false;
   const labels = normalizeSentenceLabels(input);
-  if (!labels.length) return false;
+  if (
+    !labels.length ||
+    labels.length > MAX_LABELS ||
+    labels.some(item => Array.from(item).length > MAX_LABEL_LENGTH)
+  ) {
+    return false;
+  }
   const allowed = buildExpressionClarificationChoices(labels);
   if (!allowed.length) return false;
   const recentSentences = normalizeStringList(
@@ -270,8 +276,25 @@ function normalizeDialectSourceText(value) {
     .split(/\r?\n/)
     .map(line => line.trim().replace(/\s+/g, ' '))
     .filter(Boolean)
-    .join(' ')
-    .slice(0, MAX_DIALECT_TEXT_LENGTH);
+    .join(' ');
+}
+
+function validateDialectSourceText(value) {
+  const sourceText = normalizeDialectSourceText(value);
+  if (!sourceText) {
+    const error = createHttpError('text is required', 400);
+    error.code = 'AI_DIALECT_INVALID_SOURCE';
+    throw error;
+  }
+  if (Array.from(sourceText).length > MAX_DIALECT_TEXT_LENGTH) {
+    const error = createHttpError(
+      `text must contain 1-${MAX_DIALECT_TEXT_LENGTH} Unicode code points`,
+      400
+    );
+    error.code = 'AI_DIALECT_INVALID_SOURCE';
+    throw error;
+  }
+  return sourceText;
 }
 
 function parseDialectNormalization(value) {
@@ -288,7 +311,11 @@ function parseDialectNormalization(value) {
   if (!source || typeof source !== 'object' || Array.isArray(source)) {
     return '';
   }
-  return normalizeDialectSourceText(source.normalizedText);
+  const normalized = normalizeDialectSourceText(source.normalizedText);
+  if (!normalized || Array.from(normalized).length > MAX_DIALECT_TEXT_LENGTH) {
+    return '';
+  }
+  return normalized;
 }
 
 function createHttpError(message, status) {
@@ -298,7 +325,43 @@ function createHttpError(message, status) {
 }
 
 function normalizeSentenceLabels(input) {
-  return normalizeStringList(input && input.pictogramLabels, MAX_LABELS, MAX_LABEL_LENGTH, true);
+  const raw = input && input.pictogramLabels;
+  if (!Array.isArray(raw)) return [];
+  const normalized = [];
+  for (const value of raw) {
+    const item = String(value || '')
+      .replace(/\u0000/g, '')
+      .trim()
+      .replace(/\s+/g, ' ');
+    if (item) normalized.push(item);
+  }
+  return normalized;
+}
+
+function validateSentenceLabels(input) {
+  const labels = normalizeSentenceLabels(input);
+  if (!labels.length) {
+    const error = createHttpError('pictogramLabels is required', 400);
+    error.code = 'AI_SENTENCE_INVALID_LABELS';
+    throw error;
+  }
+  if (labels.length > MAX_LABELS) {
+    const error = createHttpError(
+      `pictogramLabels must contain 1-${MAX_LABELS} items`,
+      400
+    );
+    error.code = 'AI_SENTENCE_TOO_MANY_LABELS';
+    throw error;
+  }
+  if (labels.some(item => Array.from(item).length > MAX_LABEL_LENGTH)) {
+    const error = createHttpError(
+      `Each pictogram label must be at most ${MAX_LABEL_LENGTH} Unicode code points`,
+      400
+    );
+    error.code = 'AI_SENTENCE_LABEL_TOO_LONG';
+    throw error;
+  }
+  return labels;
 }
 
 function normalizeStringList(values, maxItems, maxLength, preserveOccurrences = false) {
@@ -596,10 +659,7 @@ function createCommunicationAi({
   }
 
   async function generateSentenceCandidates(input) {
-    const labels = normalizeSentenceLabels(input);
-    if (!labels.length) {
-      throw createHttpError('pictogramLabels is required', 400);
-    }
+    const labels = validateSentenceLabels(input);
 
     const clarification = input.candidateMode === 'clarification';
     const candidateCount = Math.max(
@@ -758,10 +818,12 @@ function createCommunicationAi({
       }
       return guardHighRiskSpans(sourceText, candidate);
     });
+    const sourceHasTimes = extractHighRiskSpans(sourceText).times.length > 0;
     const allowedChecks = allowed.map(candidate =>
       guardHighRiskSpans(sourceText, candidate, { mode: 'clarification' })
     );
-    const violations = [...new Set([...checks, ...allowedChecks].flatMap(check => check.violations))];
+    const violations = [...new Set([...checks, ...allowedChecks].flatMap(check => check.violations))]
+      .filter(code => code !== 'TIME_SPAN_CHANGED' || sourceHasTimes);
     const checked = checks.filter(check => check.passed).map(check => check.safeText);
     const safeAllowed = allowedChecks.filter(check => check.passed).map(check => check.safeText);
     const faithful = clarification
@@ -875,10 +937,7 @@ function createCommunicationAi({
   }
 
   async function normalizeDialectText(input) {
-    const sourceText = normalizeDialectSourceText(input && input.text);
-    if (!sourceText) {
-      throw createHttpError('text is required', 400);
-    }
+    const sourceText = validateDialectSourceText(input && input.text);
 
     const dialect = normalizeCommunicationDialect(input && input.dialect);
     if (!dialect) {
@@ -1236,5 +1295,7 @@ module.exports = {
   parseDialectNormalization,
   parseResegmentTokens,
   parseSentenceCandidates,
-  validateCommunicationOcrImage
+  validateCommunicationOcrImage,
+  validateDialectSourceText,
+  validateSentenceLabels
 };

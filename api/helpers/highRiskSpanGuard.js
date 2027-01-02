@@ -3,7 +3,6 @@
 const NEGATION_PATTERN =
   "唔好|不要|不用|毋須|毋须|沒有|没有|停\\s*止|禁\\s*止|避\\s*免|拒\\s*[绝絕]|[冇沒没別别唔不未無无勿莫忌免非否咪毋]|\\b(?:not|no|don['’]t|never)\\b";
 const NEGATION = new RegExp(NEGATION_PATTERN, 'i');
-const NEGATION_GLOBAL = new RegExp(NEGATION_PATTERN, 'gi');
 const DANGLING_NEGATION_END_RE = /(?:不要|不用|没有|停止|禁止|避免|拒绝|[不没未无别勿莫忌免非否毋])$/;
 
 // Polite / idiomatic / lexical expressions that contain negation characters
@@ -69,7 +68,22 @@ const NON_NEGATION_FIXED_TERMS = [
 const NON_NEGATION_FIXED_RE = new RegExp(NON_NEGATION_FIXED_TERMS.join('|'), 'g');
 
 const MEDICATION_PATTERN =
-  '阿司匹林|布洛芬|对乙酰氨基酚|對乙醯氨基酚|二甲双胍|二甲雙胍|阿莫西林|青霉素|抗生素|维生素|維生素|胰[岛島]素|降压药|降壓藥|止痛药|止痛藥|退烧药|退燒藥|感冒药|感冒藥|消炎药|消炎藥|口服药|口服藥|药片|藥片|药丸|藥丸|药物|藥物|胶囊|膠囊|處方|处方|剂量|劑量|服用|注射|停服|加量|减量|減量|[药藥]';
+  '阿司匹林|布洛芬|对乙酰氨基酚|對乙醯氨基酚|二甲双胍|二甲雙胍|阿莫西林|青霉素|抗生素|维生素|維生素|胰[岛島]素|' +
+  '氨氯地平|硝苯地平|非洛地平|缬沙坦|纈沙坦|氯沙坦|厄贝沙坦|厄貝沙坦|替米沙坦|奥美沙坦|奧美沙坦|' +
+  '培哚普利|依那普利|贝那普利|貝那普利|卡托普利|美托洛尔|美托洛爾|比索洛尔|比索洛爾|普萘洛尔|普萘洛爾|' +
+  '华法林|華法林|利伐沙班|达比加群|達比加群|阿哌沙班|氯吡格雷|替格瑞洛|' +
+  '阿托伐他汀|瑞舒伐他汀|辛伐他汀|普伐他汀|匹伐他汀|依折麦布|他汀|' +
+  '氢氯噻嗪|氫氯噻嗪|呋塞米|螺内酯|螺內酯|吲达帕胺|吲達帕胺|硝酸甘油|单硝酸异山梨酯|地高辛|胺碘酮|' +
+  '格列美脲|格列齐特|格列齊特|格列吡嗪|阿卡波糖|西格列汀|利格列汀|达格列净|達格列淨|恩格列净|恩格列淨|瑞格列奈|吡格列酮|司美格鲁肽|利拉鲁肽|' +
+  '左旋多巴|多巴丝肼|美多芭|普拉克索|丙戊酸钠|丙戊酸鈉|卡马西平|卡馬西平|左乙拉西坦|加巴喷丁|普瑞巴林|氯硝西泮|艾司唑仑|佐匹克隆|唑吡坦|多奈哌齐|美金刚|奥氮平|喹硫平|舍曲林|' +
+  '奥美拉唑|奧美拉唑|雷贝拉唑|雷貝拉唑|泮托拉唑|艾司奥美拉唑|法莫替丁|蒙脱石散|乳果糖|左甲状腺素|优甲乐|優甲樂|甲巯咪唑|别嘌醇|別嘌醇|非布司他|秋水仙碱|秋水仙鹼|' +
+  '头孢|頭孢|左氧氟沙星|阿奇霉素|甲硝唑|地塞米松|泼尼松|潑尼松|甲泼尼龙|沙丁胺醇|布地奈德|氯雷他定|西替利嗪|氯化钾|氯化鉀|叶酸|葉酸|' +
+  '[^\\s，。、；;！!？?吃服喝食饮飲拿攞买買停加减減用给畀帮幫想看睇要不没沒冇别別唔请請的嘅了咗和同与及在把被是我你他她它这呢那]{1,3}(?:他汀|沙坦|普利|地平|洛尔|洛爾|拉唑|西林|霉素|沙星|列净|列淨|列汀|西泮|司他|单抗|單抗|替尼)|' +
+  '速效救心丸|救心丸|降压药|降壓藥|降糖药|降糖藥|降脂药|降脂藥|抗凝药|抗凝藥|抗血小板药|抗血小板藥|强心药|強心藥|护心药|護心藥|心脏病药|心臟病藥|利尿药|利尿藥|利尿剂|利尿劑|' +
+  '安眠药|安眠藥|助眠药|助眠藥|镇静药|鎮靜藥|抗癫痫药|抗癲癇藥|抗抑郁药|抗抑鬱藥|帕金森药|帕金森藥|' +
+  '止痛药|止痛藥|退烧药|退燒藥|感冒药|感冒藥|消炎药|消炎藥|止咳药|止咳藥|化痰药|化痰藥|平喘药|平喘藥|抗过敏药|抗過敏藥|激素药|激素藥|' +
+  '胃药|胃藥|护胃药|護胃藥|止泻药|止瀉藥|泻药|瀉藥|口服药|口服藥|眼药水|眼藥水|滴眼液|中药|中藥|西药|西藥|钙片|鈣片|钾片|鉀片|' +
+  '药片|藥片|药丸|藥丸|药物|藥物|胶囊|膠囊|處方|处方|剂量|劑量|服用|注射|停服|加量|减量|減量|[药藥]';
 const MEDICATION = new RegExp(MEDICATION_PATTERN);
 const MEDICATION_GLOBAL = new RegExp(MEDICATION_PATTERN, 'g');
 
@@ -83,8 +97,8 @@ const EQUIVALENTS = {
   唔好意思: '不好意思',
   唔该晒: '请',
   唔該晒: '请',
-  唔该你: '请',
-  唔該你: '请',
+  唔该你: '请你',
+  唔該你: '请你',
   唔该: '请',
   唔該: '请',
   唔使客气: '不用客气',
@@ -119,6 +133,25 @@ const EQUIVALENTS = {
   识别: '识别',
   告别: '告别',
   而家: '现在',
+  今朝早: '今早',
+  今朝: '今早',
+  听朝早: '明早',
+  聽朝早: '明早',
+  听朝: '明早',
+  聽朝: '明早',
+  寻朝: '昨早',
+  尋朝: '昨早',
+  琴朝: '昨早',
+  朝早: '早上',
+  上昼: '上午',
+  上晝: '上午',
+  晏昼: '下午',
+  晏晝: '下午',
+  下昼: '下午',
+  下晝: '下午',
+  今晚黑: '今晚',
+  晚黑: '晚上',
+  夜晚: '晚上',
   听日: '明天',
   聽日: '明天',
   寻日: '昨天',
@@ -132,6 +165,13 @@ const EQUIVALENTS = {
   琴晚: '昨晚',
   头先: '刚才',
   頭先: '刚才',
+  啱啱: '刚才',
+  一阵间: '一会儿',
+  一陣間: '一会儿',
+  等阵间: '一会儿',
+  等陣間: '一会儿',
+  等阵: '一会儿',
+  等陣: '一会儿',
   阵间: '一会儿',
   陣間: '一会儿',
   我哋: '我们',
@@ -173,6 +213,7 @@ const EQUIVALENTS = {
   凍: '冷',
   嘢: '东西',
   幫: '帮',
+  會: '会',
   間: '间',
   問: '问',
   題: '题',
@@ -323,9 +364,52 @@ const PERSON_PATTERN = new RegExp(
   'g'
 );
 
+function parseChineseInteger(raw) {
+  if (!raw) return null;
+  if (raw === '半') return '0.5';
+  const map = { 零: 0, 〇: 0, 一: 1, 壹: 1, 二: 2, 贰: 2, 貳: 2, 两: 2, 兩: 2, 俩: 2, 倆: 2, 三: 3, 叁: 3, 參: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+  const units = { 十: 10, 廿: 20, 百: 100, 千: 1000, 万: 10000, 萬: 10000 };
+  if (raw.length === 1) {
+    if (Object.prototype.hasOwnProperty.call(map, raw)) return String(map[raw]);
+    if (raw === '十') return '10';
+    if (raw === '廿') return '20';
+    return null;
+  }
+  if (!/^[零〇一壹二贰貳两兩俩倆三叁參四五六七八九十廿百千万萬]+$/.test(raw)) {
+    return null;
+  }
+  let total = 0;
+  let section = 0;
+  let current = 0;
+  let hasDigit = false;
+  for (const ch of raw) {
+    if (Object.prototype.hasOwnProperty.call(map, ch)) {
+      current = map[ch];
+      hasDigit = true;
+    } else if (ch === '廿') {
+      section += 20;
+      current = 0;
+      hasDigit = false;
+    } else if (ch === '万' || ch === '萬') {
+      section = (section + current) * 10000;
+      total += section;
+      section = 0;
+      current = 0;
+      hasDigit = false;
+    } else if (Object.prototype.hasOwnProperty.call(units, ch)) {
+      const unitVal = units[ch];
+      section += (hasDigit ? current : 1) * unitVal;
+      current = 0;
+      hasDigit = false;
+    }
+  }
+  return String(total + section + current);
+}
+
 function canonicalQuantity(amount, unit) {
   const digit = SINGLE_NUMERALS.indexOf(amount);
-  const value = digit >= 0 ? String(digit) : ({ 两: '2', 半: '0.5' }[amount] || amount);
+  const parsed = digit >= 0 ? String(digit) : parseChineseInteger(amount);
+  const value = parsed !== null ? parsed : amount;
   return value + unit;
 }
 
@@ -341,15 +425,95 @@ function stripNonNegationFixedTerms(text) {
   return String(text || '').replace(NON_NEGATION_FIXED_RE, ' ');
 }
 
-function extractNegationTokens(clause) {
+function hasNegationSpan(text) {
+  return NEGATION.test(stripNonNegationFixedTerms(String(text || '').normalize('NFKC')));
+}
+
+function canonicalNegationToken(token) {
+  const normalized = String(token || '').replace(/\s+/g, '').toLowerCase();
+  if (/^(?:不要|唔好|别|別|咪|勿|莫)$/.test(normalized)) return '不要';
+  if (/^(?:不用|唔使|唔驶|唔駛|毋须|毋須)$/.test(normalized)) return '不用';
+  if (/^(?:没有|沒有|没|沒|冇)$/.test(normalized)) return '没';
+  if (/^(?:不|唔)$/.test(normalized)) return '不';
+  if (normalized === '拒絕') return '拒绝';
+  if (normalized === '無') return '无';
+  return normalized;
+}
+
+function extractNegationDetails(clause) {
   const masked = stripNonNegationFixedTerms(clause);
-  const matches = masked.match(NEGATION_GLOBAL) || [];
-  return matches.map(token => token.replace(/\s+/g, ''));
+  const regex = new RegExp(NEGATION_PATTERN, 'gi');
+  const tokens = [];
+  const spans = [];
+  let match;
+  while ((match = regex.exec(masked)) !== null) {
+    const raw = match[0].replace(/\s+/g, '');
+    tokens.push(raw);
+    spans.push({
+      token: canonicalNegationToken(raw),
+      start: match.index,
+      end: match.index + match[0].length
+    });
+  }
+  let multiSignature = '';
+  if (spans.length >= 2) {
+    const parts = [spans[0].token];
+    for (let i = 1; i < spans.length; i += 1) {
+      const gap = masked
+        .slice(spans[i - 1].end, spans[i].start)
+        .replace(/\s+/g, '');
+      parts.push(`[${gap}]${spans[i].token}`);
+    }
+    multiSignature = parts.join('');
+  }
+  return { tokens, multiSignature };
 }
 
 function extractMedicationTerms(compact) {
   const matches = compact.match(MEDICATION_GLOBAL) || [];
-  return matches.map(term => term.replace(/藥/g, '药').replace(/劑/g, '剂').replace(/處/g, '处').replace(/減/g, '减').replace(/島/g, '岛').replace(/維/g, '维').replace(/雙/g, '双').replace(/對/g, '对').replace(/醯/g, '酰'));
+  return matches.map(term =>
+    term
+      .replace(/藥/g, '药')
+      .replace(/劑/g, '剂')
+      .replace(/處/g, '处')
+      .replace(/減/g, '减')
+      .replace(/島/g, '岛')
+      .replace(/維/g, '维')
+      .replace(/雙/g, '双')
+      .replace(/對/g, '对')
+      .replace(/醯/g, '酰')
+      .replace(/華/g, '华')
+      .replace(/達/g, '达')
+      .replace(/氫/g, '氢')
+      .replace(/內/g, '内')
+      .replace(/鈉/g, '钠')
+      .replace(/馬/g, '马')
+      .replace(/優/g, '优')
+      .replace(/別/g, '别')
+      .replace(/鹼/g, '碱')
+      .replace(/頭/g, '头')
+      .replace(/潑/g, '泼')
+      .replace(/鉀/g, '钾')
+      .replace(/葉/g, '叶')
+      .replace(/爾/g, '尔')
+      .replace(/淨/g, '净')
+      .replace(/單/g, '单')
+      .replace(/強/g, '强')
+      .replace(/護/g, '护')
+      .replace(/臟/g, '脏')
+      .replace(/鎮/g, '镇')
+      .replace(/靜/g, '静')
+      .replace(/癲/g, '癫')
+      .replace(/癇/g, '痫')
+      .replace(/鬱/g, '郁')
+      .replace(/過/g, '过')
+      .replace(/瀉/g, '泻')
+      .replace(/鈣/g, '钙')
+      .replace(/纈/g, '缬')
+      .replace(/貝/g, '贝')
+      .replace(/奧/g, '奥')
+      .replace(/齊/g, '齐')
+  );
 }
 
 function extractTimeTokens(compact) {
@@ -388,6 +552,8 @@ function extractHighRiskSpans(text) {
   const canonicalClauses = [];
   const negations = [];
   const clauseNegationCounts = [];
+  const clauseNegationSignatures = [];
+  const multiNegationSignatures = [];
   const medication = [];
   const medicationTerms = [];
   const quantities = [];
@@ -418,8 +584,10 @@ function extractHighRiskSpans(text) {
       clauseQuantityBindings.push(...extractQuantityBindings(canonical));
     }
 
-    const clauseNegs = extractNegationTokens(clause);
+    const { tokens: clauseNegs, multiSignature } = extractNegationDetails(clause);
     clauseNegationCounts.push(clauseNegs.length);
+    clauseNegationSignatures.push(multiSignature);
+    if (multiSignature) multiNegationSignatures.push(multiSignature);
     if (clauseNegs.length > 0) negations.push(canonical);
 
     const clauseMeds = extractMedicationTerms(compact);
@@ -434,6 +602,8 @@ function extractHighRiskSpans(text) {
     canonicalClauses,
     negations,
     clauseNegationCounts,
+    clauseNegationSignatures,
+    multiNegationSignatures,
     medication,
     medicationTerms,
     quantities,
@@ -555,10 +725,12 @@ function guardHighRiskSpans(sourceText, candidateText, options = {}) {
     const sameClauseShape =
       source.clauseNegationCounts.length === candidate.clauseNegationCounts.length;
     const negMatches = sameClauseShape
-      ? arraysEqual(source.clauseNegationCounts, candidate.clauseNegationCounts)
+      ? arraysEqual(source.clauseNegationCounts, candidate.clauseNegationCounts) &&
+        arraysEqual(source.clauseNegationSignatures, candidate.clauseNegationSignatures)
       : source.clauseNegationCounts.reduce((a, b) => a + b, 0) ===
           candidate.clauseNegationCounts.reduce((a, b) => a + b, 0) &&
-        source.negations.length === candidate.negations.length;
+        source.negations.length === candidate.negations.length &&
+        arraysEqual(source.multiNegationSignatures, candidate.multiNegationSignatures);
     if (!negMatches) {
       violations.push('NEGATION_SCOPE_CHANGED');
     }
@@ -590,7 +762,7 @@ function guardHighRiskSpans(sourceText, candidateText, options = {}) {
         }
       }
     }
-    if (source.times.length > 0 && !arraysEqual(source.times, candidate.times)) {
+    if (!arraysEqual(source.times, candidate.times)) {
       violations.push('TIME_SPAN_CHANGED');
     }
     const personOk =
@@ -607,4 +779,10 @@ function guardHighRiskSpans(sourceText, candidateText, options = {}) {
     : { passed: true, guardStatus: 'passed', violations, safeText: candidateText };
 }
 
-module.exports = { NEGATION, extractHighRiskSpans, guardHighRiskSpans };
+module.exports = {
+  NEGATION,
+  extractHighRiskSpans,
+  guardHighRiskSpans,
+  hasNegationSpan,
+  stripNonNegationFixedTerms
+};

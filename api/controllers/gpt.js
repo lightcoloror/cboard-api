@@ -3,7 +3,9 @@ const { createTwoTierPictogramPipeline } = require('../helpers/pictogramRegenPip
 const { guardHighRiskSpans } = require('../helpers/highRiskSpanGuard');
 const {
   createCommunicationAi,
-  isLocalOfflineClarificationRequest
+  isLocalOfflineClarificationRequest,
+  validateDialectSourceText,
+  validateSentenceLabels
 } = require('../helpers/communicationAi');
 const { validateResegmentSource } = require('../helpers/resegmentationContract');
 const {
@@ -471,6 +473,7 @@ async function generateCommunicationSentences(req, res) {
         message: 'Communication AI is not configured'
       });
     }
+    validateSentenceLabels(req && req.body);
     budgetTicket = reserveTextDailyBudget(req, {
       skipCount: isLocalOfflineClarificationRequest(req && req.body)
     });
@@ -787,6 +790,7 @@ async function normalizeCommunicationDialectText(req, res) {
   }
 
   try {
+    validateDialectSourceText(req && req.body && req.body.text);
     budgetTicket = reserveTextDailyBudget(req);
     await req.assertCommunicationTurnActive?.();
     if (req.careUsage) req.careUsage.markProviderStarted();

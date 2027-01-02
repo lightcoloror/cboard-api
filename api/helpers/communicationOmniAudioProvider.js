@@ -1,7 +1,7 @@
 'use strict';
 
 const { OpenAI } = require('openai');
-const { NEGATION, guardHighRiskSpans } = require('./highRiskSpanGuard');
+const { hasNegationSpan, guardHighRiskSpans } = require('./highRiskSpanGuard');
 const { validateOutboundUrl } = require('./outboundUrlGuard');
 const {
   extractRetryAfterSeconds,
@@ -253,8 +253,8 @@ function parseOmniAudioResponse(rawContent, model) {
     : 'affirmative';
   const hasNegation =
     parsed.has_negation === true || parsed.hasNegation === true ||
-    NEGATION.test(transcript.normalize('NFKC')) || polarity === 'negative' ||
-    concepts.some(term => NEGATION.test(term));
+    hasNegationSpan(transcript) || polarity === 'negative' ||
+    concepts.some(term => hasNegationSpan(term));
   const needClarify = Boolean(
     parsed.need_clarify !== undefined ? parsed.need_clarify : parsed.needClarify
   );

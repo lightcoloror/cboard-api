@@ -475,6 +475,57 @@ describe('Communication AI controller configuration', function() {
     );
   });
 
+  it('returns 400 before billing or calling upstream on oversized dialect text or sentence labels', async function() {
+    process.env.AI_API_KEY = 'fixture';
+    process.env.AI_BASE_URL = 'https://oversized-guard.example.invalid/v1';
+    process.env.AI_MODEL = 'fixture-chat';
+    process.env.AI_DAILY_TEXT_MAX_COUNT = '5';
+
+    const dialectHarness = createResponseHarness();
+    await gptController.normalizeCommunicationDialectText(
+      {
+        user: { id: 'user-oversized' },
+        body: {
+          text: `${'我今日想饮水'.repeat(21)}唔食药`,
+          dialect: 'cantonese'
+        }
+      },
+      dialectHarness.response
+    );
+    expect(dialectHarness.value.statusCode).to.equal(400);
+    expect(dialectHarness.value.body.error.code).to.equal('AI_DIALECT_INVALID_SOURCE');
+
+    const sentenceCountHarness = createResponseHarness();
+    await gptController.generateCommunicationSentences(
+      {
+        user: { id: 'user-oversized' },
+        body: {
+          pictogramLabels: Array.from({ length: 12 }, (_, i) => `词${i}`).concat(['不要'])
+        }
+      },
+      sentenceCountHarness.response
+    );
+    expect(sentenceCountHarness.value.statusCode).to.equal(400);
+    expect(sentenceCountHarness.value.body.error.code).to.equal('AI_SENTENCE_TOO_MANY_LABELS');
+
+    const sentenceLenHarness = createResponseHarness();
+    await gptController.generateCommunicationSentences(
+      {
+        user: { id: 'user-oversized' },
+        body: {
+          pictogramLabels: ['我', `${'复诊喝温水'.repeat(5)}不要`]
+        }
+      },
+      sentenceLenHarness.response
+    );
+    expect(sentenceLenHarness.value.statusCode).to.equal(400);
+    expect(sentenceLenHarness.value.body.error.code).to.equal('AI_SENTENCE_LABEL_TOO_LONG');
+
+    const healthHarness = createResponseHarness();
+    gptController.getCommunicationAiHealth(null, healthHarness.response);
+    expect(healthHarness.value.body.aiDailyTextUsedCount).to.equal(0);
+  });
+
   it('does not accept dialect audio when its provider is unconfigured', async function() {
     const harness = createResponseHarness();
 
@@ -709,6 +760,29 @@ describe('Communication AI controller configuration', function() {
         phrase: '不要喝水',
         guardStatus: 'blocked_reverted',
         violations: ['NEGATION_SCOPE_CHANGED']
+      });
+    } finally {
+      nock.cleanAll();
+    }
+  });
+
+  it('reverts editPhrase when upstream fabricates a time expression on a timeless source', async function() {
+    const origin = 'https://edit-phrase-time.example.invalid';
+    process.env.AI_API_KEY = 'fixture';
+    process.env.AI_BASE_URL = origin + '/v1';
+    process.env.AI_MODEL = 'fixture-chat';
+    communicationAiUsage.settleAndRecordCommunicationAiUsage = async () => {};
+    const scope = nock(origin).post('/v1/chat/completions')
+      .reply(200, { choices: [{ message: { content: '我现在头痛。' } }] });
+    try {
+      const harness = createResponseHarness();
+      await gptController.editPhrase({ body: { phrase: '我头痛', language: 'zh' } }, harness.response);
+      expect(scope.isDone()).to.equal(true);
+      expect(harness.value.statusCode).to.equal(200);
+      expect(harness.value.body).to.deep.equal({
+        phrase: '我头痛',
+        guardStatus: 'blocked_reverted',
+        violations: ['TIME_SPAN_CHANGED']
       });
     } finally {
       nock.cleanAll();

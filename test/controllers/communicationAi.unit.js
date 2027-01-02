@@ -350,6 +350,70 @@ describe('Communication AI helper', function() {
     expect(malformedError).to.have.property('status', 502);
   });
 
+  it('rejects oversized dialect input and model output instead of silently truncating trailing negation', async function() {
+    let calls = 0;
+    const ai = createCommunicationAi({
+      client: createClient('{"normalizedText":"不应该被调用"}', () => {
+        calls += 1;
+      })
+    });
+    const oversizedCantonese = `${'我今日想饮温水'.repeat(18)}唔食药`;
+    expect(Array.from(oversizedCantonese).length).to.be.greaterThan(120);
+
+    let inputError;
+    try {
+      await ai.normalizeDialectText({
+        text: oversizedCantonese,
+        dialect: 'cantonese'
+      });
+    } catch (caught) {
+      inputError = caught;
+    }
+    expect(inputError).to.have.property('status', 400);
+    expect(inputError).to.have.property('code', 'AI_DIALECT_INVALID_SOURCE');
+    expect(calls).to.equal(0);
+
+    const oversizedOutput = `${'水'.repeat(120)}不要`;
+    expect(
+      parseDialectNormalization(JSON.stringify({ normalizedText: oversizedOutput }))
+    ).to.equal('');
+  });
+
+  it('rejects oversized pictogramLabels list or label length instead of silently dropping trailing negation', async function() {
+    let calls = 0;
+    const ai = createCommunicationAi({
+      client: createClient('我喝水。', () => {
+        calls += 1;
+      })
+    });
+
+    let tooManyError;
+    try {
+      await ai.generateSentenceCandidates({
+        pictogramLabels: [
+          '我', '今天', '早上', '在', '医院', '想', '先', '喝', '一点', '温水', '再', '休息', '不要'
+        ]
+      });
+    } catch (caught) {
+      tooManyError = caught;
+    }
+    expect(tooManyError).to.have.property('status', 400);
+    expect(tooManyError).to.have.property('code', 'AI_SENTENCE_TOO_MANY_LABELS');
+    expect(calls).to.equal(0);
+
+    let tooLongError;
+    try {
+      await ai.generateSentenceCandidates({
+        pictogramLabels: ['我', `${'今天在医院复诊需要喝温水休息'.repeat(2)}不要`]
+      });
+    } catch (caught) {
+      tooLongError = caught;
+    }
+    expect(tooLongError).to.have.property('status', 400);
+    expect(tooLongError).to.have.property('code', 'AI_SENTENCE_LABEL_TOO_LONG');
+    expect(calls).to.equal(0);
+  });
+
   it('sends a bounded in-memory image to the vision model and cleans OCR text', async function() {
     let upstreamRequest;
     const ai = createCommunicationAi({

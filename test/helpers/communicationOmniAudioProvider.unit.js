@@ -115,6 +115,69 @@ describe('communicationOmniAudioProvider', () => {
     assert.strictEqual(parsed.hasNegation, true);
   });
 
+  it('does not misclassify Cantonese polite phrases (唔好意思/唔该) as negation while preserving real negation', () => {
+    for (const payload of [
+      {
+        transcript: '唔好意思，帮我开窗',
+        intent: '请帮我开窗',
+        concepts: ['开窗'],
+        polarity: 'affirmative',
+        has_negation: false,
+        need_clarify: false
+      },
+      {
+        transcript: '唔该帮我拿杯温水',
+        intent: '请帮我拿杯温水',
+        concepts: ['温水'],
+        polarity: 'affirmative',
+        has_negation: false,
+        need_clarify: false
+      },
+      {
+        transcript: '唔該你幫我開窗',
+        intent: '请你帮我开窗',
+        concepts: ['请你', '开窗'],
+        polarity: 'affirmative',
+        has_negation: false,
+        need_clarify: false
+      }
+    ]) {
+      const parsed = parseOmniAudioResponse(
+        JSON.stringify(payload),
+        'qwen3.8-omni-flash'
+      );
+      assert.strictEqual(parsed.hasNegation, false, payload.transcript);
+      assert.strictEqual(parsed.guardStatus, undefined, payload.transcript);
+      assert.deepStrictEqual(parsed.concepts, payload.concepts, payload.transcript);
+    }
+
+    const politeWithNegation = parseOmniAudioResponse(
+      JSON.stringify({
+        transcript: '唔好意思，我不要吃饭',
+        intent: '我不要吃饭',
+        concepts: ['不要', '吃饭'],
+        polarity: 'negative',
+        has_negation: false,
+        need_clarify: false
+      }),
+      'qwen3.8-omni-flash'
+    );
+    assert.strictEqual(politeWithNegation.hasNegation, true);
+
+    const realProhibition = parseOmniAudioResponse(
+      JSON.stringify({
+        transcript: '唔好开窗',
+        intent: '不要开窗',
+        concepts: ['不要', '开窗'],
+        polarity: 'negative',
+        has_negation: false,
+        need_clarify: false
+      }),
+      'qwen3.8-omni-flash'
+    );
+    assert.strictEqual(realProhibition.hasNegation, true);
+  });
+
   it('maps timeout aborts to 504 OMNI_AUDIO_TIMEOUT', async () => {
     const fakeClient = {
       chat: {

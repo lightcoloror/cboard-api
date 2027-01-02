@@ -183,4 +183,100 @@ describe('High-risk expression spans', () => {
       true
     );
   });
+
+  it('preserves person in 唔该你->请你 and recognizes Cantonese time words 朝早/晏昼 without false positives', async () => {
+    const validPairs = [
+      ['唔该你帮我拿杯温水，朝早食药', '请你帮我拿杯温水，早上吃药'],
+      ['唔該你幫我攞杯水，今朝食药', '请你帮我拿杯水，今早吃药'],
+      ['晏昼去医院复诊', '下午去医院复诊'],
+      ['等阵再去检查', '一会儿再去检查'],
+      ['一阵间食药', '一会儿吃药']
+    ];
+    for (const [sourceText, normalizedText] of validPairs) {
+      const check = guardHighRiskSpans(sourceText, normalizedText, { mode: 'dialect' });
+      assert.equal(check.passed, true, `${sourceText} -> ${normalizedText}: ${JSON.stringify(check.violations)}`);
+
+      const ai = fakeAi(JSON.stringify({ normalizedText }));
+      const result = await ai.normalizeDialectText({ text: sourceText, dialect: 'cantonese' });
+      assert.equal(result.normalizedText, normalizedText);
+      assert.equal(result.guardStatus, undefined);
+    }
+
+    const wrongMorning = guardHighRiskSpans('朝早食药', '晚上吃药', { mode: 'dialect' });
+    assert.equal(wrongMorning.passed, false);
+    assert(wrongMorning.violations.includes('TIME_SPAN_CHANGED'));
+
+    const wrongAfternoon = guardHighRiskSpans('晏昼去医院复诊', '上午去医院复诊', { mode: 'dialect' });
+    assert.equal(wrongAfternoon.passed, false);
+    assert(wrongAfternoon.violations.includes('TIME_SPAN_CHANGED'));
+  });
+
+  it('blocks fabricated time spans in strict mode when source has zero time expressions', () => {
+    for (const [sourceText, candidateText] of [
+      ['我头痛', '我现在头痛。'],
+      ['我要喝水', '我明天要喝水。'],
+      ['请叫医生', '请晚上叫医生。']
+    ]) {
+      const result = guardHighRiskSpans(sourceText, candidateText, { mode: 'strict' });
+      assert.equal(result.passed, false, `${sourceText} -> ${candidateText}`);
+      assert(result.violations.includes('TIME_SPAN_CHANGED'));
+    }
+  });
+
+  it('blocks double-negation scope inversion in dialect mode while allowing faithful Cantonese double negation', async () => {
+    for (const [sourceText, candidateText] of [
+      ['我唔系唔想食药', '我不想不吃药'],
+      ['我不是不想吃药', '我不想不吃药'],
+      ['我不要不喝水', '我不不要喝水'],
+      ['我不是没吃药', '我没不是吃药'],
+      ['我不得不吃药', '我不是不吃药']
+    ]) {
+      const check = guardHighRiskSpans(sourceText, candidateText, { mode: 'dialect' });
+      assert.equal(check.passed, false, `${sourceText} -> ${candidateText}`);
+      assert(check.violations.includes('NEGATION_SCOPE_CHANGED'));
+
+      const ai = fakeAi(JSON.stringify({ normalizedText: candidateText }));
+      const dialect = await ai.normalizeDialectText({ text: sourceText, dialect: 'cantonese' });
+      assert.equal(dialect.normalizedText, sourceText);
+      assert.equal(dialect.guardStatus, 'blocked_reverted');
+      assert(dialect.violations.includes('NEGATION_SCOPE_CHANGED'));
+    }
+
+    for (const [sourceText, candidateText] of [
+      ['我唔系唔想食药', '我不是不想吃药'],
+      ['唔好唔食药', '别不吃药'],
+      ['我唔会唔饮水', '我不会不喝水']
+    ]) {
+      const check = guardHighRiskSpans(sourceText, candidateText, { mode: 'dialect' });
+      assert.equal(check.passed, true, `${sourceText} -> ${candidateText}: ${JSON.stringify(check.violations)}`);
+    }
+  });
+
+  it('blocks chronic medication swaps in dialect mode and normalizes Chinese tens quantities like 十毫克->10mg', async () => {
+    for (const [sourceText, candidateText] of [
+      ['降压药吃1片，降糖药吃2片', '降糖药吃1片，降压药吃2片'],
+      ['降糖药吃1片，降脂药吃2片', '降脂药吃1片，降糖药吃2片'],
+      ['氨氯地平吃1片，华法林吃2片', '华法林吃1片，氨氯地平吃2片'],
+      ['吃美托洛尔1片，吃奥美拉唑1粒', '吃奥美拉唑1片，吃美托洛尔1粒']
+    ]) {
+      const check = guardHighRiskSpans(sourceText, candidateText, { mode: 'dialect' });
+      assert.equal(check.passed, false, `${sourceText} -> ${candidateText}`);
+      assert(check.violations.includes('MEDICATION_SPAN_CHANGED'));
+
+      const ai = fakeAi(JSON.stringify({ normalizedText: candidateText }));
+      const dialect = await ai.normalizeDialectText({ text: sourceText, dialect: 'cantonese' });
+      assert.equal(dialect.normalizedText, sourceText);
+      assert.equal(dialect.guardStatus, 'blocked_reverted');
+      assert(dialect.violations.includes('MEDICATION_SPAN_CHANGED'));
+    }
+
+    assert.equal(
+      guardHighRiskSpans('氨氯地平食十毫克', '氨氯地平吃10mg', { mode: 'dialect' }).passed,
+      true
+    );
+    assert.equal(
+      guardHighRiskSpans('氨氯地平食十毫克', '氨氯地平吃100mg', { mode: 'dialect' }).violations.includes('QUANTITY_OR_UNIT_CHANGED'),
+      true
+    );
+  });
 });
